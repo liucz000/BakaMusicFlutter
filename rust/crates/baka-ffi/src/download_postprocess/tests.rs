@@ -112,7 +112,8 @@ fn valid_sidecar_and_tags_roundtrip_then_reentry_denies_the_old_root() {
     use lofty::{file::TaggedFileExt, tag::ItemKey};
     let (engine, lease) = setup();
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("song.flac");
+    let name = "1% Low Battery Girl (feat. ChiliChill) - Sān-Z & HOYO-MiX";
+    let path = dir.path().join(format!("{name}.flac"));
     std::fs::write(&path, include_bytes!("../../tests/tag_fixtures/tone.flac")).unwrap();
     request(
         &engine,
@@ -128,7 +129,7 @@ fn valid_sidecar_and_tags_roundtrip_then_reentry_denies_the_old_root() {
     assert_eq!(tag.get_string(ItemKey::Lyrics), Some("[00:01]你好"));
     assert!(!tag.pictures().is_empty());
     assert_eq!(
-        std::fs::read_to_string(path.with_extension("lrc")).unwrap(),
+        std::fs::read_to_string(dir.path().join(format!("{name}.lrc"))).unwrap(),
         "[00:01]你好"
     );
     let before = std::fs::read(&path).unwrap();

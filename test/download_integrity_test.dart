@@ -248,6 +248,23 @@ void main() {
   });
 
   group('resolveDownloadedFilePath', () {
+    test('preserves title dots when appending the detected extension', () {
+      final sig = bytes([0x30, 0x30, 0x30, 0x30, 0x66, 0x74, 0x79, 0x70]);
+      for (final name in [
+        '1% Low Battery Girl (feat. ChiliChill)',
+        '1% Low Battery Girl (feat. ChiliChill) - Sān-Z & HOYO-MiX',
+        'Dr. A.B. - Vol. 1',
+        'song.demo',
+      ]) {
+        final path = '/music.v1/$name';
+        expect(resolveDownloadedFilePath(path, sig).filePath, '$path.m4a');
+        expect(
+          resolveDownloadedFilePath('$path.flac', sig).filePath,
+          '$path.m4a',
+        );
+      }
+    });
+
     test('keeps compatible extension', () {
       final sig = bytes([0x66, 0x4c, 0x61, 0x43]);
       final r = resolveDownloadedFilePath('/music/AB - CD.flac', sig);

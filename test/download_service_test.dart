@@ -57,7 +57,8 @@ void main() {
     });
 
     final dir = await Directory.systemTemp.createTemp('baka_dl_test');
-    final basePath = '${dir.path}/Artist - Song';
+    final basePath =
+        '${dir.path}/1% Low Battery Girl (feat. ChiliChill) - Sān-Z & HOYO-MiX';
 
     // 模拟已有 .part（断点续传场景）：先写前 500 字节
     final partPath = createDownloadPartPath(basePath, url);

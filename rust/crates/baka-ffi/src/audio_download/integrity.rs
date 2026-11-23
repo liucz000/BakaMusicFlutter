@@ -204,7 +204,16 @@ pub fn corrected_path(path: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
         .to_ascii_lowercase();
     Ok(if family(&requested) == detected {
         path.to_owned()
-    } else {
+    } else if matches!(
+        family(&requested),
+        "mp3" | "flac" | "ogg" | "aac" | "wav" | "m4a" | "ts" | "webm" | "wma"
+    ) {
         path.with_extension(detected)
+    } else {
+        // A template produces a name, not necessarily a path with an extension.
+        // Preserve title punctuation such as "(feat. ChiliChill)".
+        let mut name = path.as_os_str().to_os_string();
+        name.push(format!(".{detected}"));
+        PathBuf::from(name)
     })
 }

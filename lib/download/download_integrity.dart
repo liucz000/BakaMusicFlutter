@@ -295,7 +295,26 @@ void validateMediaFileSignature(Uint8List bytes, String filePath) {
     );
   }
   final requestedExt = _extensionOf(requestedPath);
-  if (requestedExt.isEmpty) {
+  if (!const {
+    '.mp3',
+    '.flac',
+    '.mflac',
+    '.ogg',
+    '.mgg',
+    '.opus',
+    '.aac',
+    '.wav',
+    '.m4a',
+    '.mmp4',
+    '.m4s',
+    '.mp4',
+    '.m4b',
+    '.m4r',
+    '.ts',
+    '.webm',
+    '.wma',
+  }.contains(requestedExt)) {
+    // Dots in template titles (e.g. "feat. ChiliChill") are not extensions.
     // 无扩展名路径：追加检测出的扩展名（TS 原版保持原样，但无扩展名的
     // 文件在 Android 上不可用——这里刻意更进一步）。
     return (filePath: '$requestedPath$detectedExt', detectedExt: detectedExt);

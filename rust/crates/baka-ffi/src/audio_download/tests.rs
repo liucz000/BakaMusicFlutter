@@ -7,10 +7,11 @@ fn conversion_jobs_preserve_sources_collisions_and_revocation() {
         let (_gate, owner, lease) = setup();
         let guard = owner.guard(&lease).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("tone.m4a");
+        let name = "1% Low Battery Girl (feat. ChiliChill)";
+        let source = dir.path().join(format!("{name}.m4a"));
         let bytes = include_bytes!("../../../baka-proxy/tests/fixtures/alac/tone16.m4a");
         std::fs::write(&source, bytes).unwrap();
-        std::fs::write(dir.path().join("tone.flac"), b"existing user file").unwrap();
+        std::fs::write(dir.path().join(format!("{name}.flac")), b"existing user file").unwrap();
         let result = command(
             &rt,
             &json!({"operation":"transcode", "taskLease":lease,
@@ -24,11 +25,11 @@ fn conversion_jobs_preserve_sources_collisions_and_revocation() {
             state["filePath"]
                 .as_str()
                 .unwrap()
-                .ends_with("tone (1).flac")
+                .ends_with(&format!("{name} (1).flac"))
         );
         assert_eq!(std::fs::read(&source).unwrap(), bytes);
         assert_eq!(
-            std::fs::read(dir.path().join("tone.flac")).unwrap(),
+            std::fs::read(dir.path().join(format!("{name}.flac"))).unwrap(),
             b"existing user file"
         );
         let job = Job {
@@ -51,7 +52,7 @@ fn conversion_jobs_preserve_sources_collisions_and_revocation() {
         job.cancelled.store(false, Ordering::Release);
         guard.retire_download_task().unwrap();
         assert!(convert().is_err());
-        assert!(!dir.path().join("tone.mp3").exists());
+        assert!(!dir.path().join(format!("{name}.mp3")).exists());
         assert_eq!(std::fs::read(&source).unwrap(), bytes);
     });
 }
@@ -134,6 +135,27 @@ fn response_integrity_and_formats_preserve_resume_behavior() {
         (&[0xff, 0xfb, 0, 0], "mp3"),
     ] {
         assert_eq!(integrity::extension(bytes), Some(ext));
+    }
+    for name in [
+        "1% Low Battery Girl (feat. ChiliChill)",
+        "1% Low Battery Girl (feat. ChiliChill) - Sān-Z & HOYO-MiX",
+        "Dr. A.B. - Vol. 1",
+        "song.demo",
+        "song",
+    ] {
+        let path = Path::new("music.v1").join(name);
+        assert_eq!(
+            integrity::corrected_path(&path, b"0000ftyp").unwrap(),
+            Path::new("music.v1").join(format!("{name}.m4a"))
+        );
+        assert_eq!(
+            integrity::corrected_path(
+                &Path::new("music.v1").join(format!("{name}.flac")),
+                b"0000ftyp",
+            )
+            .unwrap(),
+            Path::new("music.v1").join(format!("{name}.m4a"))
+        );
     }
     let mut id3 = b"ID3\0\0\0\0\0\0\0".to_vec();
     id3.extend_from_slice(b"fLaC");
