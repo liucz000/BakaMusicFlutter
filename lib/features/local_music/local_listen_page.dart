@@ -3,6 +3,7 @@ import 'local_collection_artwork.dart';
 import 'local_record_shelf.dart';
 import 'local_browse_page.dart';
 import '../../widgets/baka_card.dart';
+import '../../widgets/reserved_line_text.dart';
 import '../../player/player_navigation.dart';
 import 'local_track_list.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
@@ -451,20 +452,16 @@ class _LocalListenPageState extends State<LocalListenPage> {
             children: [
               artwork,
               const SizedBox(height: 10),
-              Text(
+              ReservedLineText(
                 label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
                 style: theme.textStyles.body2.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
               ),
               if (subtitle?.isNotEmpty == true) ...[
                 const SizedBox(height: 4),
-                Text(
+                ReservedLineText(
                   subtitle!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                   style: theme.textStyles.footnote1.copyWith(
                     color: theme.colors.onSurfaceVariantSummary,
                   ),
@@ -488,8 +485,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
                 .copyWith(fontWeight: FontWeight.w700),
           ),
         ),
-        MiuixTextButton(
-          tr('全部'),
+        TextButton(
           onPressed: () {
             final session = _session;
             if (session == null) return;
@@ -505,6 +501,13 @@ class _LocalListenPageState extends State<LocalListenPage> {
               ),
             );
           },
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(tr('全部')),
+              const Icon(Icons.chevron_right_rounded, size: 18),
+            ],
+          ),
         ),
       ],
     ),
@@ -546,11 +549,10 @@ class _LocalListenPageState extends State<LocalListenPage> {
                     children: [
                       ClipOval(child: _collectionArtwork(artist, 80)),
                       const SizedBox(height: 10),
-                      Text(
+                      ReservedLineText(
                         artist.title,
                         textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                        alignment: Alignment.topCenter,
                         style: theme.textStyles.body2.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
@@ -608,10 +610,8 @@ class _LocalListenPageState extends State<LocalListenPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
+                            ReservedLineText(
                               album.album?.displayAlbum ?? album.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
                               style: theme.textStyles.body2.copyWith(
                                 fontWeight: FontWeight.w600,
                               ),

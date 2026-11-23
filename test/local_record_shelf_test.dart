@@ -25,6 +25,7 @@ void main() {
     double scale = 1,
     bool reduced = false,
     Brightness brightness = Brightness.light,
+    List<LocalRecord>? customRecords,
   }) => tester.pumpWidget(
     MiuixTheme(
       data: brightness == Brightness.dark
@@ -38,7 +39,15 @@ void main() {
               disableAnimations: reduced,
             ),
             child: SingleChildScrollView(
-              child: LocalRecordShelf(records: records(ids)),
+              child: Column(
+                children: [
+                  LocalRecordShelf(records: customRecords ?? records(ids)),
+                  const SizedBox(
+                    key: ValueKey('following-content'),
+                    height: 12,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -156,6 +165,90 @@ void main() {
     expect(title(tester), 'Album 2');
     expect(opened, isEmpty);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('sleeves have no overlap when their depth order swaps', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await mount(tester, [1, 2, 3]);
+    await tester.pumpAndSettle();
+    final viewport = find.byKey(const ValueKey('local-record-pages'));
+    final controller = tester.widget<PageView>(viewport).controller!;
+    final width = tester.getSize(viewport).width;
+    for (final page in [.49, .50, .51]) {
+      controller.jumpTo(width * page);
+      await tester.pump();
+      final left = tester.getRect(
+        find.byKey(const ValueKey<Object>(('local-record-cover', 1))),
+      );
+      final right = tester.getRect(
+        find.byKey(const ValueKey<Object>(('local-record-cover', 2))),
+      );
+      expect(
+        left.right,
+        lessThanOrEqualTo(right.left),
+        reason: 'depth handoff at $page',
+      );
+      expect(opened, isEmpty);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('long title transitions never move following content', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final items = [
+      LocalRecord(
+        identity: 1,
+        title: '短标题',
+        subtitle: '',
+        artwork: (_) => const ColoredBox(color: Colors.blue),
+        onOpen: () {},
+      ),
+      LocalRecord(
+        identity: 2,
+        title: '很长的专辑标题会换成两行而不会挤压下面的最近播放内容',
+        subtitle: '多位艺术家 / 很长的艺术家名字 / 完整专辑信息',
+        artwork: (_) => const ColoredBox(color: Colors.orange),
+        onOpen: () {},
+      ),
+    ];
+    for (final scale in [1.0, 2.0]) {
+      await mount(tester, [], scale: scale, customRecords: items);
+      await tester.pumpAndSettle();
+      final previous = find.byKey(const ValueKey('local-record-previous'));
+      if (tester.widget<IconButton>(previous).onPressed != null) {
+        await tester.tap(previous);
+        await tester.pumpAndSettle();
+      }
+      final marker = find.byKey(const ValueKey('following-content'));
+      final top = tester.getTopLeft(marker).dy;
+      await tester.tap(find.byKey(const ValueKey('local-record-next')));
+      for (var frame = 0; frame < 12; frame++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(tester.getTopLeft(marker).dy, top);
+        final visibleTitles = tester
+            .widgetList<FadeTransition>(
+              find.descendant(
+                of: find.byType(AnimatedSwitcher),
+                matching: find.byType(FadeTransition),
+              ),
+            )
+            .where((fade) => fade.opacity.value > .001);
+        expect(
+          visibleTitles.length,
+          lessThanOrEqualTo(1),
+          reason: 'titles must fade through without overprinting',
+        );
+        expect(tester.takeException(), isNull);
+      }
+      expect(title(tester), items.last.title);
+    }
     await tester.pumpWidget(const SizedBox());
   });
 

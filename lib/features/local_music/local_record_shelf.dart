@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../l10n/app_locale.dart';
+import '../../widgets/reserved_line_text.dart';
 
 /// Native collection identities and shared detail actions come from the owner.
 /// Turning a sleeve only browses: it never changes the playback queue.
@@ -211,31 +212,56 @@ class _LocalRecordShelfState extends State<LocalRecordShelf> {
                             vertical: 6,
                             horizontal: 4,
                           ),
-                          child: Column(
-                            children: [
-                              Text(
-                                record.title,
-                                key: const ValueKey('local-record-title'),
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textStyles.title3.copyWith(
-                                  fontWeight: FontWeight.w700,
+                          child: AnimatedSwitcher(
+                            duration: reduced
+                                ? Duration.zero
+                                : const Duration(milliseconds: 180),
+                            transitionBuilder: (child, animation) =>
+                                FadeTransition(
+                                  // Fade through, rather than drawing two different
+                                  // album titles over each other during the handoff.
+                                  opacity: animation.drive(
+                                    CurveTween(
+                                      curve: const Interval(
+                                        .5,
+                                        1,
+                                        curve: Curves.easeOut,
+                                      ),
+                                    ),
+                                  ),
+                                  child: child,
                                 ),
-                              ),
-                              if (record.subtitle.isNotEmpty) ...[
+                            layoutBuilder: (current, previous) => Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                for (final child in previous)
+                                  ExcludeSemantics(child: child),
+                                ?current,
+                              ],
+                            ),
+                            child: Column(
+                              key: ValueKey<Object>(record.identity),
+                              children: [
+                                ReservedLineText(
+                                  record.title,
+                                  textKey: const ValueKey('local-record-title'),
+                                  textAlign: TextAlign.center,
+                                  alignment: Alignment.bottomCenter,
+                                  style: theme.textStyles.title3.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                                 const SizedBox(height: 4),
-                                Text(
+                                ReservedLineText(
                                   record.subtitle,
                                   textAlign: TextAlign.center,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
+                                  alignment: Alignment.topCenter,
                                   style: theme.textStyles.footnote1.copyWith(
                                     color: theme.colors.onSurfaceVariantSummary,
                                   ),
                                 ),
                               ],
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -272,10 +298,17 @@ class _LocalRecordShelfState extends State<LocalRecordShelf> {
     final distance = delta.abs().clamp(0.0, 2.5);
     final near = distance.clamp(0.0, 1.0);
     final turn = near * near * (3 - 2 * near);
+    // Open a small gap while two sleeves exchange depth. With linear spacing
+    // their planes overlapped exactly when paint order swapped at half a page,
+    // producing a hard seam. The outer lanes leave the viewport before culling.
     final translation =
         delta.sign *
         width *
-        (distance <= 1 ? .36 * distance : .36 + .14 * (distance - 1));
+        (reduced
+            ? .68 * distance
+            : distance <= 1
+            ? .36 * math.sin(distance * math.pi / 2)
+            : .36 + .21 * math.pow(distance - 1, 2));
     final scale = reduced ? 1.0 : 1 - .22 * near - .08 * (distance - near);
     final transform = Matrix4.identity()
       ..setEntry(3, 2, reduced ? 0 : .0016)

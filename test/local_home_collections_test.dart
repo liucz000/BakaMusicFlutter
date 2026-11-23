@@ -12,6 +12,8 @@ import 'local_browse_page_test.dart' show BrowseLibrary;
 import 'support/local_collection_setup.dart';
 
 class HomeCollectionLibrary extends BrowseLibrary {
+  HomeCollectionLibrary({this.mixedTitles = false});
+  final bool mixedTitles;
   final limits = <(String, int)>[];
   final artworkMembers = <String>[];
   @override
@@ -19,9 +21,41 @@ class HomeCollectionLibrary extends BrowseLibrary {
     String kind, {
     String? source,
     int limit = 50000,
-  }) {
+  }) async {
     limits.add((kind, limit));
-    return super.collectionIndex(kind, source: source, limit: limit);
+    final items = await super.collectionIndex(
+      kind,
+      source: source,
+      limit: limit,
+    );
+    if (!mixedTitles) return items;
+    return [
+      for (final item in items)
+        LocalCollectionSummary.fromJson({
+          'key': item.key,
+          'sourceId': item.sourceId,
+          'sourceLabel': item.sourceLabel,
+          'title': item.sourceId == 'a' ? '短名称' : '很长的专辑和艺术家名称需要两行显示并保持布局整齐',
+          'trackCount': item.trackCount,
+          'firstAssetId': item.firstAssetId,
+          'relativeDirectory': item.relativeDirectory,
+          'album': item.album == null
+              ? null
+              : {
+                  'key': item.album!.key,
+                  'candidate': {
+                    'kind': 'asset',
+                    'sourceId': item.sourceId,
+                    'assetId': item.firstAssetId,
+                  },
+                  'trackCount': item.trackCount,
+                  'displayAlbum': item.sourceId == 'a'
+                      ? '短名称'
+                      : '很长的专辑和艺术家名称需要两行显示并保持布局整齐',
+                  'displayAlbumArtists': <String>[],
+                },
+        }),
+    ];
   }
 
   @override
@@ -74,6 +108,86 @@ class HomeCollectionSession extends ChangeNotifier
 
 void main() {
   setUpAll(initializeLocalCollectionPlayer);
+  testWidgets(
+    'mixed length labels keep album cards equal and artist counts aligned',
+    (tester) async {
+      final library = HomeCollectionLibrary(mixedTitles: true);
+      final session = HomeCollectionSession(library, await library.source('a'));
+      addTearDown(session.dispose);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final future = Future.value(session);
+      for (final size in [
+        const Size(390, 1200),
+        const Size(320, 900),
+        const Size(844, 390),
+      ]) {
+        await tester.binding.setSurfaceSize(size);
+        for (final scale in [1.0, 2.0]) {
+          await tester.pumpWidget(
+            MiuixSystemTheme(
+              child: MaterialApp(
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: TextScaler.linear(scale)),
+                  child: child!,
+                ),
+                home: LocalListenPage(
+                  session: future,
+                  onOpenLibrary: () {},
+                  onSearchLibrary: () {},
+                  onAddDirectory: () async {},
+                  onPlay: (_, _) async {},
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final artistA = find.byKey(
+            const ValueKey(('local-home-artist', 'a', 'same')),
+          );
+          final artistB = find.byKey(
+            const ValueKey(('local-home-artist', 'b', 'same')),
+          );
+          await tester.scrollUntilVisible(
+            artistB,
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
+          final countA = find.descendant(
+            of: artistA,
+            matching: find.text('2 首'),
+          );
+          final countB = find.descendant(
+            of: artistB,
+            matching: find.text('2 首'),
+          );
+          expect(tester.getTopLeft(countA).dy, tester.getTopLeft(countB).dy);
+          final albumA = find.byKey(
+            const ValueKey((
+              'local-home-album',
+              'a',
+              '{"kind":"asset","sourceId":"a","assetId":"asset-a"}',
+            )),
+          );
+          final albumB = find.byKey(
+            const ValueKey((
+              'local-home-album',
+              'b',
+              '{"kind":"asset","sourceId":"b","assetId":"asset-b"}',
+            )),
+          );
+          await tester.scrollUntilVisible(
+            albumB,
+            160,
+            scrollable: find.byType(Scrollable).first,
+          );
+          expect(tester.getSize(albumA).height, tester.getSize(albumB).height);
+          expect(tester.takeException(), isNull);
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   for (final kind in [LocalBrowseKind.artists, LocalBrowseKind.albums]) {
     testWidgets(
       'home ${kind.value} shows real collections and opens exact shared detail',
