@@ -43,6 +43,12 @@ an already running application. The existing BakaMusic session was independently
 observed playing into a two-channel 48 kHz float AudioTrack; its source MIME and
 UI method label alone do not establish its decoder identity.
 
+The details panel now classifies the measured application decoder before source
+hints. A MIME by itself leaves the decoding method unknown; a measured platform
+decoder or AVPlayer backend can establish the platform path. Application codec
+identifiers are not displayed as system decoder names. Widget regressions cover
+these distinctions; they do not retrospectively identify the old installed app.
+
 The current default-feature arm64 Release JNI library decoded 48 packets per
 sample (98,304 frames at 48 kHz). Ordinary AC-4 retained stereo; both A-JOC tiers
 produced twelve finite speaker feeds with mask `0xb58fc`, nonzero energy in all

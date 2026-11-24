@@ -5,6 +5,67 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final (decoder, backend, method) in <(String?, String?, String?)>[
+    (null, null, null),
+    ('baka-ac4-rust', null, '应用解码'),
+    ('baka-av3a-rust', null, '应用解码'),
+    ('OMX.dolby.ac4.decoder', null, '系统解码'),
+    (null, 'AVPlayer', '系统解码'),
+  ]) {
+    testWidgets(
+      'decoding method requires observed identity: $decoder / $backend',
+      (tester) async {
+        final source = ValueNotifier<Map<String, dynamic>>({
+          'stage': 'ready',
+          // A real application decoder must override a stale platform hint.
+          if (decoder?.startsWith('baka-') == true) 'decoder': 'platform',
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: AudioPlaybackDetails(
+                  source: source,
+                  inspect: () async => {
+                    'inputMime': 'audio/ac4',
+                    'inputChannels': 2,
+                    'inputSampleRate': 48000,
+                    'trackInitialized': true,
+                    'sinkChannels': 2,
+                    'sinkSampleRate': 48000,
+                    'sinkEncoding': 4,
+                    'decoder': ?decoder,
+                    'backend': ?backend,
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('AC-4'), findsOneWidget);
+        await tester.ensureVisible(find.text('技术信息'));
+        await tester.tap(find.text('技术信息'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('系统解码'),
+          method == '系统解码' ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.text('应用解码'),
+          method == '应用解码' ? findsOneWidget : findsNothing,
+        );
+        if (method == null) expect(find.text('暂未获取'), findsWidgets);
+        if (decoder?.startsWith('baka-') == true) {
+          expect(find.text(decoder!), findsNothing);
+          expect(find.text('系统解码器'), findsNothing);
+        }
+        await tester.pumpWidget(const SizedBox());
+        source.dispose();
+      },
+    );
+  }
+
   for (final (mime, codec) in [
     ('audio/mpeg', 'MP3'),
     ('audio/mp4a-latm', 'AAC'),

@@ -141,7 +141,15 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
         if (_number(info[key]) <= 0) info[key] = value;
       }
     }
-    if (info['decoder'] == null && native['inputMime'] != null) {
+    final observedDecoder = '${native['decoder'] ?? ''}'.trim();
+    final nativeAppDecoder = const {
+      'baka-ac4-rust',
+      'baka-av3a-rust',
+    }.contains(observedDecoder);
+    if (nativeAppDecoder) {
+      info['decoder'] = observedDecoder;
+    } else if (info['decoder'] == null &&
+        (observedDecoder.isNotEmpty || native['backend'] == 'AVPlayer')) {
       info['decoder'] = 'platform';
     }
     final theme = Theme.of(context);
@@ -257,7 +265,7 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
                       ? tr('暂未获取')
                       : tr('应用解码'),
                 ),
-                if (native['decoder'] != null)
+                if (observedDecoder.isNotEmpty && !nativeAppDecoder)
                   _row(tr('系统解码器'), '${native['decoder']}'),
                 if (native['backend'] != null)
                   _row(tr('播放引擎'), '${native['backend']}'),
