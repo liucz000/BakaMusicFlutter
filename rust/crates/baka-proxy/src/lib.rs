@@ -2,6 +2,7 @@
 //! Decoders and upstream credentials stay in Rust; consumers use ordinary HTTP Range.
 
 mod ac4;
+pub use ac4::new_playback_decoder as new_ac4_playback_decoder;
 pub mod apple;
 mod dtsx;
 mod flac;

@@ -2,11 +2,20 @@
 //! Discovery never invokes the decoder. Only a request for the fallback does.
 use super::*;
 use baka_ac4_core::Ac4Decoder;
+use baka_ac4_core::ajoc::render::{RenderOptions, SpeakerLayout};
 use std::io::{self, Read, Seek, SeekFrom};
 use tokio::sync::{OnceCell, mpsc};
 
 const MAX_PACKETS: usize = 1_000_000;
 const MAX_PACKET: u64 = 1024 * 1024;
+
+/// Shared playback policy: channel-coded streams retain their layout; dynamic
+/// A-JOC objects are rendered to explicit 7.1.4 speaker feeds, never raw signals.
+pub fn new_playback_decoder() -> baka_ac4_core::Result<Ac4Decoder> {
+    let mut decoder = Ac4Decoder::new()?;
+    decoder.set_ajoc_render(Some(RenderOptions::new(SpeakerLayout::Surround714)))?;
+    Ok(decoder)
+}
 
 type Chunk = io::Result<Bytes>;
 #[derive(Clone)]
@@ -560,14 +569,14 @@ pub(super) async fn materialize(
                     .map_err(|_| "PCM workers busy".to_owned())?;
                 tokio::task::spawn_blocking(move || {
                     let _permit = permit;
-                    let mut decoder = Ac4Decoder::new().map_err(|e| e.to_string())?;
+                    let mut decoder = new_playback_decoder().map_err(|e| e.to_string())?;
                     let frame = decoder
                         .decode_frame(&packet)
                         .map_err(|e| e.to_string())?
                         .ok_or("AC-4 requires an initial iframe")?;
                     let channels = frame.channel_mask.count_ones() as usize;
                     if channels == 0
-                        || channels > 8
+                        || channels > 12
                         || frame.channel_mask > u64::from(u32::MAX)
                         || frame.sample_rate == 0
                         || frame.nb_samples == 0
@@ -736,7 +745,7 @@ fn decode(
     if position > end {
         return Ok(());
     }
-    let mut decoder = Ac4Decoder::new().map_err(io::Error::other)?;
+    let mut decoder = new_playback_decoder().map_err(io::Error::other)?;
     let mut pcm = Vec::new();
     let mut packet = Vec::new();
     let mut source_sample = 0;
@@ -1005,6 +1014,11 @@ mod tests {
             expected.len()
         );
         let channels = u16::from_le_bytes(wave[22..24].try_into().unwrap()) as usize;
+        let mask = u32::from_le_bytes(wave[40..44].try_into().unwrap());
+        assert_eq!(mask.count_ones() as usize, channels);
+        if channels == 12 {
+            assert_eq!(mask, 0x2d63f);
+        }
         assert_eq!(
             u32::from_le_bytes(wave[68..72].try_into().unwrap()) as usize,
             expected.len() / (channels * 4)
@@ -1074,6 +1088,39 @@ mod tests {
             &wave[90..200]
         );
     }
+    #[test]
+    #[ignore = "set BAKA_AC4_IMMERSIVE_DIR to local raw A-JOC acceptance samples"]
+    fn ajoc_714_wave_header_and_ranges_preserve_rendered_speaker_feeds() {
+        run(async {
+            let root = PathBuf::from(std::env::var_os("BAKA_AC4_IMMERSIVE_DIR").unwrap());
+            for tier in ["dolbyajoc448", "dolbyajoc1500"] {
+                let raw = std::fs::read(root.join(format!("{tier}-first48.ac4"))).unwrap();
+                let original = Original::new(&raw, "ac4");
+                let mut decoder = new_playback_decoder().unwrap();
+                let mut expected = Vec::new();
+                let mut offset = 0;
+                while offset < raw.len() {
+                    let size = u16::from_be_bytes([raw[offset + 2], raw[offset + 3]]) as usize;
+                    assert_ne!(size, 0xffff, "acceptance sample uses short sync headers");
+                    let end = offset + 4 + size + usize::from(raw[offset + 1] == 0x41) * 2;
+                    let frame = decoder.decode_frame(&raw[offset..end]).unwrap().unwrap();
+                    assert_eq!(frame.audio_kind, baka_ac4_core::AudioKind::AjocSpeakerFeeds);
+                    assert_eq!(frame.channel_mask, 0x2d63f);
+                    for s in 0..frame.nb_samples {
+                        for plane in &frame.data {
+                            assert!(plane[s].is_finite());
+                            expected.extend_from_slice(&plane[s].to_le_bytes());
+                        }
+                    }
+                    offset = end;
+                }
+                let proxy = MediaProxy::start().await.unwrap();
+                exercise_pcm(&proxy, json!({"url": original.url()}), &expected, &[]).await;
+                assert_eq!(std::fs::read(&original.0).unwrap(), raw);
+            }
+        });
+    }
+
     #[test]
     fn local_original_raw_and_mp4_are_seekable_without_pcm_files() {
         run(async {

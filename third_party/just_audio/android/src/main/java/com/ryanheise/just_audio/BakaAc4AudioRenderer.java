@@ -27,8 +27,12 @@ final class BakaAc4AudioRenderer extends DecoderAudioRenderer<BakaAc4Decoder> {
         if (format.drmInitData != null) return C.FORMAT_UNSUPPORTED_DRM;
         BakaAc4Policy.Capability capability = platformCapability(format);
         if (!policy.useSoftware(format.sampleMimeType, false, capability)) return C.FORMAT_UNSUPPORTED_SUBTYPE;
+        // An A-JOC track may advertise its 21 reconstructed signals. They are
+        // rendered to twelve speakers by Rust, not sent as 21-channel PCM.
+        int channels = format.channelCount > 12 ? 12 : (format.channelCount > 0 ? format.channelCount : 2);
+        int mask = format.channelCount > 12 ? 0x2d63f << 2 : format.channelMask;
         return sinkSupportsFormat(pcmFormat(format.sampleRate > 0 ? format.sampleRate : 48000,
-            format.channelCount > 0 ? format.channelCount : 2)) ? C.FORMAT_HANDLED : C.FORMAT_EXCEEDS_CAPABILITIES;
+            channels, mask)) ? C.FORMAT_HANDLED : C.FORMAT_EXCEEDS_CAPABILITIES;
     }
     private BakaAc4Policy.Capability platformCapability(Format format) {
         try {
@@ -45,10 +49,11 @@ final class BakaAc4AudioRenderer extends DecoderAudioRenderer<BakaAc4Decoder> {
         return new BakaAc4Decoder(format);
     }
     @Override protected Format getOutputFormat(BakaAc4Decoder decoder) {
-        return pcmFormat(decoder.sampleRate, decoder.channelCount);
+        return pcmFormat(decoder.sampleRate, decoder.channelCount, decoder.channelMask);
     }
-    private static Format pcmFormat(int rate, int channels) {
+    private static Format pcmFormat(int rate, int channels, int channelMask) {
         return new Format.Builder().setSampleMimeType(MimeTypes.AUDIO_RAW)
-            .setSampleRate(rate).setChannelCount(channels).setPcmEncoding(C.ENCODING_PCM_FLOAT).build();
+            .setSampleRate(rate).setChannelCount(channels).setChannelMask(channelMask)
+            .setPcmEncoding(C.ENCODING_PCM_FLOAT).build();
     }
 }

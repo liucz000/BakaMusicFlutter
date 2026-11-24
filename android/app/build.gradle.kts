@@ -159,7 +159,7 @@ val verifyPluginRuntime by tasks.registering {
             check(symbols.contains("[plugin-buffer:node-6.0.3]")) {
                 "Node Buffer support missing from $library. Rebuild Rust Android libraries before packaging."
             }
-            check(listOf("nativeCreate", "nativeDecode", "nativeRelease").all { method ->
+            check(listOf("nativeCreate", "nativeDecode", "nativeChannelMask", "nativeRelease").all { method ->
                 symbols.contains("Java_com_ryanheise_just_1audio_BakaAc4Decoder_$method")
             }) { "AC-4 decoder missing from $library. Rebuild Rust Android libraries before packaging." }
             check(listOf("nativeCreate", "nativeDecode", "nativeRelease").all { method ->

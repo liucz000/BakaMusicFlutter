@@ -145,6 +145,36 @@ pub extern "system" fn Java_com_ryanheise_just_1audio_BakaAc4Decoder_nativeDecod
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ryanheise_just_1audio_BakaAc4Decoder_nativeChannelMask(
+    mut env: EnvUnowned,
+    _: JClass,
+    handle: jlong,
+) -> jint {
+    env.with_env(|env| -> jni::errors::Result<_> {
+        let result = (|| -> Result<u32, String> {
+            let decoder = decoders()
+                .lock()
+                .map_err(|_| "AC-4 registry lock failed")?
+                .get(&handle)
+                .cloned()
+                .ok_or("AC-4 decoder closed")?;
+            decoder
+                .lock()
+                .map_err(|_| "AC-4 decoder lock failed")?
+                .android_channel_mask()
+        })();
+        Ok(match result {
+            Ok(mask) => mask as jint,
+            Err(error) => {
+                fail(env, error);
+                0
+            }
+        })
+    })
+    .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_ryanheise_just_1audio_BakaAc4Decoder_nativeRelease(
     mut env: EnvUnowned,
     _: JClass,

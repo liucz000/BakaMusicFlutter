@@ -5,6 +5,12 @@ and bounded PCM decoding. Platform players consume ordinary encoded audio or
 virtual WAV ranges; decoded audio never crosses Dart and no whole-track PCM file
 is created.
 
+The shared AC-4 playback policy renders supported dynamic A-JOC objects to
+explicit twelve-channel 7.1.4 float PCM; channel-coded streams keep their native
+layout. Android JNI and the lazy WAV fallback use the same configuration.
+See [the decoder integration](../baka-ac4-core/README.md) for bounds, sample
+tests and separate device evidence; current HPX banks bypass 7.1.4 input.
+
 `resolve_apple()` accepts a provider-neutral `apple-hls` v1 descriptor and an
 owning-plugin key callback. It streams Temari-decrypted AAC as virtual MP4, or
 reuses the existing Symphonia ALAC reader for virtual WAV. No FFmpeg is added.

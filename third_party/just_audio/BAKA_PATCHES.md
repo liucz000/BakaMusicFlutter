@@ -23,9 +23,14 @@ Upstream trailing whitespace normalized. Examples/tests omitted; Android, Dart a
   one per-source retry while retaining position and play intent. Network/source,
   permission, cancellation and AudioTrack failures do not trigger the retry.
   New loads and queue-item transitions restore platform selection. Native state
-  is recreated after a decoder flush and released after its decode thread joins.
+  is flushed with its output configuration preserved, and released after its decode thread joins.
   Media3 retains demuxing, timestamp/seek, original FD/HTTP input and AudioSink
-  ownership. The Rust decoder does not support object-coded AC-4 profiles.
+  ownership. Supported dynamic A-JOC objects render to 7.1.4 float PCM through
+  the shared Rust playback policy. The JNI bridge carries the decoded Android
+  speaker mask; object signal counts (for example 21) are not used as output
+  speaker counts. Bed/mixed assignments remain unsupported. Current HPX banks
+  bypass twelve-channel input; AudioTrack route acceptance and actual hardware
+  spatial output are separate checks.
 
 The app reads diagnostics while the quality sheet is visible. No background
 polling is added to this dependency. Preserve these patches
@@ -37,6 +42,9 @@ when upgrading upstream; verify initialization/release callbacks and source rese
 - Surface a concrete AVFoundation codec/format error from its underlying NSError chain. Network, protected-content, authorization and interruption errors take priority and cannot select the Rust fallback.
 - Recreate AVQueuePlayer on a subsequent load if its own status is failed; detach observers/time observation before releasing it and restore existing volume, speed, external-playback and stall policy through the normal load path.
 - Rust supplies a lazy seekable float PCM WAV only after the app sees an AC-4 format failure. The original AVPlayer remains first choice; no C decoder, separate PCM engine or additional audio-session owner is added. Apple device validation remains incomplete; see the root README for platform status.
+- The shared fallback renders supported dynamic A-JOC to an extensible 7.1.4
+  float WAV with mask `0x2d63f`. Apple route acceptance, linking and audible
+  playback for this twelve-channel output remain unverified.
 
 
 ### Apple playback observations

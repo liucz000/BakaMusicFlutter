@@ -15,6 +15,7 @@ final class BakaAc4Decoder extends SimpleDecoder<DecoderInputBuffer, SimpleDecod
     interface Bridge {
         long create() throws IOException;
         long decode(long handle, ByteBuffer input, int offset, int length, ByteBuffer output, boolean reset) throws IOException;
+        int channelMask(long handle) throws IOException;
         void release(long handle);
     }
     private static final class NativeBridge implements Bridge {
@@ -24,11 +25,13 @@ final class BakaAc4Decoder extends SimpleDecoder<DecoderInputBuffer, SimpleDecod
             return nativeDecode(h, in, offset, length, out, reset);
         }
         public void release(long handle) { nativeRelease(handle); }
+        public int channelMask(long handle) throws IOException { return nativeChannelMask(handle); }
     }
     private final Bridge bridge;
     private long handle;
     volatile int sampleRate;
     volatile int channelCount;
+    volatile int channelMask;
 
     BakaAc4Decoder(Format format) throws DecoderException { this(format, new NativeBridge()); }
     BakaAc4Decoder(Format format, Bridge bridge) throws DecoderException {
@@ -36,6 +39,7 @@ final class BakaAc4Decoder extends SimpleDecoder<DecoderInputBuffer, SimpleDecod
         this.bridge = bridge;
         sampleRate = format.sampleRate;
         channelCount = format.channelCount;
+        channelMask = Format.NO_VALUE;
         try {
             handle = bridge.create();
             if (handle == 0) throw new IOException("Cannot create AC-4 decoder");
@@ -71,8 +75,11 @@ final class BakaAc4Decoder extends SimpleDecoder<DecoderInputBuffer, SimpleDecod
             } else {
                 sampleRate = (int)(result >>> 32);
                 channelCount = (int)((result >>> 24) & 255);
+                channelMask = bridge.channelMask(handle);
                 if (sampleRate <= 0 || channelCount <= 0 || channelCount > 12 || size % (channelCount * 4) != 0)
                     throw new IOException("Invalid AC-4 PCM layout");
+                if (channelMask <= 0 || Integer.bitCount(channelMask) != channelCount)
+                    throw new IOException("Invalid AC-4 speaker mask");
             }
             return null;
         } catch (IOException | RuntimeException error) {
@@ -86,4 +93,5 @@ final class BakaAc4Decoder extends SimpleDecoder<DecoderInputBuffer, SimpleDecod
     private static native long nativeCreate() throws IOException;
     private static native long nativeDecode(long handle, ByteBuffer input, int offset, int length, ByteBuffer output, boolean reset) throws IOException;
     private static native void nativeRelease(long handle);
+    private static native int nativeChannelMask(long handle) throws IOException;
 }
