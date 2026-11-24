@@ -49,6 +49,18 @@ decoder or AVPlayer backend can establish the platform path. Application codec
 identifiers are not displayed as system decoder names. Widget regressions cover
 these distinctions; they do not retrospectively identify the old installed app.
 
+Later app-context inspection on the same device exposed `baka-ac4-rust` in the
+old details panel alongside the incorrect system-decoding label, confirming the
+application decoder for that observed AC-4 session. After an in-place install of
+the release APK containing `dbe611f`, the panel showed application decoding for
+`audio/ac4`, two channels, 48 kHz and float32 PCM, without the misleading system
+decoder row. The APK was 25,736,029 bytes, passed `apksigner verify`, contained
+only arm64 native libraries, and exported the new AC-4 channel-mask JNI method.
+This is app UI evidence for ordinary AC-4, separate from the A-JOC sink probe.
+An attempted Plus-quality selection returned FLAC, so AV3A app-level validation
+remains pending; its decoder-identity widget regression passed. The original
+Dolby quality was restored and playback left paused after the check.
+
 The current default-feature arm64 Release JNI library decoded 48 packets per
 sample (98,304 frames at 48 kHz). Ordinary AC-4 retained stereo; both A-JOC tiers
 produced twelve finite speaker feeds with mask `0xb58fc`, nonzero energy in all
