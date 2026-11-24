@@ -8,6 +8,13 @@
         "baka-dtsx-core/src/hpx/room.rs",
         "baka-dtsx-core/src/hpx/room/tests.rs"
       ]
+    },
+    {
+      "commit": "582a120de7c8169a539787fc1854fd5416026e95",
+      "files": [
+        "baka-dtsx-core/src/hpx.rs",
+        "baka-dtsx-core/src/hpx/tests.rs"
+      ]
     }
   ],
   "files": {
@@ -36,7 +43,7 @@
     "baka-dtsx-core/src/fullband.rs": "476f8b83addd18f093529a0dd80a1b887611b886002f640034f809bf10a49b0e",
     "baka-dtsx-core/src/fullband/tests.rs": "ad4d240806d7718bdaed70fd17083ce811d581cdb3ce02e2d007afd04b707f88",
     "baka-dtsx-core/src/fullband_tables.rs": "4e3b041e3bcfa254f8bbd916dbdb29e571dfb69dc84ad42f06e1d9f360b304e1",
-    "baka-dtsx-core/src/hpx.rs": "3091149d0a8d5f03cbf5a8b8db777202442431ad56ffe3cae06f549028d2f317",
+    "baka-dtsx-core/src/hpx.rs": "c5884b3a95de569a438dc69ae2ec3f265df40359a1fc25d5c87147aec4f4cb6e",
     "baka-dtsx-core/src/hpx/aeq.rs": "580a630293657f3b1a2c5cad3a5be8b23909d3f72c08a50c8e00441e988e5007",
     "baka-dtsx-core/src/hpx/aeq/runtime_tests.rs": "9c785de879e197caa4edf357350f2e67087d8762496ba214aeeb40a1258c0105",
     "baka-dtsx-core/src/hpx/aeq/tests.rs": "26d58cb20fa7cc19b5b706650517688fcdd29e6f4faa69e6242b1c9f531bb1ac",
@@ -103,7 +110,7 @@
     "baka-dtsx-core/src/hpx/session/controls.rs": "3b5fd0313077a6a9b1d1ad3356fc4684c54390c2af3d606525a497b3fbbe3b72",
     "baka-dtsx-core/src/hpx/session/oracle_tests.rs": "8603e2f041a0b0f90cc103e317b7b19e6ef185c689529c000e24307472700306",
     "baka-dtsx-core/src/hpx/session/tests.rs": "bd15a540666defb414ea09c226feb83a23e5622a334f75181b96640c05a722aa",
-    "baka-dtsx-core/src/hpx/tests.rs": "e9808fe437dbc5742d4668215881a09cb2a65e9cd70c294ddf57083aa12974ca",
+    "baka-dtsx-core/src/hpx/tests.rs": "8f2b09b5bfdf954b17632794e82e57046faeba81da564f6d13876baad020f0f6",
     "baka-dtsx-core/src/hpx/upmix.rs": "e3a8c18a163eefb57bc8172beffdbc2d9c6e9398ca1923fd41bbe4e2f5f93289",
     "baka-dtsx-core/src/hpx/upmix/tests.rs": "733a1f1a01df7bb12f261e78f73c41091078988db3277492498fb8b54e283793",
     "baka-dtsx-core/src/lfe.rs": "5e77a7c327de6fef1d16bfb22f546cc8f9cb5d8b7cf7d7be67767b5842b3d185",

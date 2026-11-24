@@ -319,3 +319,26 @@ No device listening or iOS output acceptance has been performed for this change.
 The height mapping is a platform topology approximation. Native cold seeks use
 sequential preroll rather than the stereo-certified accelerator; actual seek
 latency, physical placement and spatialization remain device acceptance gates.
+
+## 2026-11-24 BRIR profile loading allocation
+
+The existing pinned source base and room-routing overlay are retained. A second
+overlay from upstream `582a120` replaces only `hpx.rs` and its existing tests;
+`UPSTREAM.json` records the commit and source checksums. BRIR byte parsing now
+retains the validated coefficient vector rather than copying it through the
+borrowed constructor. That constructor still copies caller-owned input.
+
+At the maximum 10-channel, two-ear, 8,192-tap profile size, upstream's host
+allocation harness measured two allocations / 1,310,720 requested coefficient
+bytes before and one / 655,360 bytes after. Input bytes and later convolution
+setup are outside this measurement. This saves one transient 640 KiB copy during
+loading; it is not a steady-state decoder/device performance claim.
+
+Upstream all-feature core tests passed 377 tests (19 optional/manual ignored),
+including exact coefficient bits, convolution PCM bits and boundary rejection.
+The application's imported core passed all eight `hpx::tests` with
+`cargo test --locked -p baka-dtsx-core --all-features --lib hpx::tests` from
+`rust/`, Rust 1.100.0 and a 64 MiB test-thread stack. The source sync verifier
+and `cargo check --locked -p baka-ffi --target aarch64-linux-android` also pass,
+using the configured NDK 29/API 24 CC/AR/linker environment. No model bytes or
+codec support gates changed; no new APK or device validation was performed.

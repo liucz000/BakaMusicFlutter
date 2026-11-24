@@ -16,4 +16,9 @@ The pinned source includes an HPX room routing optimization that prepares active
 speaker bits once per block while preserving gain and accumulation order. See
 [host validation and limits](../../../docs/DTSX_ROUTING_PERFORMANCE.md).
 
+BRIR byte loading also retains its parsed coefficient allocation instead of
+copying it again, removing up to 640 KiB of transient storage. Header/sample
+validation and convolution arithmetic are unchanged. See the integration's
+2026-11-24 loading update in [DTSX_INTEGRATION.md](../../../docs/DTSX_INTEGRATION.md).
+
 See the [workspace README](../../README.md) for support limits and build commands.

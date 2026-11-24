@@ -94,7 +94,16 @@ impl BrirProfile {
             .iter()
             .map(|b| f32::from_le_bytes(*b))
             .collect();
-        Self::new(layout, taps, &coefficients)
+        // Shape and rate were checked above. Retain the parsed allocation rather
+        // than copying it through the public borrowed-slice constructor.
+        if !bounded(&coefficients) {
+            return Err(Error::Profile);
+        }
+        Ok(Self {
+            layout,
+            taps,
+            coefficients,
+        })
     }
     pub fn input_layout(&self) -> OutputLayout {
         self.layout

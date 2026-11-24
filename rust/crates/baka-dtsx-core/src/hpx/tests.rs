@@ -9,6 +9,84 @@ fn signal(n: usize) -> Vec<f32> {
         })
         .collect()
 }
+
+fn profile_bytes(layout: OutputLayout, taps: usize, coefficients: &[f32]) -> Vec<u8> {
+    let mut bytes = b"BHPXIR01".to_vec();
+    for word in [layout.channels() as u32, taps as u32, 48000] {
+        bytes.extend(word.to_le_bytes());
+    }
+    for value in coefficients {
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn parsed_profiles_keep_coefficient_bits_and_constructor_pcm() {
+    for layout in [
+        OutputLayout::Stereo,
+        OutputLayout::Surround51,
+        OutputLayout::Surround71,
+        OutputLayout::Surround514,
+    ] {
+        for taps in [1, 257, MAX_IR_FRAMES] {
+            let coefficients: Vec<_> = (0..layout.channels() * 2 * taps)
+                .map(|i| {
+                    [
+                        -16.,
+                        16.,
+                        -0.,
+                        0.,
+                        f32::from_bits(1),
+                        -f32::from_bits(1),
+                        0.25,
+                    ][i % 7]
+                })
+                .collect();
+            let bytes = profile_bytes(layout, taps, &coefficients);
+            let parsed = BrirProfile::from_bytes(&bytes).unwrap();
+            let original = BrirProfile::new(layout, taps, &coefficients).unwrap();
+            assert_eq!(parsed.input_layout(), original.input_layout());
+            assert_eq!(parsed.impulse_frames(), original.impulse_frames());
+            for (a, b) in parsed.coefficients.iter().zip(&original.coefficients) {
+                assert_eq!(a.to_bits(), b.to_bits());
+            }
+            assert_eq!(parsed.coefficients.len(), original.coefficients.len());
+            if taps <= 257 {
+                let input = signal(313 * layout.channels());
+                let a = run(&mut BrirConvolver::new(parsed), &input, 17);
+                let b = run(&mut BrirConvolver::new(original), &input, 256);
+                assert_eq!(a.len(), b.len());
+                for (a, b) in a.iter().zip(b) {
+                    assert_eq!(a.to_bits(), b.to_bits());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn parsed_profiles_reject_unbounded_values_at_both_ends() {
+    let layout = OutputLayout::Surround514;
+    for invalid in [
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        16_f32.next_up(),
+        -16_f32.next_up(),
+    ] {
+        for index in [0, layout.channels() * 2 * MAX_IR_FRAMES - 1] {
+            let mut coefficients = vec![0.; layout.channels() * 2 * MAX_IR_FRAMES];
+            coefficients[index] = invalid;
+            let bytes = profile_bytes(layout, MAX_IR_FRAMES, &coefficients);
+            assert_eq!(BrirProfile::from_bytes(&bytes).unwrap_err(), Error::Profile);
+            assert_eq!(
+                BrirProfile::new(layout, MAX_IR_FRAMES, &coefficients).unwrap_err(),
+                Error::Profile
+            );
+        }
+    }
+}
 fn run(c: &mut BrirConvolver, input: &[f32], chunk: usize) -> Vec<f32> {
     let mut result = Vec::new();
     let mut output = [0.; 2048];
