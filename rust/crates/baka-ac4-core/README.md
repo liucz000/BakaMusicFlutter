@@ -20,6 +20,11 @@ No sibling checkout is needed to build this application.
 Keep imported files byte-identical to upstream; do not reformat them with a
 workspace-wide formatter. Git attributes preserve their original line endings.
 
+The pinned revision includes spread-panner neighbor reuse and contiguous probe
+buffers, with bitwise gain-equivalence and allocation regression tests. Host
+measurements and validation limits are recorded in
+[`docs/AC4_PANNER_PERFORMANCE.md`](../../../docs/AC4_PANNER_PERFORMANCE.md).
+
 `decode_frame_into` consumes one compressed packet and reuses caller-owned
 planar f32 buffers. Full QMF processing is the default. The imported core also
 provides explicit opt-in dynamic A-JOC object reconstruction and speaker rendering
