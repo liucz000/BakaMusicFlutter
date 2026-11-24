@@ -12,11 +12,13 @@ class PlayerCoverPreferences extends StatefulWidget {
     super.key,
     this.settings,
     this.controlsSettings,
+    this.lyricsHeaderSettings,
     this.embedded = false,
   });
 
   final PlayerCoverSettings? settings;
   final PlayerControlsSettings? controlsSettings;
+  final PlayerLyricsHeaderSettings? lyricsHeaderSettings;
   final bool embedded;
 
   @override
@@ -28,6 +30,8 @@ class _PlayerCoverPreferencesState extends State<PlayerCoverPreferences> {
       widget.settings ?? PlayerCoverSettings.instance;
   PlayerControlsSettings get _controlsSettings =>
       widget.controlsSettings ?? PlayerControlsSettings.instance;
+  PlayerLyricsHeaderSettings get _lyricsHeaderSettings =>
+      widget.lyricsHeaderSettings ?? PlayerLyricsHeaderSettings.instance;
   bool _busy = false;
   String? _error;
 
@@ -41,6 +45,7 @@ class _PlayerCoverPreferencesState extends State<PlayerCoverPreferences> {
     try {
       await Future.wait([
         _settings.initialize(),
+        if (!widget.embedded) _lyricsHeaderSettings.initialize(),
         if (!widget.embedded) _controlsSettings.initialize(),
       ]);
     } catch (_) {
@@ -98,6 +103,21 @@ class _PlayerCoverPreferencesState extends State<PlayerCoverPreferences> {
                   ? null
                   : () => _save(() => _settings.setCover(style)),
             ),
+          if (!widget.embedded && selected == PlayerCoverStyle.immersive) ...[
+            const Divider(height: 32),
+            ValueListenableBuilder<bool>(
+              valueListenable: _lyricsHeaderSettings,
+              builder: (context, enabled, _) => MiuixSwitchPreference(
+                key: const ValueKey('player-immersive-lyrics-header'),
+                title: tr('显示歌词顶栏'),
+                summary: tr('在沉浸式歌词页显示封面、歌曲信息和操作按钮'),
+                value: enabled,
+                enabled: !_busy,
+                onChanged: (value) =>
+                    _save(() => _lyricsHeaderSettings.setEnabled(value)),
+              ),
+            ),
+          ],
           if (!widget.embedded && selected == PlayerCoverStyle.classic) ...[
             const Divider(height: 32),
             ValueListenableBuilder<bool>(

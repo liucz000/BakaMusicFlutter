@@ -361,6 +361,14 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     unawaited(_restoreLyricDisplay());
     PlayerCoverSettings.instance.addListener(_onCoverChanged);
     PlayerControlsSettings.instance.addListener(_syncControlsPolicy);
+    PlayerLyricsHeaderSettings.instance.addListener(_onControlsChanged);
+    unawaited(
+      PlayerLyricsHeaderSettings.instance.initialize().catchError((
+        Object error,
+      ) {
+        debugPrint('Player lyric header preference unavailable: $error');
+      }),
+    );
     unawaited(
       PlayerControlsSettings.instance.initialize().catchError((Object error) {
         debugPrint('Player controls preference unavailable: $error');
@@ -409,6 +417,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   void dispose() {
     PlayerCoverSettings.instance.removeListener(_onCoverChanged);
     PlayerControlsSettings.instance.removeListener(_syncControlsPolicy);
+    PlayerLyricsHeaderSettings.instance.removeListener(_onControlsChanged);
     _player.currentTrack.removeListener(_onTrackChanged);
     _player.lyricSourceRevision.removeListener(_onLyricSourceChanged);
     LibraryService.instance.favoritesRevision.removeListener(
@@ -706,7 +715,9 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                         setState(() => _landscapeQueueOpen = value),
                     headerBuilder: (split, compact) =>
                         _playerHeader(track, split: split, compact: compact),
-                    immersiveLyricsHeader: _immersiveCover
+                    immersiveLyricsHeader:
+                        _immersiveCover &&
+                            PlayerLyricsHeaderSettings.instance.value
                         ? ImmersiveLyricsHeader(
                             title: track?.title ?? tr('未在播放'),
                             artist: track?.artists.join(' / ') ?? '',

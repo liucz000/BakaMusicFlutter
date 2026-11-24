@@ -1261,6 +1261,8 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
         'immersive lyric header keeps actions and retained paging local=$local scale=$scale',
         (tester) async {
           addTearDown(tester.view.reset);
+          PlayerLyricsHeaderSettings.instance.value = true;
+          addTearDown(() => PlayerLyricsHeaderSettings.instance.value = true);
           PlayerCoverSettings.instance.value = PlayerCoverStyle.immersive;
           addTearDown(
             () => PlayerCoverSettings.instance.value = PlayerCoverStyle.classic,
@@ -1361,6 +1363,21 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
           for (var frame = 0; frame < 8; frame++) {
             await tester.pump(const Duration(milliseconds: 100));
           }
+          expect(header.hitTestable(), findsOneWidget);
+          PlayerLyricsHeaderSettings.instance.value = false;
+          await tester.pump();
+          await tester.pump();
+          expect(find.byType(ImmersiveLyricsHeader), findsNothing);
+          expect(tester.getRect(lyrics).top, 24 + 60);
+          expect(
+            tester
+                .widget<NowPlayingLayout>(find.byType(NowPlayingLayout))
+                .showLyrics,
+            isTrue,
+          );
+          PlayerLyricsHeaderSettings.instance.value = true;
+          await tester.pump();
+          await tester.pump();
           expect(header.hitTestable(), findsOneWidget);
           expect(tester.widget<ListView>(lyrics).controller, same(retained));
           expect(player.currentTrack.value, current);

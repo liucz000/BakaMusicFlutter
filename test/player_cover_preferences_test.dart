@@ -138,6 +138,55 @@ void main() {
     }
   }
 
+  for (final embedded in [false, true]) {
+    testWidgets(
+      'immersive header switch saves in shared section embedded=$embedded',
+      (tester) async {
+        final settings = PlayerCoverSettings();
+        final header = PlayerLyricsHeaderSettings();
+        await settings.setCover(PlayerCoverStyle.immersive);
+        await tester.pumpWidget(
+          MiuixSystemTheme(
+            child: MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: PlayerCoverPreferences(
+                    settings: settings,
+                    lyricsHeaderSettings: header,
+                    embedded: embedded,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final toggle = find.byKey(
+          const ValueKey('player-immersive-lyrics-header'),
+        );
+        if (embedded) {
+          expect(toggle, findsNothing);
+        } else {
+          expect(toggle, findsOneWidget);
+          expect(
+            find.ancestor(of: toggle, matching: find.byType(BakaCard)),
+            embedded ? findsNothing : findsOneWidget,
+          );
+          tester.widget<MiuixSwitchPreference>(toggle).onChanged(false);
+          await tester.pumpAndSettle();
+          expect(header.value, isFalse);
+          final restored = PlayerLyricsHeaderSettings();
+          await restored.initialize();
+          expect(restored.value, isFalse);
+          restored.dispose();
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        settings.dispose();
+        header.dispose();
+      },
+    );
+  }
+
   testWidgets('failed lyric controls saves retain the value and allow retry', (
     tester,
   ) async {

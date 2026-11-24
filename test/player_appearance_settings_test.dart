@@ -9,6 +9,31 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test(
+    'immersive lyrics header defaults on and persists ordered writes',
+    () async {
+      final settings = PlayerLyricsHeaderSettings();
+      await settings.initialize();
+      expect(settings.value, isTrue);
+      expect(
+        (await SharedPreferences.getInstance()).containsKey(
+          PlayerLyricsHeaderSettings.preferenceKey,
+        ),
+        isFalse,
+      );
+      await Future.wait([
+        settings.setEnabled(false),
+        settings.setEnabled(true),
+        settings.setEnabled(false),
+      ]);
+      final restored = PlayerLyricsHeaderSettings();
+      await restored.initialize();
+      expect(restored.value, isFalse);
+      settings.dispose();
+      restored.dispose();
+    },
+  );
+
+  test(
     'lyric controls default on without rewriting existing preferences',
     () async {
       for (final stored in [null, 'invalid', 42]) {

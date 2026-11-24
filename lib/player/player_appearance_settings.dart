@@ -49,6 +49,51 @@ class PlayerControlsSettings extends ValueNotifier<bool> {
   }
 }
 
+class PlayerLyricsHeaderSettings extends ValueNotifier<bool> {
+  PlayerLyricsHeaderSettings() : super(true);
+
+  static final instance = PlayerLyricsHeaderSettings();
+  static const preferenceKey = 'player.immersiveLyricsHeader.v1';
+  Future<void>? _initialization;
+  Future<void>? _pending;
+
+  Future<void> initialize() => _initialization ??= _restore().catchError((
+    Object error,
+    StackTrace stack,
+  ) {
+    _initialization = null;
+    Error.throwWithStackTrace(error, stack);
+  });
+
+  Future<void> _restore() async {
+    final preferences = await SharedPreferences.getInstance();
+    final stored = preferences.get(preferenceKey);
+    value = stored is bool ? stored : true;
+  }
+
+  Future<void> setEnabled(bool enabled) {
+    late final Future<void> operation;
+    operation = (_pending?.catchError((Object _) {}) ?? Future<void>.value())
+        .then((_) async {
+          try {
+            await initialize();
+            if (value == enabled) return;
+            final preferences = await SharedPreferences.getInstance();
+            if (!await preferences.setBool(preferenceKey, enabled)) {
+              throw StateError(
+                'Could not save immersive lyric header preference',
+              );
+            }
+            value = enabled;
+          } finally {
+            if (identical(_pending, operation)) _pending = null;
+          }
+        });
+    _pending = operation;
+    return operation;
+  }
+}
+
 class PlayerCoverSettings extends ValueNotifier<PlayerCoverStyle> {
   PlayerCoverSettings() : super(PlayerCoverStyle.classic);
 

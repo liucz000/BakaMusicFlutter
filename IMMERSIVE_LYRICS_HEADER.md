@@ -10,6 +10,14 @@ existing favorite action; the overflow button opens the existing track actions.
 Missing tracks, pending favorite writes and workspace restrictions retain the
 player's existing enabled/disabled rules. Playback and lyric timing stay intact.
 
+The standalone Player appearance section exposes
+"Show lyrics header" when the immersive style is selected. It defaults on and
+persists globally under `player.immersiveLyricsHeader.v1`. Turning it off takes
+effect immediately, restores the original safe-area + 60 dp top inset, and keeps
+the selected lyric page and its retained controller. Other styles do not show
+this switch and do not overwrite its saved value. The embedded player quick
+settings do not show this switch.
+
 ## Reference evidence
 
 Observed in the user-supplied `Apple Music_7.0.3.apks`: package
