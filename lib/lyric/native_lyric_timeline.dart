@@ -251,7 +251,37 @@ class NativeLyricSpringParameters {
   int get hashCode => Object.hash(stiffness, damping);
 }
 
-class NativeLyricSpring extends Simulation {
+// Flutter queries x/dx again when checking completion in the same tick. The
+// simulation inputs are immutable, so retain one sample per query kind. Keep
+// independent keys for out-of-order reads, and distinguish signed zero.
+mixin _CachedNativeSimulation on Simulation {
+  double _xTime = double.nan, _dxTime = double.nan;
+  double _x = 0, _dx = 0;
+
+  double _sampleX(double time);
+  double _sampleDx(double time);
+
+  @override
+  double x(double time) {
+    if (time != _xTime || (time == 0 && time.isNegative != _xTime.isNegative)) {
+      _x = _sampleX(time);
+      _xTime = time;
+    }
+    return _x;
+  }
+
+  @override
+  double dx(double time) {
+    if (time != _dxTime ||
+        (time == 0 && time.isNegative != _dxTime.isNegative)) {
+      _dx = _sampleDx(time);
+      _dxTime = time;
+    }
+    return _dx;
+  }
+}
+
+class NativeLyricSpring extends Simulation with _CachedNativeSimulation {
   NativeLyricSpring(
     this.start,
     this.target,
@@ -262,7 +292,7 @@ class NativeLyricSpring extends Simulation {
   final double start, target, velocity, delay;
   final NativeLyricSpringParameters parameters;
   @override
-  double x(double time) => time < delay
+  double _sampleX(double time) => time < delay
       ? start
       : NativeLyricMath.followSpring(
           time - delay,
@@ -274,7 +304,7 @@ class NativeLyricSpring extends Simulation {
           0,
         );
   @override
-  double dx(double time) => time < delay
+  double _sampleDx(double time) => time < delay
       ? 0
       : NativeLyricMath.followSpring(
           time - delay,
@@ -290,7 +320,7 @@ class NativeLyricSpring extends Simulation {
       time >= delay && (x(time) - target).abs() < .25 && dx(time).abs() < .25;
 }
 
-class NativeLyricScaleSpring extends Simulation {
+class NativeLyricScaleSpring extends Simulation with _CachedNativeSimulation {
   NativeLyricScaleSpring(
     this.start,
     this.velocity, {
@@ -300,7 +330,7 @@ class NativeLyricScaleSpring extends Simulation {
   });
   final double start, velocity;
   final bool active, playing, background;
-  double get target => NativeLyricMath.lineScale(
+  late final double target = NativeLyricMath.lineScale(
     0,
     start,
     velocity,
@@ -310,7 +340,7 @@ class NativeLyricScaleSpring extends Simulation {
     2,
   );
   @override
-  double x(double time) => NativeLyricMath.lineScale(
+  double _sampleX(double time) => NativeLyricMath.lineScale(
     time,
     start,
     velocity,
@@ -320,7 +350,7 @@ class NativeLyricScaleSpring extends Simulation {
     0,
   );
   @override
-  double dx(double time) => NativeLyricMath.lineScale(
+  double _sampleDx(double time) => NativeLyricMath.lineScale(
     time,
     start,
     velocity,
