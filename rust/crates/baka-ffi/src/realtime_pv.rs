@@ -168,16 +168,8 @@ impl Plan {
             let duet = value["duet"] == true;
             let next = next_times[index];
             let glyphs: Vec<[f64; 4]> = crate::lyric_render::glyph_plan(value)
-                .iter()
-                .flat_map(|w| w["glyphs"].as_array().into_iter().flatten())
-                .filter_map(|g| {
-                    Some([
-                        g[0].as_f64()?,
-                        g[1].as_f64()?,
-                        g[2].as_f64()?,
-                        g[3].as_f64()?,
-                    ])
-                })
+                .into_iter()
+                .flat_map(crate::lyric_render::GlyphWord::finite_glyphs)
                 .collect();
             let word_end = glyphs.iter().map(|g| g[2] + g[3]).fold(start, f64::max);
             let explicit = number(value, "duration");

@@ -6,7 +6,31 @@ use unicode_segmentation::UnicodeSegmentation;
 #[path = "lyric_follow.rs"]
 mod lyric_follow;
 
-pub(crate) fn glyph_plan(input: &serde_json::Value) -> Vec<serde_json::Value> {
+// Keep numeric glyph data native until the FFI serialization boundary. PV
+// planning consumes these ranges directly instead of building and reading JSON.
+#[derive(serde::Serialize)]
+pub(crate) struct GlyphWord {
+    word: usize,
+    glyphs: Vec<(usize, usize, f64, f64)>,
+}
+
+impl GlyphWord {
+    pub(crate) fn finite_glyphs(self) -> impl Iterator<Item = [f64; 4]> {
+        self.glyphs
+            .into_iter()
+            .filter_map(|(start, end, time, duration)| {
+                // JSON represented non-finite times as null; PV skipped them.
+                (time.is_finite() && duration.is_finite()).then_some([
+                    start as f64,
+                    end as f64,
+                    time,
+                    duration,
+                ])
+            })
+    }
+}
+
+pub(crate) fn glyph_plan(input: &serde_json::Value) -> Vec<GlyphWord> {
     let text = input["text"].as_str().unwrap_or("");
     let mut cursor = 0;
     let mut utf16_cursor = 0;
@@ -36,12 +60,15 @@ pub(crate) fn glyph_plan(input: &serde_json::Value) -> Vec<serde_json::Value> {
                 let end = offset + g.encode_utf16().count();
                 let begin = (duration * i as f64 / count as f64).round();
                 let finish = (duration * (i + 1) as f64 / count as f64).round();
-                let value = serde_json::json!([offset, end, time + begin, finish - begin]);
+                let value = (offset, end, time + begin, finish - begin);
                 offset = end;
                 value
             })
             .collect();
-        plan.push(serde_json::json!({"word":index,"glyphs":glyphs}));
+        plan.push(GlyphWord {
+            word: index,
+            glyphs,
+        });
         cursor = start + source.len();
         utf16_cursor = offset;
     }
@@ -369,9 +396,23 @@ mod tests {
         }
     }
 
+    fn json_glyph_plan(input: &serde_json::Value) -> Vec<serde_json::Value> {
+        glyph_plan(input)
+            .into_iter()
+            .map(|word| serde_json::to_value(word).unwrap())
+            .collect()
+    }
+
     fn prefix_scan_reference(input: &serde_json::Value) -> Vec<serde_json::Value> {
+        json_plan_reference(input, false)
+    }
+
+    // Frozen JSON-producing algorithm; incremental=true is the implementation
+    // immediately before numeric planning, false predates the UTF-16 cursor.
+    fn json_plan_reference(input: &serde_json::Value, incremental: bool) -> Vec<serde_json::Value> {
         let text = input["text"].as_str().unwrap_or("");
         let mut cursor = 0;
+        let mut utf16_cursor = 0;
         let mut plan = Vec::new();
         for (index, word) in input["words"].as_array().into_iter().flatten().enumerate() {
             let source = word["text"].as_str().unwrap_or("");
@@ -390,7 +431,11 @@ mod tests {
             let time = word["start"].as_f64().unwrap_or(0.);
             let graphemes: Vec<_> = source.graphemes(true).collect();
             let count = graphemes.len();
-            let mut offset = text[..start].encode_utf16().count();
+            let mut offset = if incremental {
+                utf16_cursor + text[cursor..start].encode_utf16().count()
+            } else {
+                text[..start].encode_utf16().count()
+            };
             let glyphs: Vec<_> = graphemes
                 .iter()
                 .enumerate()
@@ -405,6 +450,7 @@ mod tests {
                 .collect();
             plan.push(serde_json::json!({"word":index,"glyphs":glyphs}));
             cursor = start + source.len();
+            utf16_cursor = offset;
         }
         plan
     }
@@ -416,6 +462,129 @@ mod tests {
                 "text": "a\u{301}👩‍💻字", "start": index * 9001, "duration": 9001,
             })).collect::<Vec<_>>()
         })
+    }
+
+    fn native_pv_glyphs(input: &serde_json::Value) -> Vec<[f64; 4]> {
+        glyph_plan(input)
+            .into_iter()
+            .flat_map(GlyphWord::finite_glyphs)
+            .collect()
+    }
+
+    fn original_pv_glyphs(input: &serde_json::Value) -> Vec<[f64; 4]> {
+        json_plan_reference(input, true)
+            .iter()
+            .flat_map(|word| word["glyphs"].as_array().into_iter().flatten())
+            .filter_map(|glyph| {
+                Some([
+                    glyph[0].as_f64()?,
+                    glyph[1].as_f64()?,
+                    glyph[2].as_f64()?,
+                    glyph[3].as_f64()?,
+                ])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn numeric_glyphs_preserve_json_bytes_and_pv_ranges() {
+        for (text, words) in [
+            ("", vec!["", "missing"]),
+            (
+                "a\u{301}👩‍💻字 / a\u{301}",
+                vec!["missing", "", " a\u{301} ", "👩‍💻", "字", "a\u{301}"],
+            ),
+            (
+                " A\r\nעברית العربية 日本語 🇨🇳 ",
+                vec![" A", "\r\n", "עברית", "العربية", "日本語", "🇨🇳 "],
+            ),
+            ("   \n\t", vec!["", "  ", "\n", "\t"]),
+        ] {
+            for start in [-f64::MAX, -0., 17., f64::MAX] {
+                for duration in [-1., 0., 1., 9001., f64::MAX] {
+                    let input = serde_json::json!({"text":text,"words":words.iter().map(|word| {
+                        serde_json::json!({"text":word,"start":start,"duration":duration})
+                    }).collect::<Vec<_>>()});
+                    assert_eq!(
+                        serde_json::to_vec(&glyph_plan(&input)).unwrap(),
+                        serde_json::to_vec(&json_plan_reference(&input, true)).unwrap(),
+                        "JSON: {input}"
+                    );
+                    let bits = |glyphs: Vec<[f64; 4]>| {
+                        glyphs
+                            .into_iter()
+                            .map(|glyph| glyph.map(f64::to_bits))
+                            .collect::<Vec<_>>()
+                    };
+                    assert_eq!(
+                        bits(native_pv_glyphs(&input)),
+                        bits(original_pv_glyphs(&input)),
+                        "PV: {input}"
+                    );
+                }
+            }
+        }
+        for input in [
+            serde_json::json!({}),
+            serde_json::json!({"text":"abc","words":null}),
+            serde_json::json!({"text":"abc","words":[null,{}, {"text":"a","start":"bad","duration":false}, {"text":"bc"}]}),
+            large_glyph_input(4000),
+        ] {
+            assert_eq!(
+                serde_json::to_vec(&glyph_plan(&input)).unwrap(),
+                serde_json::to_vec(&json_plan_reference(&input, true)).unwrap()
+            );
+            assert_eq!(native_pv_glyphs(&input), original_pv_glyphs(&input));
+        }
+    }
+
+    #[test]
+    fn glyph_plan_ffi_preserves_wire_format() {
+        let input = large_glyph_input(10);
+        let raw = CString::new(input.to_string()).unwrap();
+        let result = unsafe { baka_lyric_glyph_plan(raw.as_ptr()) };
+        assert!(!result.is_null());
+        let owned = unsafe { CString::from_raw(result) };
+        assert_eq!(
+            owned.as_bytes(),
+            serde_json::to_vec(&json_plan_reference(&input, true)).unwrap()
+        );
+    }
+
+    #[test]
+    #[ignore = "host timing comparison; run explicitly with --ignored --nocapture"]
+    fn numeric_pv_glyph_plan_measurement() {
+        for count in [100, 1000, 4000] {
+            let input = large_glyph_input(count);
+            let expected = original_pv_glyphs(&input);
+            assert_eq!(native_pv_glyphs(&input), expected);
+            let planners = [
+                original_pv_glyphs as fn(&serde_json::Value) -> Vec<[f64; 4]>,
+                native_pv_glyphs,
+            ];
+            for _ in 0..3 {
+                for planner in planners {
+                    std::hint::black_box(planner(std::hint::black_box(&input)));
+                }
+            }
+            let mut samples = [Vec::new(), Vec::new()];
+            for sample in 0..7 {
+                for index in if sample % 2 == 0 { [0, 1] } else { [1, 0] } {
+                    let started = std::time::Instant::now();
+                    for _ in 0..20 {
+                        std::hint::black_box(planners[index](std::hint::black_box(&input)));
+                    }
+                    samples[index].push(started.elapsed());
+                }
+            }
+            samples.iter_mut().for_each(|sample| sample.sort());
+            eprintln!(
+                "PV glyph plan: words={count} glyphs={} runs=20 JSON={:?} numeric={:?}",
+                expected.len(),
+                samples[0][3],
+                samples[1][3]
+            );
+        }
     }
 
     #[test]
@@ -437,7 +606,7 @@ mod tests {
             );
         }
         let input = large_glyph_input(1000);
-        assert_eq!(glyph_plan(&input), prefix_scan_reference(&input));
+        assert_eq!(json_glyph_plan(&input), prefix_scan_reference(&input));
     }
 
     #[test]
@@ -445,13 +614,13 @@ mod tests {
     fn glyph_plan_prefix_scan_measurement() {
         for count in [100, 1000, 4000] {
             let input = large_glyph_input(count);
-            assert_eq!(glyph_plan(&input), prefix_scan_reference(&input));
+            assert_eq!(json_glyph_plan(&input), prefix_scan_reference(&input));
             for (label, planner) in [
                 (
                     "prefix",
                     prefix_scan_reference as fn(&serde_json::Value) -> Vec<serde_json::Value>,
                 ),
-                ("incremental", glyph_plan),
+                ("incremental", json_glyph_plan),
             ] {
                 let started = std::time::Instant::now();
                 for _ in 0..20 {
@@ -515,7 +684,7 @@ mod tests {
         let plan = glyph_plan(&serde_json::json!({"text":"a\u{301}👩‍💻字","words":[
             {"text":"a\u{301}👩‍💻字","start":1000,"duration":9000}]}));
         assert_eq!(
-            plan[0]["glyphs"],
+            serde_json::to_value(&plan[0]).unwrap()["glyphs"],
             serde_json::json!([
                 [0, 2, 1000., 3000.],
                 [2, 7, 4000., 3000.],
