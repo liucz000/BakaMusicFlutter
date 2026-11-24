@@ -116,12 +116,7 @@ impl Analyzer {
 
     fn estimate(&mut self) {
         let mut energy: Vec<_> = self.frames.iter().map(|f| f.energy).collect();
-        energy.sort_by(f64::total_cmp);
-        self.p95 = energy
-            .get(energy.len() * 95 / 100)
-            .copied()
-            .unwrap_or(1.)
-            .max(1e-8);
+        self.p95 = energy_p95(&mut energy);
         if self.frames.len() < 200 {
             return;
         }
@@ -292,6 +287,20 @@ impl Analyzer {
     }
 }
 
+fn energy_p95(energy: &mut [f64]) -> f64 {
+    if energy.is_empty() {
+        return 1.;
+    }
+    // Only the percentile is consumed; the remaining values need no ordering.
+    let index = energy.len() * 95 / 100;
+    // Full sorting already handles silence and rising envelopes in linear time.
+    // Keep that fast path instead of partitioning an already ordered window.
+    if energy.is_sorted_by(|a, b| a.total_cmp(b).is_le()) {
+        return energy[index].max(1e-8);
+    }
+    (*energy.select_nth_unstable_by(index, f64::total_cmp).1).max(1e-8)
+}
+
 #[cfg(target_os = "android")]
 pub(crate) fn feed(bytes: &[u8], rate: usize, channels: usize, encoding: i32, time: f64) {
     if OWNERS.load(Ordering::Relaxed) == 0 {
@@ -340,6 +349,144 @@ pub extern "C" fn baka_pv_audio_release() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sorted_p95(energy: &mut [f64]) -> f64 {
+        energy.sort_by(f64::total_cmp);
+        energy
+            .get(energy.len() * 95 / 100)
+            .copied()
+            .unwrap_or(1.)
+            .max(1e-8)
+    }
+
+    #[test]
+    fn percentile_matches_full_sort_bit_for_bit() {
+        let special = [
+            0.,
+            -0.,
+            1e-12,
+            1e-8,
+            0.5,
+            1.,
+            f64::MIN,
+            f64::MAX,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NAN,
+            f64::from_bits(0xfff8_0000_0000_0001),
+        ];
+        for length in 0..=MAX_FRAMES {
+            let mut random = 0x1234_5678_9abc_def0_u64;
+            let values: Vec<_> = (0..length)
+                .map(|i| {
+                    random ^= random << 13;
+                    random ^= random >> 7;
+                    random ^= random << 17;
+                    if i % 3 == 0 {
+                        special[i % special.len()]
+                    } else {
+                        f64::from_bits(random)
+                    }
+                })
+                .collect();
+            for mut values in [values, vec![0.; length], vec![0.5; length]] {
+                for order in 0..3 {
+                    if order == 1 {
+                        values.sort_by(f64::total_cmp);
+                    } else if order == 2 {
+                        values.reverse();
+                    }
+                    let expected = sorted_p95(&mut values.clone());
+                    let actual = energy_p95(&mut values.clone());
+                    assert_eq!(
+                        actual.to_bits(),
+                        expected.to_bits(),
+                        "len={length} order={order}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn percentile_uses_current_ring_window_without_changing_frames() {
+        let mut analyzer = Analyzer::default();
+        for i in 0..MAX_FRAMES * 2 {
+            analyzer.frames.push_back(Envelope {
+                time: i as f64 * 20_000.,
+                energy: (i * 7919 % 1601) as f64 / 1600.,
+                flux: 0.,
+                onset: 0.,
+            });
+            if analyzer.frames.len() > MAX_FRAMES {
+                analyzer.frames.pop_front();
+            }
+            if i % 25 == 0 {
+                let before: Vec<_> = analyzer.frames.iter().map(|f| f.energy.to_bits()).collect();
+                let mut energies: Vec<_> = analyzer.frames.iter().map(|f| f.energy).collect();
+                let expected = sorted_p95(&mut energies);
+                analyzer.estimate();
+                assert_eq!(analyzer.p95.to_bits(), expected.to_bits());
+                assert_eq!(
+                    analyzer
+                        .frames
+                        .iter()
+                        .map(|f| f.energy.to_bits())
+                        .collect::<Vec<_>>(),
+                    before,
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "manual release host timing; not a device benchmark"]
+    fn percentile_measurement() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        fn measure(values: &[f64], percentile: fn(&mut [f64]) -> f64) -> u128 {
+            let started = Instant::now();
+            for _ in 0..10000 {
+                let mut work = black_box(values).to_vec();
+                black_box(percentile(&mut work));
+            }
+            started.elapsed().as_micros()
+        }
+
+        for length in [25, 200, MAX_FRAMES] {
+            for pattern in ["mixed", "silence", "rising"] {
+                let values: Vec<_> = (0..length)
+                    .map(|i| match pattern {
+                        "silence" => 0.,
+                        "rising" => i as f64 / length as f64,
+                        _ => (i * 7919 % 1601) as f64 / 1600.,
+                    })
+                    .collect();
+                let mut reference = Vec::new();
+                let mut production = Vec::new();
+                for round in 0..10 {
+                    let (before, after) = if round % 2 == 0 {
+                        (measure(&values, sorted_p95), measure(&values, energy_p95))
+                    } else {
+                        let after = measure(&values, energy_p95);
+                        (measure(&values, sorted_p95), after)
+                    };
+                    if round >= 3 {
+                        reference.push(before);
+                        production.push(after);
+                    }
+                }
+                reference.sort_unstable();
+                production.sort_unstable();
+                eprintln!(
+                    "p95 len={length} {pattern} runs=10000 medianUs: sort={} select={}",
+                    reference[3], production[3]
+                );
+            }
+        }
+    }
+
     #[test]
     fn float_pcm_is_finite_and_format_or_seek_changes_reset_history() {
         let mut a = Analyzer::default();
