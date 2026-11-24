@@ -184,7 +184,9 @@ dependencies = [
 
 [[package]]
 name = "baka-ac4-core"
-version = "0.2.0"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf20f2f38c8c6030196fca3d42f7434a6bf8ca632308605efe58de8d14b3c76a"
 dependencies = [
  "rustfft",
  "thiserror",
@@ -192,16 +194,18 @@ dependencies = [
 
 [[package]]
 name = "baka-av3a-container"
-version = "0.1.0"
-source = "git+https://github.com/Zencok/baka-av3a?rev=4908e42355b2e6521a47aeb7e93db6e8dbc9b21f#4908e42355b2e6521a47aeb7e93db6e8dbc9b21f"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ab7ec2871905c35c123e03188412c9d38a0847fc2f80aecc04de3aeb598ee85"
 dependencies = [
  "baka-av3a-core",
 ]
 
 [[package]]
 name = "baka-av3a-core"
-version = "0.1.0"
-source = "git+https://github.com/Zencok/baka-av3a?rev=4908e42355b2e6521a47aeb7e93db6e8dbc9b21f#4908e42355b2e6521a47aeb7e93db6e8dbc9b21f"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b577cf2280c643bf8f3a5dfc5e56fe7f0579f418f3e813d50c17868fc1e16632"
 
 [[package]]
 name = "baka-core"

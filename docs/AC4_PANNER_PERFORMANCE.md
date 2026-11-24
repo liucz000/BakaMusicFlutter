@@ -1,5 +1,10 @@
 # AC-4 A-JOC spread panner optimization
 
+After publishing 0.2.1, the application consumes `baka-ac4-core = 0.2.1` from
+crates.io with a locked checksum. The previously imported source directory is
+excluded from the Cargo workspace; it remains as the frozen integration fixture
+and provenance snapshot described below. No second decoder core is compiled.
+
 ## Scope
 
 This change optimizes the dynamic-object speaker renderer imported from the
@@ -75,3 +80,11 @@ acceptance tests were ignored because their sample directory was not configured;
 they are not claimed as verified for this change. These checks cover existing
 PCM interleaving/reset behavior, MP4 edits and byte ranges, remote source headers,
 lazy original-file reads and workspace revocation.
+
+After switching to published 0.2.1, the same application test command with
+`--locked` passed 10 tests with the same two external-sample tests ignored.
+`cargo check --locked -p baka-ffi --target aarch64-linux-android` also passed
+with the configured NDK 29 toolchain. The dependency tree resolves one registry
+AC-4 core. The published upstream workspace passed 82 release tests (five
+optional tests ignored) and strict Clippy. These are host/build checks; no new
+APK or device validation was performed for the release switch.

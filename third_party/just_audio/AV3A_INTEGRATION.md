@@ -1,10 +1,10 @@
 # Android AV3A playback
 
-The application links `baka-av3a-core` and `baka-av3a-container` 0.1.0 from the
-same pinned source revision `4908e42355b2e6521a47aeb7e93db6e8dbc9b21f` into
-`libbaka_ffi.so`. The workspace manifest and Cargo.lock pin this Git revision,
-including the validated per-line neural normalization optimization. Builds fetch
-the public repository; no sibling checkout or machine-local dependency is used.
+The application links published `baka-av3a-core` and `baka-av3a-container` 0.1.1
+from crates.io into `libbaka_ffi.so`. The workspace manifest pins both versions;
+Cargo.lock pins their registry checksums. Release 0.1.1 includes the validated
+per-line neural normalization optimization. No Git or sibling-checkout dependency
+is required.
 Media3 keeps its existing source, loader, player/service lifetime, timestamps
 and AudioSink. Compressed packets and PCM never cross Dart.
 
@@ -79,9 +79,10 @@ label to the existing playback-details display.
 
 ## 2026-11-24 normalization dependency update
 
-The dependency update replaces only the two AV3A registry entries with a fixed
-Git revision. It shares normalization input squares per spectral line while
-preserving float accumulation order. Models, LSF assets, channel mapping and
+The initial dependency update used fixed Git revision `4908e42`; after publishing
+0.1.1, both packages use the formal crates.io release. It shares normalization
+input squares per spectral line while preserving float accumulation order.
+Models, LSF assets, channel mapping and
 JNI APIs are unchanged. This is a source/build integration; an installed app
 continues using its existing library until rebuilt and installed.
 
@@ -106,3 +107,8 @@ Windows host, Rust 1.100.0, using the updated locked dependencies:
 The upstream host normalization timing results are not an application decoding,
 battery or device performance measurement. No new APK or installed-device
 listening/performance evidence is claimed by this dependency update.
+
+After switching to published 0.1.1, the four adapter tests above and the Android
+arm64 locked check were rerun successfully. The dependency tree resolves one
+registry core shared by the container and adapter. The published upstream
+workspace passed 190 tests (34 optional tests ignored) and strict Clippy.

@@ -1,5 +1,13 @@
 # Baka AC-4 core
 
+The application now uses published `baka-ac4-core = 0.2.1` from crates.io,
+including the validated spread-panner optimization. This directory is excluded
+from the Cargo workspace and is not the runtime decoder dependency. Its frozen
+fixtures, license and source provenance remain available for existing integration
+tests; `sync-ac4-core.py --check` verifies this historical snapshot only.
+
+## Historical source integration
+
 Pure Rust packet decoder (upstream 0.2.0) imported from the standalone open-source
 [baka-ac4 repository](https://github.com/Zencok/baka-ac4).
 The app owns this Cargo manifest and integration adapters. Algorithm sources,
