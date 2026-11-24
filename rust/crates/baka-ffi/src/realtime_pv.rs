@@ -361,6 +361,18 @@ impl Plan {
         audio: crate::realtime_pv_audio::Observation,
         output: &mut [f64],
     ) -> usize {
+        self.frame_impl::<true>(time, reduced, audio, output)
+    }
+
+    // The false specialization retains the previous computation order for
+    // full-frame equivalence tests and benchmarks, without a runtime switch.
+    fn frame_impl<const SKIP_DISCARDED: bool>(
+        &self,
+        time: f64,
+        reduced: bool,
+        audio: crate::realtime_pv_audio::Observation,
+        output: &mut [f64],
+    ) -> usize {
         output.fill(0.);
         for slot in output.chunks_exact_mut(self.stride) {
             slot[0] = -1.;
@@ -580,6 +592,13 @@ impl Plan {
             if is_outgoing {
                 out[1] = 1.;
             }
+            let shaped_entrance = !reduced
+                && !c.morph
+                && !is_outgoing
+                && (11..11 + glyph::KEYS.len()).contains(&c.entrance);
+            // The shaped entrance replaces the entire generic transform. Avoid
+            // calculating a generic entrance/hold that would be discarded.
+            let skip_generic = SKIP_DISCARDED && shaped_entrance;
             for i in 0..c.shapes.len() {
                 let mut t = if !reduced && c.morph && !is_outgoing && c.shapes[i][2] < 0 {
                     let k = 1. - morph;
@@ -592,12 +611,12 @@ impl Plan {
                         morph,
                         k * 0.14,
                     ]
-                } else if reduced || c.morph || is_outgoing {
+                } else if skip_generic || reduced || c.morph || is_outgoing {
                     [0., 0., 1., 1., 0., 1., 0.]
                 } else {
                     recipes::entrance_glyph(c.entrance, enter, step, i, c.shapes.len(), c.seed)
                 };
-                if !reduced {
+                if !reduced && !skip_generic {
                     recipes::combine(
                         &mut t,
                         recipes::hold_glyph(
@@ -617,11 +636,7 @@ impl Plan {
                     }
                 }
                 let mut transform = glyph::widen(t);
-                if !reduced
-                    && !c.morph
-                    && !is_outgoing
-                    && (11..11 + glyph::KEYS.len()).contains(&c.entrance)
-                {
+                if shaped_entrance {
                     let geometry = c.geometry.glyphs.get(i).copied().unwrap_or_default();
                     transform = glyph::entrance(
                         motion::ENTRANCES[c.entrance],
@@ -790,6 +805,10 @@ pub unsafe extern "C" fn baka_pv_free(handle: *mut u8) {
         drop(unsafe { Box::from_raw(handle.cast::<Plan>()) });
     }
 }
+
+#[cfg(test)]
+#[path = "realtime_pv_work_tests.rs"]
+mod work_tests;
 
 #[cfg(test)]
 mod tests {
