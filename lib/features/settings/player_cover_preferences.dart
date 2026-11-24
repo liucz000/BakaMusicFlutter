@@ -41,7 +41,7 @@ class _PlayerCoverPreferencesState extends State<PlayerCoverPreferences> {
     try {
       await Future.wait([
         _settings.initialize(),
-        _controlsSettings.initialize(),
+        if (!widget.embedded) _controlsSettings.initialize(),
       ]);
     } catch (_) {
       if (mounted) setState(() => _error = '播放页外观读取失败，请重试');
@@ -98,19 +98,21 @@ class _PlayerCoverPreferencesState extends State<PlayerCoverPreferences> {
                   ? null
                   : () => _save(() => _settings.setCover(style)),
             ),
-          const Divider(height: 32),
-          ValueListenableBuilder<bool>(
-            valueListenable: _controlsSettings,
-            builder: (context, enabled, _) => MiuixSwitchPreference(
-              key: const ValueKey('player-lyrics-auto-hide-controls'),
-              title: tr('歌词页自动隐藏控制栏'),
-              summary: tr('播放时，无操作后隐藏控制栏，轻触空白处重新显示。'),
-              value: enabled,
-              enabled: !_busy,
-              onChanged: (value) =>
-                  _save(() => _controlsSettings.setEnabled(value)),
+          if (!widget.embedded && selected == PlayerCoverStyle.classic) ...[
+            const Divider(height: 32),
+            ValueListenableBuilder<bool>(
+              valueListenable: _controlsSettings,
+              builder: (context, enabled, _) => MiuixSwitchPreference(
+                key: const ValueKey('player-lyrics-auto-hide-controls'),
+                title: tr('歌词页自动隐藏控制栏'),
+                summary: tr('播放时，无操作后隐藏控制栏，轻触空白处重新显示。'),
+                value: enabled,
+                enabled: !_busy,
+                onChanged: (value) =>
+                    _save(() => _controlsSettings.setEnabled(value)),
+              ),
             ),
-          ),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(

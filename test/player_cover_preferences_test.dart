@@ -78,19 +78,56 @@ void main() {
             final toggle = find.byKey(
               const ValueKey('player-lyrics-auto-hide-controls'),
             );
-            expect(
-              find.ancestor(of: toggle, matching: find.byType(BakaCard)),
-              embedded ? findsNothing : findsOneWidget,
+            expect(toggle, findsNothing);
+            await tester.ensureVisible(
+              find.byKey(const ValueKey('player-cover-realtimePv')),
             );
-            await tester.ensureVisible(toggle);
+            await tester.tap(
+              find.byKey(const ValueKey('player-cover-realtimePv')),
+            );
             await tester.pumpAndSettle();
-            tester.widget<MiuixSwitchPreference>(toggle).onChanged(false);
+            expect(toggle, findsNothing);
+            await tester.ensureVisible(
+              find.byKey(const ValueKey('player-cover-classic')),
+            );
+            await tester.tap(
+              find.byKey(const ValueKey('player-cover-classic')),
+            );
             await tester.pumpAndSettle();
-            expect(controls.value, isFalse);
-            final restored = PlayerControlsSettings();
-            await restored.initialize();
-            expect(restored.value, isFalse);
-            restored.dispose();
+            expect(settings.value, PlayerCoverStyle.classic);
+            expect(toggle, embedded ? findsNothing : findsOneWidget);
+            if (!embedded) {
+              expect(
+                find.ancestor(of: toggle, matching: find.byType(BakaCard)),
+                findsOneWidget,
+              );
+              await tester.ensureVisible(toggle);
+              await tester.pumpAndSettle();
+              tester.widget<MiuixSwitchPreference>(toggle).onChanged(false);
+              await tester.pumpAndSettle();
+              expect(controls.value, isFalse);
+              await tester.ensureVisible(choice);
+              await tester.tap(choice);
+              await tester.pumpAndSettle();
+              expect(toggle, findsNothing);
+              await tester.ensureVisible(
+                find.byKey(const ValueKey('player-cover-classic')),
+              );
+              await tester.tap(
+                find.byKey(const ValueKey('player-cover-classic')),
+              );
+              await tester.pumpAndSettle();
+              expect(
+                tester.widget<MiuixSwitchPreference>(toggle).value,
+                isFalse,
+              );
+              final restored = PlayerControlsSettings();
+              await restored.initialize();
+              expect(restored.value, isFalse);
+              restored.dispose();
+            } else {
+              expect(controls.value, isTrue);
+            }
             expect(tester.takeException(), isNull);
             await tester.pumpWidget(const SizedBox.shrink());
             settings.dispose();
