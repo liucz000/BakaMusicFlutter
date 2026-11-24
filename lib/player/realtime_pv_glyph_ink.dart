@@ -12,10 +12,15 @@ class RealtimePvGlyphInk {
     supported = supports(source);
     if (!supported) return;
     final metrics = paragraph.computeLineMetrics();
-    final starts = {
-      for (var i = 0; i <= source.length; i++)
-        paragraph.getLineBoundary(TextPosition(offset: i)).start,
-    }.toList()..sort();
+    final boundaries = <int>{};
+    for (var offset = 0; offset <= source.length;) {
+      final boundary = paragraph.getLineBoundary(TextPosition(offset: offset));
+      boundaries.add(boundary.start);
+      // Soft wraps continue at end; hard breaks may leave end on the newline.
+      // Advancing at least one code unit also handles empty lines and EOF.
+      offset = boundary.end > offset ? boundary.end : offset + 1;
+    }
+    final starts = boundaries.toList()..sort();
     for (final range in ranges) {
       final boxes = paragraph.getBoxesForSelection(
         TextSelection(baseOffset: range.$1, extentOffset: range.$2),
