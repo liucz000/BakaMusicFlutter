@@ -26,6 +26,8 @@ import 'package:baka_music/player/player_navigation.dart';
 import 'package:baka_music/player/player_status_bar.dart';
 import 'package:baka_music/player/lyric_display_settings.dart';
 import 'package:baka_music/player/immersive_player_cover.dart';
+import 'package:baka_music/player/immersive_lyrics_header.dart';
+import 'package:baka_music/ui/adaptive/adaptive_sheet.dart';
 import 'package:baka_music/features/settings/player_background_preferences.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 import 'package:baka_music/player/player_appearance_settings.dart';
@@ -1252,6 +1254,128 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       });
     },
   );
+
+  for (final local in [false, true]) {
+    for (final scale in [1.0, 1.8]) {
+      testWidgets(
+        'immersive lyric header keeps actions and retained paging local=$local scale=$scale',
+        (tester) async {
+          addTearDown(tester.view.reset);
+          PlayerCoverSettings.instance.value = PlayerCoverStyle.immersive;
+          addTearDown(
+            () => PlayerCoverSettings.instance.value = PlayerCoverStyle.classic,
+          );
+          final size = scale == 1 ? const Size(390, 844) : const Size(320, 568);
+          await mount(
+            tester,
+            size,
+            scale: scale,
+            localWorkspace: local,
+            safe: const EdgeInsets.only(top: 24, bottom: 24),
+          );
+          final player = PlayerService.instance;
+          final current = player.currentTrack.value;
+          final operations = [
+            audio.plays,
+            audio.pauses,
+            audio.seeks,
+            audio.stops,
+          ];
+          final lyrics = find.byWidgetPredicate(
+            (w) => w is ListView && w.controller is LyricBrowseScrollController,
+            skipOffstage: false,
+          );
+          final retained = tester.widget<ListView>(lyrics).controller;
+          await tester.tap(
+            find.byKey(const ValueKey('player-cover-lyric-preview')),
+          );
+          await tester.pump();
+          for (var frame = 0; frame < 8; frame++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          final header = find.byType(ImmersiveLyricsHeader);
+          expect(header.hitTestable(), findsOneWidget);
+          expect(
+            tester.widget<ImmersiveLyricsHeader>(header).title,
+            current!.title,
+          );
+          expect(
+            tester.widget<ImmersiveLyricsHeader>(header).artist,
+            current.artists.join(' / '),
+          );
+          expect(tester.getRect(header).top, 24 + 32);
+          final artwork = find.descendant(
+            of: header,
+            matching: find.byType(TrackArtwork),
+          );
+          expect(tester.getSize(artwork), const Size(60, 60));
+          expect(tester.getRect(artwork).left, 32);
+          expect(
+            tester.getRect(lyrics).top,
+            greaterThanOrEqualTo(tester.getRect(header).bottom),
+          );
+          expect(find.byType(PlayerSeekSlider).hitTestable(), findsNothing);
+          await screenshot(tester, 'immersive-lyrics-header-$local-$scale');
+          final favorite = find.byKey(
+            const ValueKey('immersive-lyrics-favorite'),
+          );
+          final before = tester.widget<ImmersiveLyricsHeader>(header).favorite;
+          await tester.tap(favorite);
+          await tester.runAsync(() async {
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          });
+          await tester.pump();
+          expect(
+            tester.widget<ImmersiveLyricsHeader>(header).favorite,
+            !before,
+          );
+          expect(
+            tester.widget<ImmersiveLyricsHeader>(header).onMore == null,
+            local,
+          );
+          if (!local) {
+            await tester.tap(
+              find.byKey(const ValueKey('immersive-lyrics-more')),
+            );
+            await waitForHome(tester, find.byType(AdaptiveSheetBody));
+            await tester.pump(const Duration(milliseconds: 300));
+            expect(find.byType(AdaptiveSheetBody), findsOneWidget);
+            await tester.binding.handlePopRoute();
+            await tester.pump(const Duration(milliseconds: 300));
+            expect(header.hitTestable(), findsOneWidget);
+          }
+          await tester.tap(
+            find.byKey(const ValueKey('immersive-lyrics-show-cover')),
+          );
+          await tester.pump();
+          for (var frame = 0; frame < 8; frame++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(header.hitTestable(), findsNothing);
+          expect(find.byType(PlayerSeekSlider).hitTestable(), findsOneWidget);
+          await tester.dragFrom(
+            const Offset(200, 250),
+            Offset(-size.width * .85, 0),
+          );
+          await tester.pump();
+          for (var frame = 0; frame < 8; frame++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(header.hitTestable(), findsOneWidget);
+          expect(tester.widget<ListView>(lyrics).controller, same(retained));
+          expect(player.currentTrack.value, current);
+          expect([
+            audio.plays,
+            audio.pauses,
+            audio.seeks,
+            audio.stops,
+          ], operations);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+  }
 
   testWidgets(
     'landscape album and individual portraits open the existing detail pages',

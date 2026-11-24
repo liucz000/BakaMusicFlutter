@@ -53,6 +53,7 @@ import 'flowing_background.dart';
 import 'player_particles.dart';
 import 'player_appearance_settings.dart';
 import 'immersive_player_cover.dart';
+import 'immersive_lyrics_header.dart';
 import 'artwork_network.dart';
 import '../features/settings/player_cover_preferences.dart';
 import '../features/settings/player_background_preferences.dart';
@@ -705,6 +706,26 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                         setState(() => _landscapeQueueOpen = value),
                     headerBuilder: (split, compact) =>
                         _playerHeader(track, split: split, compact: compact),
+                    immersiveLyricsHeader: _immersiveCover
+                        ? ImmersiveLyricsHeader(
+                            title: track?.title ?? tr('未在播放'),
+                            artist: track?.artists.join(' / ') ?? '',
+                            artworkUrl: track == null
+                                ? null
+                                : artworkUrlForTrack(track),
+                            favorite: _favorite,
+                            onFavorite: track == null || _favoriteBusy
+                                ? null
+                                : () => _toggleFavorite(track),
+                            onMore:
+                                track != null &&
+                                    (!widget.localWorkspace || track.isLocal)
+                                ? () => _showPlayerActions(track)
+                                : null,
+                            onShowCover: () =>
+                                setState(() => _showLyrics = false),
+                          )
+                        : null,
                     coverBuilder: (size) => _largeCover(track, size),
                     songInfo: _songInfo(track),
                     transport: _transport(),

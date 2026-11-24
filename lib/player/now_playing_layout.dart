@@ -21,6 +21,7 @@ class NowPlayingLayout extends StatefulWidget {
     required this.lyrics,
     required this.showLyrics,
     this.headerBuilder,
+    this.immersiveLyricsHeader,
     this.compactSongInfo,
     this.compactTransport,
     this.landscapeProgress,
@@ -37,6 +38,7 @@ class NowPlayingLayout extends StatefulWidget {
   });
   final Widget Function(double size) coverBuilder;
   final Widget Function(bool split, bool compact)? headerBuilder;
+  final Widget? immersiveLyricsHeader;
   final Widget songInfo;
   final Widget transport;
   final Widget? compactSongInfo;
@@ -530,14 +532,20 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
               ),
           lyrics: widget.immersiveCover == null
               ? lyrics
-              : Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    28,
-                    MediaQuery.paddingOf(context).top + 60,
-                    28,
-                    0,
-                  ),
-                  child: lyrics,
+              : Column(
+                  children: [
+                    if (widget.immersiveLyricsHeader != null) ...[
+                      SizedBox(height: MediaQuery.paddingOf(context).top + 32),
+                      widget.immersiveLyricsHeader!,
+                    ] else
+                      SizedBox(height: MediaQuery.paddingOf(context).top + 60),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 28),
+                        child: lyrics,
+                      ),
+                    ),
+                  ],
                 ),
         );
         if (widget.immersiveCover != null) {
