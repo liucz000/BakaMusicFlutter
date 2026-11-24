@@ -9,6 +9,67 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test(
+    'lyric controls default on without rewriting existing preferences',
+    () async {
+      for (final stored in [null, 'invalid', 42]) {
+        SharedPreferences.setMockInitialValues({
+          PlayerControlsSettings.preferenceKey: ?stored,
+          PlayerCoverSettings.preferenceKey: 'immersive',
+        });
+        final settings = PlayerControlsSettings();
+        await settings.initialize();
+        expect(settings.value, isTrue);
+        final preferences = await SharedPreferences.getInstance();
+        expect(preferences.get(PlayerControlsSettings.preferenceKey), stored);
+        expect(
+          preferences.getString(PlayerCoverSettings.preferenceKey),
+          'immersive',
+        );
+        settings.dispose();
+      }
+    },
+  );
+
+  test(
+    'lyric controls persist and initialization preserves ordered writes',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        PlayerControlsSettings.preferenceKey: false,
+        PlayerCoverSettings.preferenceKey: 'classic',
+        PlayerAppearanceSettings.preferenceKey: 'coverSoft',
+        LyricDisplayOptions.key: '{"size":30}',
+      });
+      final settings = PlayerControlsSettings();
+      await settings.initialize();
+      expect(settings.value, isFalse);
+      await Future.wait([
+        settings.initialize(),
+        settings.setEnabled(true),
+        settings.setEnabled(false),
+      ]);
+      final restored = PlayerControlsSettings();
+      await restored.initialize();
+      expect(restored.value, isFalse);
+      final preferences = await SharedPreferences.getInstance();
+      expect(
+        preferences.getBool(PlayerControlsSettings.preferenceKey),
+        isFalse,
+      );
+      expect(
+        preferences.getString(PlayerCoverSettings.preferenceKey),
+        'classic',
+      );
+      expect(
+        preferences.getString(PlayerAppearanceSettings.preferenceKey),
+        'coverSoft',
+      );
+      expect(preferences.getString(LyricDisplayOptions.key), '{"size":30}');
+      restored.dispose();
+      settings.dispose();
+    },
+  );
+
+  test(
     'PV style persists without changing lyric or background preferences',
     () async {
       SharedPreferences.setMockInitialValues({

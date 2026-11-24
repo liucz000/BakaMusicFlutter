@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import '../../l10n/app_locale.dart';
 import '../../player/player_appearance_settings.dart';
@@ -10,10 +11,12 @@ class PlayerCoverPreferences extends StatefulWidget {
   const PlayerCoverPreferences({
     super.key,
     this.settings,
+    this.controlsSettings,
     this.embedded = false,
   });
 
   final PlayerCoverSettings? settings;
+  final PlayerControlsSettings? controlsSettings;
   final bool embedded;
 
   @override
@@ -23,6 +26,8 @@ class PlayerCoverPreferences extends StatefulWidget {
 class _PlayerCoverPreferencesState extends State<PlayerCoverPreferences> {
   PlayerCoverSettings get _settings =>
       widget.settings ?? PlayerCoverSettings.instance;
+  PlayerControlsSettings get _controlsSettings =>
+      widget.controlsSettings ?? PlayerControlsSettings.instance;
   bool _busy = false;
   String? _error;
 
@@ -34,20 +39,23 @@ class _PlayerCoverPreferencesState extends State<PlayerCoverPreferences> {
 
   Future<void> _initialize() async {
     try {
-      await _settings.initialize();
+      await Future.wait([
+        _settings.initialize(),
+        _controlsSettings.initialize(),
+      ]);
     } catch (_) {
       if (mounted) setState(() => _error = '播放页外观读取失败，请重试');
     }
   }
 
-  Future<void> _select(PlayerCoverStyle style) async {
+  Future<void> _save(Future<void> Function() action) async {
     if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await _settings.setCover(style);
+      await action();
     } catch (_) {
       if (mounted) setState(() => _error = '播放页外观保存失败，请重试');
     } finally {
@@ -86,8 +94,23 @@ class _PlayerCoverPreferencesState extends State<PlayerCoverPreferences> {
               ),
               selected: selected == style,
               enabled: !_busy,
-              onTap: _busy ? null : () => _select(style),
+              onTap: _busy
+                  ? null
+                  : () => _save(() => _settings.setCover(style)),
             ),
+          const Divider(height: 32),
+          ValueListenableBuilder<bool>(
+            valueListenable: _controlsSettings,
+            builder: (context, enabled, _) => MiuixSwitchPreference(
+              key: const ValueKey('player-lyrics-auto-hide-controls'),
+              title: tr('歌词页自动隐藏控制栏'),
+              summary: tr('播放时，无操作后隐藏控制栏，轻触空白处重新显示。'),
+              value: enabled,
+              enabled: !_busy,
+              onChanged: (value) =>
+                  _save(() => _controlsSettings.setEnabled(value)),
+            ),
+          ),
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(

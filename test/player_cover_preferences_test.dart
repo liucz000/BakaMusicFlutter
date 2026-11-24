@@ -17,6 +17,15 @@ class _FailingCoverSettings extends PlayerCoverSettings {
   }
 }
 
+class _FailingControlsSettings extends PlayerControlsSettings {
+  bool fail = true;
+  @override
+  Future<void> setEnabled(bool enabled) async {
+    if (fail) throw StateError('save failed');
+    await super.setEnabled(enabled);
+  }
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -34,6 +43,7 @@ void main() {
             addTearDown(tester.view.reset);
             activeLanguage = language;
             final settings = PlayerCoverSettings();
+            final controls = PlayerControlsSettings();
             await tester.pumpWidget(
               MiuixSystemTheme(
                 child: MaterialApp(
@@ -47,6 +57,7 @@ void main() {
                         padding: const EdgeInsets.all(16),
                         child: PlayerCoverPreferences(
                           settings: settings,
+                          controlsSettings: controls,
                           embedded: embedded,
                         ),
                       ),
@@ -64,14 +75,68 @@ void main() {
             await tester.tap(choice);
             await tester.pumpAndSettle();
             expect(settings.value, PlayerCoverStyle.immersive);
+            final toggle = find.byKey(
+              const ValueKey('player-lyrics-auto-hide-controls'),
+            );
+            expect(
+              find.ancestor(of: toggle, matching: find.byType(BakaCard)),
+              embedded ? findsNothing : findsOneWidget,
+            );
+            await tester.ensureVisible(toggle);
+            await tester.pumpAndSettle();
+            tester.widget<MiuixSwitchPreference>(toggle).onChanged(false);
+            await tester.pumpAndSettle();
+            expect(controls.value, isFalse);
+            final restored = PlayerControlsSettings();
+            await restored.initialize();
+            expect(restored.value, isFalse);
+            restored.dispose();
             expect(tester.takeException(), isNull);
             await tester.pumpWidget(const SizedBox.shrink());
             settings.dispose();
+            controls.dispose();
           },
         );
       }
     }
   }
+
+  testWidgets('failed lyric controls saves retain the value and allow retry', (
+    tester,
+  ) async {
+    final settings = PlayerCoverSettings();
+    final controls = _FailingControlsSettings();
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PlayerCoverPreferences(
+                settings: settings,
+                controlsSettings: controls,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(
+      const ValueKey('player-lyrics-auto-hide-controls'),
+    );
+    tester.widget<MiuixSwitchPreference>(toggle).onChanged(false);
+    await tester.pumpAndSettle();
+    expect(controls.value, isTrue);
+    expect(find.text('播放页外观保存失败，请重试'), findsOneWidget);
+    controls.fail = false;
+    tester.widget<MiuixSwitchPreference>(toggle).onChanged(false);
+    await tester.pumpAndSettle();
+    expect(controls.value, isFalse);
+    expect(find.text('播放页外观保存失败，请重试'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    controls.dispose();
+    settings.dispose();
+  });
 
   testWidgets('failed cover saves keep selection and allow retry', (
     tester,

@@ -170,6 +170,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await PlayerAppearanceSettings.instance.initialize();
     await PlayerCoverSettings.instance.initialize();
+    await PlayerControlsSettings.instance.initialize();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('com.ryanheise.audio_session'),
@@ -185,6 +186,7 @@ void main() {
     final bridge = await RustBridge.ensure({});
     await bridge.importPlugin('player-landscape-fixture.js', r'''
 module.exports={platform:'Player landscape fixture',
+getMediaSource:async()=>({url:'https://example.test/player-controls.mp3'}),
 getAlbumInfo:async(a)=>{
   if(a.id!=='album-10'||a.albumMID!=='album-mid') throw Error('wrong album');
   return {isEnd:true,musicList:[{id:20,title:'Album member',artist:'Artist A'}]};
@@ -216,6 +218,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
     double scale = 1,
     bool localWorkspace = false,
     bool animations = false,
+    bool accessibleNavigation = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -230,6 +233,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
               padding: safe,
               textScaler: TextScaler.linear(scale),
               disableAnimations: !animations,
+              accessibleNavigation: accessibleNavigation,
             ),
             child: RepaintBoundary(
               key: const ValueKey('player-qa'),
@@ -2391,4 +2395,98 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       await tester.pumpWidget(const SizedBox());
     },
   );
+  for (final local in [false, true]) {
+    testWidgets(
+      'classic cover stays visible; lyrics respect shared auto hide local=$local',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        final original = PlayerControlsSettings.instance.value;
+        addTearDown(() => PlayerControlsSettings.instance.value = original);
+        PlayerControlsSettings.instance.value = true;
+        PlayerCoverSettings.instance.value = PlayerCoverStyle.classic;
+        if (!audio.loadStarted.isCompleted) {
+          await tester.runAsync(() async {
+            unawaited(PlayerService.instance.playQueue([track]));
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          });
+        }
+        expect(PlayerService.instance.isPlaying, isTrue);
+        const portrait = Size(390, 844);
+        await mount(tester, portrait, localWorkspace: local, animations: true);
+        bool visible() => tester
+            .widget<NowPlayingLayout>(find.byType(NowPlayingLayout))
+            .controlsVisible;
+        Future<void> idle() async {
+          await tester.pump(const Duration(seconds: 6));
+          await tester.pump(const Duration(milliseconds: 400));
+        }
+
+        await idle();
+        expect(visible(), isTrue);
+        expect(find.byTooltip('暂停').hitTestable(), findsOneWidget);
+        await tester.tap(find.text('正在播放'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await idle();
+        expect(visible(), isTrue);
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(milliseconds: 300));
+        await idle();
+        expect(visible(), isTrue);
+        await tester.drag(find.byType(PageView), const Offset(-330, 0));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(visible(), isTrue);
+        await tester.pump(const Duration(seconds: 4));
+        expect(visible(), isTrue);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(visible(), isFalse);
+        expect(find.byTooltip('暂停').hitTestable(), findsNothing);
+        final pauses = audio.pauses;
+        await tester.tapAt(const Offset(195, 180));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(visible(), isTrue);
+        expect(audio.pauses, pauses);
+        await idle();
+        expect(visible(), isFalse);
+        await tester.runAsync(
+          () => PlayerControlsSettings.instance.setEnabled(false),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(visible(), isTrue);
+        await idle();
+        expect(visible(), isTrue);
+        await tester.runAsync(
+          () => PlayerControlsSettings.instance.setEnabled(true),
+        );
+        // Restart the idle period with a real user gesture in the test clock.
+        await tester.tapAt(const Offset(195, 180));
+        await tester.pump();
+        await idle();
+        expect(visible(), isFalse);
+        // Rotation and accessibility must reveal even an already hidden bar.
+        await mount(tester, const Size(844, 390), localWorkspace: local);
+        await idle();
+        expect(visible(), isTrue);
+        await mount(
+          tester,
+          portrait,
+          localWorkspace: local,
+          accessibleNavigation: true,
+        );
+        await idle();
+        expect(visible(), isTrue);
+        await mount(tester, portrait, localWorkspace: local, animations: true);
+        await idle();
+        expect(visible(), isFalse);
+        await tester.drag(find.byType(PageView), const Offset(330, 0));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(visible(), isTrue);
+        await idle();
+        expect(visible(), isTrue);
+        expect(find.byTooltip('暂停').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 }

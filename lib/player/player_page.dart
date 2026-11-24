@@ -190,10 +190,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     } finally {
       _playerPanelOpen = false;
       if (mounted) {
-        _controls.setEnabled(
-          !MediaQuery.accessibleNavigationOf(context) &&
-              !NowPlayingLayout.usesSplit(MediaQuery.of(context)),
-        );
+        _syncControlsPolicy();
       }
     }
   }
@@ -204,9 +201,22 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     if (mounted) setState(() {});
   }
 
+  void _syncControlsPolicy() {
+    _controls.setEnabled(
+      _showLyrics &&
+          !_immersiveCover &&
+          !_realtimePv &&
+          PlayerControlsSettings.instance.value &&
+          !_playerPanelOpen &&
+          !MediaQuery.accessibleNavigationOf(context) &&
+          !_landscape,
+    );
+  }
+
   void _onCoverChanged() {
     if (!mounted) return;
     _controls.activity();
+    _syncControlsPolicy();
     _needsLyricTimelineSeek = true;
     if (_realtimePv) {
       _clock.setLyricsVisible(true);
@@ -306,11 +316,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     if (_realtimePv || NowPlayingLayout.usesSplit(MediaQuery.of(context))) {
       _onLyricsVisibilityChanged(true);
     }
-    _controls.setEnabled(
-      !_playerPanelOpen &&
-          !MediaQuery.accessibleNavigationOf(context) &&
-          !NowPlayingLayout.usesSplit(MediaQuery.of(context)),
-    );
+    _syncControlsPolicy();
   }
 
   final _scrollController = LyricBrowseScrollController();
@@ -331,7 +337,14 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   int _lyricRequest = 0;
   bool? _lyricsOverride;
   bool get _showLyrics => _lyricsOverride ?? false;
-  set _showLyrics(bool value) => _lyricsOverride = value;
+  set _showLyrics(bool value) {
+    if (_showLyrics == value) return;
+    _lyricsOverride = value;
+    // Each page entry starts with reachable controls and a fresh idle period.
+    _controls.activity();
+    _syncControlsPolicy();
+  }
+
   bool _favorite = false;
   bool _favoriteBusy = false;
 
@@ -346,6 +359,12 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     super.initState();
     unawaited(_restoreLyricDisplay());
     PlayerCoverSettings.instance.addListener(_onCoverChanged);
+    PlayerControlsSettings.instance.addListener(_syncControlsPolicy);
+    unawaited(
+      PlayerControlsSettings.instance.initialize().catchError((Object error) {
+        debugPrint('Player controls preference unavailable: $error');
+      }),
+    );
     unawaited(
       PlayerCoverSettings.instance.initialize().catchError((Object _) {
         if (mounted) {
@@ -388,6 +407,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   @override
   void dispose() {
     PlayerCoverSettings.instance.removeListener(_onCoverChanged);
+    PlayerControlsSettings.instance.removeListener(_syncControlsPolicy);
     _player.currentTrack.removeListener(_onTrackChanged);
     _player.lyricSourceRevision.removeListener(_onLyricSourceChanged);
     LibraryService.instance.favoritesRevision.removeListener(
