@@ -5,8 +5,11 @@ mapping is identity once per packet. Identity layouts serialize contiguous
 float32 samples to little-endian bytes in one pass. Layouts that require back/side
 reordering retain the previous nested loop. Float values, speaker mapping,
 finite-sample validation, reset behavior and output headroom are unchanged.
-The application continues to use published `baka-av3a-core = 0.1.0`; no model,
-codebook or codec dependency update is involved.
+That serialization change initially used published `baka-av3a-core = 0.1.0`.
+The subsequent dependency integration pins core and container to upstream
+`4908e42355b2e6521a47aeb7e93db6e8dbc9b21f`, adding per-line neural normalization
+reuse. Model and codebook assets remain unchanged. Current dependency validation
+is recorded in `third_party/just_audio/AV3A_INTEGRATION.md`.
 
 The new independent integration target compiles the production adapter without
 requiring every FFI unit test to compile:

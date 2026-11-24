@@ -37,8 +37,10 @@ rust-version = "1.100.0"
 publish = false
 
 [workspace.dependencies]
-baka-av3a-core = "=0.1.0"
-baka-av3a-container = "=0.1.0"
+# Pin the validated normalization optimization until a published release includes it.
+# Keep core and container on the same revision to share one set of codec types.
+baka-av3a-core = { git = "https://github.com/Zencok/baka-av3a", rev = "4908e42355b2e6521a47aeb7e93db6e8dbc9b21f", version = "=0.1.0" }
+baka-av3a-container = { git = "https://github.com/Zencok/baka-av3a", rev = "4908e42355b2e6521a47aeb7e93db6e8dbc9b21f", version = "=0.1.0" }
 baka-original-io = { path = "crates/baka-original-io" }
 baka-ac4-core = { path = "crates/baka-ac4-core" }
 baka-dtsx-core = { path = "crates/baka-dtsx-core" }

@@ -1,7 +1,10 @@
 # Android AV3A playback
 
-The application links `baka-av3a-core` and `baka-av3a-container` 0.1.0 from
-crates.io into `libbaka_ffi.so`. Cargo.lock pins the registry checksums.
+The application links `baka-av3a-core` and `baka-av3a-container` 0.1.0 from the
+same pinned source revision `4908e42355b2e6521a47aeb7e93db6e8dbc9b21f` into
+`libbaka_ffi.so`. The workspace manifest and Cargo.lock pin this Git revision,
+including the validated per-line neural normalization optimization. Builds fetch
+the public repository; no sibling checkout or machine-local dependency is used.
 Media3 keeps its existing source, loader, player/service lifetime, timestamps
 and AudioSink. Compressed packets and PCM never cross Dart.
 
@@ -73,3 +76,33 @@ It does not rely on un-obfuscated renderer/decoder Java constructors.
 
 The normal AC-4 renderer/policy remains separate. Flutter only adds a codec
 label to the existing playback-details display.
+
+## 2026-11-24 normalization dependency update
+
+The dependency update replaces only the two AV3A registry entries with a fixed
+Git revision. It shares normalization input squares per spectral line while
+preserving float accumulation order. Models, LSF assets, channel mapping and
+JNI APIs are unchanged. This is a source/build integration; an installed app
+continues using its existing library until rebuilt and installed.
+
+Windows host, Rust 1.100.0, using the updated locked dependencies:
+
+- `cargo test --locked --manifest-path rust/Cargo.toml -p baka-av3a-core --lib`:
+  34 passed, two optional tests ignored, including the new float-bit/error-state
+  normalization regression.
+- `BAKA_AV3A_VALIDATION_ROOT` set to existing ignored local acceptance assets,
+  `cargo test --locked --manifest-path rust/Cargo.toml -p baka-ffi --test av3a_packet_adapter -- --include-ignored --skip pcm_serialization_measurement`:
+  four passed. The external 12-channel sample matches independent signed-16 PCM
+  after Android reordering; reset reproduces original float bytes, and rejected
+  input leaves the next decode consistent with a clean decoder.
+- Locked workspace `cargo check` passed. Targeted Clippy completed with existing
+  FFI warnings elsewhere. The dependency tree has a single AV3A core revision.
+- `cargo check --locked -p baka-ffi --target aarch64-linux-android`, run from
+  `rust/` with the same NDK 29 CC/AR/linker environment as
+  `scripts/build-plugin-android.ps1`: passed. The initial shell lacked the NDK
+  compiler variables; configuring them resolved that environment failure.
+  This checks the production target without linking/installing a release library.
+
+The upstream host normalization timing results are not an application decoding,
+battery or device performance measurement. No new APK or installed-device
+listening/performance evidence is claimed by this dependency update.
