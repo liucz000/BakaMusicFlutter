@@ -1,7 +1,15 @@
 {
   "repository": "https://github.com/Zencok/baka-dtsx",
   "commit": "5c16ecf606395cf36c1d3635cf8e6f775c76ccfe",
-  "patches": [],
+  "patches": [
+    {
+      "commit": "3e3985beb79d79ed1344d9140d9c6db8969489bb",
+      "files": [
+        "baka-dtsx-core/src/hpx/room.rs",
+        "baka-dtsx-core/src/hpx/room/tests.rs"
+      ]
+    }
+  ],
   "files": {
     "baka-dtsx-container/src/atoms.rs": "9a15740ef39eb9efc0bcbee7c07d3c4cb0f4713b5c10ea338751a89d02096fac",
     "baka-dtsx-container/src/config.rs": "6b9da467b7d0c3e7a219f06e3f8200f17737bc67a19962f0e14869ffd69d0dbe",
@@ -88,9 +96,9 @@
     "baka-dtsx-core/src/hpx/resample/tests.rs": "410278a29cbdab69d9593239057d9af894c152e07760cfea55b998beb3298316",
     "baka-dtsx-core/src/hpx/reverb.rs": "24858dbdea0757cdab75d464d18683ed6eda70f13beea610eedb6ddd4067cce1",
     "baka-dtsx-core/src/hpx/reverb/tests.rs": "34788c3c1b83a49a8f8c1e9c73abc2218ed6b72e3484d8b15f0a75d74a329d07",
-    "baka-dtsx-core/src/hpx/room.rs": "6511776edf9292cfde5fb8e29ba48045fe93ba3dc52a711dd9bee7afd1f2f152",
+    "baka-dtsx-core/src/hpx/room.rs": "9a78fe210b50a2195f4b4406a01462b7556c92442fcf0b31ad3c6a0e9230cf7f",
     "baka-dtsx-core/src/hpx/room/model_tests.rs": "724ce3f7765b45703607655fe0c25faa21e135187178f032062d94a523e941e8",
-    "baka-dtsx-core/src/hpx/room/tests.rs": "94a3d55c1638622bc561e2b74d67badc6874f82430c2d3199e5f3125c3e6ab23",
+    "baka-dtsx-core/src/hpx/room/tests.rs": "75679b3ac675d1be578d7c41eb740f0e265d9c8d9ec05add0e40907448c4971c",
     "baka-dtsx-core/src/hpx/session.rs": "dd07200c19ef6e6be6a543461d23d7e602c465548d0febfdd96297a7fe119a20",
     "baka-dtsx-core/src/hpx/session/controls.rs": "3b5fd0313077a6a9b1d1ad3356fc4684c54390c2af3d606525a497b3fbbe3b72",
     "baka-dtsx-core/src/hpx/session/oracle_tests.rs": "8603e2f041a0b0f90cc103e317b7b19e6ef185c689529c000e24307472700306",

@@ -378,6 +378,15 @@ impl RoomProcessor {
         self.routes.fill(0.);
         self.dry.fill(0.);
         let mask = self.profile.mask;
+        let mut active = [0; MAX_ROUTES];
+        let mut pending = mask;
+        let mut count = 0;
+        while pending != 0 {
+            active[count] = pending.trailing_zeros() as usize;
+            pending &= pending - 1;
+            count += 1;
+        }
+        let active = &active[..count];
         for (i, src) in input.chunks_exact(channels).enumerate() {
             let mut values = [0.; 32];
             for (ch, &v) in src.iter().enumerate() {
@@ -401,19 +410,14 @@ impl RoomProcessor {
                 values[1] *= c.gain(11);
                 values[2] *= c.gain(11);
             }
-            let mut route = 0;
-            for (bit, &v) in values.iter().enumerate() {
-                if mask & (1 << bit) != 0 {
-                    self.routes[route * BLOCK_FRAMES + i] = v;
-                    for ear in 0..2 {
-                        let gain = self.profile.dry[route * 2 + ear];
-                        if gain != 0. {
-                            self.dry[i * 2 + ear] += v * gain;
-                        }
-                    }
-                    route += 1;
-                }
-            }
+            route_sample(
+                &values,
+                active,
+                &self.profile.dry,
+                &mut self.routes,
+                &mut self.dry,
+                i,
+            );
         }
         self.focus.end_block();
         self.convolution.render(&self.routes, &mut self.brir);
@@ -434,6 +438,26 @@ impl RoomProcessor {
         {
             for (ear, x) in dst.iter_mut().enumerate() {
                 *x = (self.wet[2 * i + ear] + self.brir[ear][i]) * c.gain(1);
+            }
+        }
+    }
+}
+
+fn route_sample(
+    values: &[f32; 32],
+    active: &[usize],
+    gains: &[f32],
+    routes: &mut [f32],
+    dry: &mut [f32],
+    sample: usize,
+) {
+    for (route, &bit) in active.iter().enumerate() {
+        let value = values[bit];
+        routes[route * BLOCK_FRAMES + sample] = value;
+        for ear in 0..2 {
+            let gain = gains[route * 2 + ear];
+            if gain != 0. {
+                dry[sample * 2 + ear] += value * gain;
             }
         }
     }

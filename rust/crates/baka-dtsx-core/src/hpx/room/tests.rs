@@ -2,6 +2,144 @@ use super::*;
 #[path = "model_tests.rs"]
 mod model_tests;
 
+fn scanned_route_sample(
+    values: &[f32; 32],
+    mask: u32,
+    gains: &[f32],
+    routes: &mut [f32],
+    dry: &mut [f32],
+    sample: usize,
+) {
+    let mut route = 0;
+    for (bit, &value) in values.iter().enumerate() {
+        if mask & (1 << bit) != 0 {
+            routes[route * BLOCK_FRAMES + sample] = value;
+            for ear in 0..2 {
+                let gain = gains[route * 2 + ear];
+                if gain != 0. {
+                    dry[sample * 2 + ear] += value * gain;
+                }
+            }
+            route += 1;
+        }
+    }
+}
+
+#[test]
+fn active_routes_preserve_scanned_pcm_bits_and_dry_accumulation() {
+    for mask in [6u32, 7, 0x3f, 0x787, 0x180a7, 0x1fff8006, 0x80000006] {
+        let active: Vec<_> = (0..32).filter(|&bit| mask & (1 << bit) != 0).collect();
+        let gains: Vec<_> = (0..active.len() * 2)
+            .map(|i| [0., -0., 0.17, -0.31, 1., f32::MIN_POSITIVE][i % 6])
+            .collect();
+        let mut original_routes = vec![0.; active.len() * BLOCK_FRAMES];
+        let mut prepared_routes = original_routes.clone();
+        let mut original_dry = vec![0.; BLOCK_FRAMES * 2];
+        let mut prepared_dry = original_dry.clone();
+        for sample in 0..BLOCK_FRAMES {
+            let values = std::array::from_fn(|bit| {
+                if sample % 11 == 0 {
+                    -0.
+                } else {
+                    ((sample * 7919 + bit * 13) % 65537) as f32 / 32768. - 1.
+                }
+            });
+            scanned_route_sample(
+                &values,
+                mask,
+                &gains,
+                &mut original_routes,
+                &mut original_dry,
+                sample,
+            );
+            route_sample(
+                &values,
+                &active,
+                &gains,
+                &mut prepared_routes,
+                &mut prepared_dry,
+                sample,
+            );
+        }
+        for (a, b) in original_routes
+            .iter()
+            .chain(&original_dry)
+            .zip(prepared_routes.iter().chain(&prepared_dry))
+        {
+            assert_eq!(a.to_bits(), b.to_bits(), "mask={mask:x}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "manual release host timing; not a device benchmark"]
+fn active_route_measurement() {
+    use std::{hint::black_box, time::Instant};
+    for layout in [
+        OutputLayout::Stereo,
+        OutputLayout::Surround51,
+        OutputLayout::Surround71,
+        OutputLayout::Surround514,
+    ] {
+        let profile = profile(layout, false);
+        let active: Vec<_> = (0..32)
+            .filter(|&bit| profile.mask & (1 << bit) != 0)
+            .collect();
+        let values: [f32; 32] = std::array::from_fn(|i| i as f32 / 32. - 0.5);
+        let mut routes = vec![0.; active.len() * BLOCK_FRAMES];
+        let mut dry = vec![0.; BLOCK_FRAMES * 2];
+        let mut measure = |prepared| {
+            let start = Instant::now();
+            for _ in 0..1000 {
+                dry.fill(0.);
+                for sample in 0..BLOCK_FRAMES {
+                    if prepared {
+                        route_sample(
+                            black_box(&values),
+                            black_box(&active),
+                            &profile.dry,
+                            &mut routes,
+                            &mut dry,
+                            sample,
+                        );
+                    } else {
+                        scanned_route_sample(
+                            black_box(&values),
+                            black_box(profile.mask),
+                            &profile.dry,
+                            &mut routes,
+                            &mut dry,
+                            sample,
+                        );
+                    }
+                }
+                black_box((&routes, &dry));
+            }
+            start.elapsed().as_micros()
+        };
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        for round in 0..10 {
+            let (a, b) = if round % 2 == 0 {
+                (measure(false), measure(true))
+            } else {
+                let b = measure(true);
+                (measure(false), b)
+            };
+            if round >= 3 {
+                before.push(a);
+                after.push(b);
+            }
+        }
+        before.sort_unstable();
+        after.sort_unstable();
+        eprintln!(
+            "HPX routing {layout:?} runs=1000 blocks=256 medianUs: scanned={} prepared={}",
+            before[3], after[3]
+        );
+    }
+}
+
 #[test]
 fn runtime_bypass_freezes_history_and_reset_keeps_selected_controls() {
     let layout = OutputLayout::Surround51;

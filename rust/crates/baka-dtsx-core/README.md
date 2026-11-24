@@ -12,4 +12,8 @@ restore filter, mixer, PRNG and limiter histories. Optional `seek-research` stat
 helpers are used by the stream crate's certified reconstruction.
 The core performs no file/network access or audio-device output.
 
+The pinned source includes an HPX room routing optimization that prepares active
+speaker bits once per block while preserving gain and accumulation order. See
+[host validation and limits](../../../docs/DTSX_ROUTING_PERFORMANCE.md).
+
 See the [workspace README](../../README.md) for support limits and build commands.
