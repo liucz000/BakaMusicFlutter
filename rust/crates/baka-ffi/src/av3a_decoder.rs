@@ -89,19 +89,129 @@ impl PcmDecoder {
         }
         self.rate = pcm.sample_rate;
         self.channels = usize::from(pcm.channels);
-        for (frame, samples) in pcm.samples.chunks_exact(self.channels).enumerate() {
-            for (channel, &source) in channel_order.iter().enumerate() {
-                let offset = (frame * self.channels + channel) * 4;
+        write_pcm(&pcm.samples, self.channels, channel_order, output);
+        Ok(pcm.samples.len() * 4)
+    }
+}
+
+fn write_pcm(samples: &[f32], channels: usize, order: &[usize], output: &mut [u8]) {
+    if order
+        .iter()
+        .enumerate()
+        .all(|(channel, &source)| channel == source)
+    {
+        for (bytes, &sample) in output[..samples.len() * 4]
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(samples)
+        {
+            *bytes = sample.to_le_bytes();
+        }
+    } else {
+        for (frame, samples) in samples.chunks_exact(channels).enumerate() {
+            for (channel, &source) in order.iter().enumerate() {
+                let offset = (frame * channels + channel) * 4;
                 output[offset..offset + 4].copy_from_slice(&samples[source].to_le_bytes());
             }
         }
-        Ok(pcm.samples.len() * 4)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn reference_pcm(samples: &[f32], channels: usize, order: &[usize], output: &mut [u8]) {
+        for (frame, samples) in samples.chunks_exact(channels).enumerate() {
+            for (channel, &source) in order.iter().enumerate() {
+                let offset = (frame * channels + channel) * 4;
+                output[offset..offset + 4].copy_from_slice(&samples[source].to_le_bytes());
+            }
+        }
+    }
+
+    #[test]
+    fn pcm_bytes_match_original_for_every_android_layout_and_preserve_suffix() {
+        for configuration in [0, 1, 2, 3, 7, 8, 9, 10] {
+            let (_, order) = android_layout(Profile::ChannelBed { configuration }).unwrap();
+            for frames in [0, 1, 127, 1024] {
+                let values = [
+                    0.,
+                    -0.,
+                    f32::MIN_POSITIVE,
+                    f32::from_bits(1),
+                    -1.,
+                    1.,
+                    f32::MAX,
+                ];
+                let samples: Vec<_> = (0..frames * order.len())
+                    .map(|i| {
+                        if i % 3 == 0 {
+                            values[i % values.len()]
+                        } else {
+                            ((i * 7919 % 65537) as f32 - 32768.) / 32768.
+                        }
+                    })
+                    .collect();
+                let mut expected = vec![0xab; samples.len() * 4 + 31];
+                let mut actual = expected.clone();
+                reference_pcm(&samples, order.len(), order, &mut expected);
+                write_pcm(&samples, order.len(), order, &mut actual);
+                assert_eq!(
+                    actual, expected,
+                    "configuration={configuration} frames={frames}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "manual release host timing; not a device benchmark"]
+    fn pcm_serialization_measurement() {
+        use std::{hint::black_box, time::Instant};
+        type Writer = fn(&[f32], usize, &[usize], &mut [u8]);
+        for configuration in [1, 2, 3, 8, 10] {
+            let (_, order) = android_layout(Profile::ChannelBed { configuration }).unwrap();
+            let samples: Vec<_> = (0..1024 * order.len()).map(|i| i as f32 / 32768.).collect();
+            let mut output = vec![0; samples.len() * 4];
+            let mut measure = |writer: Writer| {
+                let started = Instant::now();
+                for _ in 0..10000 {
+                    writer(
+                        black_box(&samples),
+                        order.len(),
+                        black_box(order),
+                        black_box(&mut output),
+                    );
+                    black_box(&output);
+                }
+                started.elapsed().as_micros()
+            };
+            let mut before = Vec::new();
+            let mut after = Vec::new();
+            for round in 0..10 {
+                let (a, b) = if round % 2 == 0 {
+                    (measure(reference_pcm), measure(write_pcm))
+                } else {
+                    let b = measure(write_pcm);
+                    (measure(reference_pcm), b)
+                };
+                if round >= 3 {
+                    before.push(a);
+                    after.push(b);
+                }
+            }
+            before.sort_unstable();
+            after.sort_unstable();
+            eprintln!(
+                "AV3A PCM config={configuration} channels={} frames=1024 runs=10000 medianUs: before={} after={}",
+                order.len(),
+                before[3],
+                after[3]
+            );
+        }
+    }
 
     #[test]
     fn android_masks_distinguish_height_beds_and_reorder_surrounds() {
