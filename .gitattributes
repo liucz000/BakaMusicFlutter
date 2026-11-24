@@ -4,3 +4,9 @@ rust/crates/baka-ffi/src/hpx/assets/*.hpx binary
 rust/crates/baka-ffi/src/hpx/assets/*.selection binary
 rust/crates/baka-ffi/src/hpx/assets/*.profile binary
 rust/crates/baka-ffi/src/hpx/assets/catalog.json -text whitespace=cr-at-eol
+# Pinned codec imports are verified byte-for-byte against upstream hashes.
+rust/crates/baka-ac4-core/src/** -text
+rust/crates/baka-ac4-core/tests/** -text
+rust/crates/baka-ac4-core/examples/** -text
+rust/crates/baka-ac4-core/LICENSE -text
+rust/crates/baka-ac4-core/NOTICE -text

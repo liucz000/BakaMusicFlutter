@@ -507,6 +507,10 @@ pub struct SubstreamInfo {
     static_dmx: i32,
     audio_ndot: [i32; 4],
     n_fullband_dmx_signals: i32,
+    core_bed_mask: u64,
+    dynamic_dmx: bool,
+    dynamic_upmix: bool,
+    oamd_common: Option<crate::ajoc::common::CommonData>,
     n_fullband_upmix_signals: i32,
 
     n_objects: i32,
@@ -520,6 +524,7 @@ pub struct SubstreamGroupInfo {
     channel_coded: i32,
     ajoc: i32,
     group_index: i32,
+    oamd_index: Option<i32>,
     ssinfo: SubstreamInfo,
 }
 
@@ -904,6 +909,8 @@ pub struct State {
     pinfo: [PresentationInfo; 16],
     ssgroup: [SubstreamGroupInfo; 16],
     substream: Substream,
+    ajoc_history: crate::ajoc::History,
+    ajoc_object_decoder: Option<Box<crate::ajoc::signals::ObjectDecoder>>,
 }
 
 impl Default for State {
@@ -942,14 +949,33 @@ impl Default for State {
             pinfo: std::array::from_fn(|_| PresentationInfo::default()),
             ssgroup: std::array::from_fn(|_| SubstreamGroupInfo::default()),
             substream: Substream::default(),
+            ajoc_history: crate::ajoc::History::default(),
+            ajoc_object_decoder: None,
         }
     }
+}
+
+/// Meaning of the decoded PCM planes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioKind {
+    /// Speaker feeds in ascending channel-mask bit order.
+    Channels,
+    /// A-JOC downmix essence; unanchored planes are not speaker feeds.
+    AjocCoreSignals,
+    /// Reconstructed object signals, LFE first when present; not speaker feeds.
+    AjocObjectSignals,
+    /// Basic gain/X-position stereo projection; not an immersive renderer.
+    AjocStereoPreview,
+    /// Object audio rendered to the configured WAVE speaker layout.
+    AjocSpeakerFeeds,
 }
 
 /// Layout information returned by [`Ac4Decoder::decode_frame_into`] when a
 /// frame was produced into a caller-owned buffer.
 pub struct FrameInfo {
+    pub audio_kind: AudioKind,
     pub sample_rate: u32,
+    /// WAVE speaker mask, or zero for unanchored A-JOC signal planes.
     pub channel_mask: u64,
     pub nb_samples: usize,
     pub key_frame: bool,
@@ -970,8 +996,9 @@ pub struct StreamFeatures {
 
 /// A decoded audio frame: planar f32 samples (one `Vec` per channel).
 pub struct Frame {
+    pub audio_kind: AudioKind,
     pub sample_rate: u32,
-    /// Bitmask of the output channels (bit i = channel i).
+    /// WAVE speaker mask. Zero denotes unanchored A-JOC signal planes.
     pub channel_mask: u64,
     pub nb_samples: usize,
     /// True when this frame is a sync/iframe (all information self-contained).
@@ -990,6 +1017,14 @@ pub struct Ac4Decoder {
     /// (~76 dB vs ~82 dB SNR against the filterbank output on real
     /// streams).
     qmf_bypass: bool,
+    ajoc_core: bool,
+    ajoc_metadata_enabled: bool,
+    ajoc_objects: bool,
+    ajoc_preview: bool,
+    ajoc_render: Option<crate::ajoc::render::RenderOptions>,
+    ajoc_metadata: Option<crate::ajoc::AjocMetadata>,
+    ajoc_qmf_available: bool,
+    variable_pairs: Vec<(usize, usize)>,
 }
 
 impl Ac4Decoder {
@@ -1006,6 +1041,14 @@ impl Ac4Decoder {
 
         Ok(Ac4Decoder {
             qmf_bypass: false,
+            ajoc_core: false,
+            ajoc_metadata_enabled: false,
+            ajoc_objects: false,
+            ajoc_preview: false,
+            ajoc_render: None,
+            ajoc_metadata: None,
+            ajoc_qmf_available: false,
+            variable_pairs: Vec::with_capacity(6),
             tables: Tables {
                 qmf_ana: QmfAnalysis::new(),
                 qmf_syn: QmfSynthesis::new(),
@@ -1391,18 +1434,20 @@ impl Ac4Decoder {
         Ok(())
     }
 
-    fn oamd_substream_info(&mut self, gb: &mut BitReader, substreams_present: bool) -> Result<()> {
+    fn oamd_substream_info(
+        &mut self,
+        gb: &mut BitReader,
+        substreams_present: bool,
+    ) -> Result<Option<i32>> {
         gb.skip_bits(1);
         if substreams_present {
             let mut substream_index = gb.get_bits(2) as i32;
             if substream_index == 3 {
                 substream_index += Self::variable_bits(gb, 2);
             }
-            // The accumulated substream_index is not needed here; the bit
-            // reads above are the side effect that matters.
-            let _ = substream_index;
+            return Ok(Some(substream_index));
         }
-        Ok(())
+        Ok(None)
     }
 
     fn ac4_substream_info_chan(
@@ -1476,52 +1521,43 @@ impl Ac4Decoder {
         Ok(())
     }
 
-    fn ac4_bed_dyn_obj_assignment(&mut self, gb: &mut BitReader, n_signals: i32) {
-        if gb.get_bits1() == 0 {
-            // b_dyn_objects_only
-            if gb.get_bits1() != 0 {
-                // b_isf
-                gb.skip_bits(3); // isf_config
-            } else if gb.get_bits1() != 0 {
-                // b_ch_assign_code
-                gb.skip_bits(3); // bed_chan_assign_code
-            } else if gb.get_bits1() != 0 {
-                // b_chan_assign_mask
-                if gb.get_bits1() != 0 {
-                    // b_nonstd_bed_channel_assignment
-                    gb.skip_bits(17); // nonstd_bed_channel_assignment_mask
-                } else {
-                    gb.skip_bits(10); // std_bed_channel_assignment_mask
-                }
-            } else {
-                let n_bed_signals = if n_signals > 1 {
-                    gb.get_bits_long(floor_log2(n_signals)) as i32 + 1
-                } else {
-                    1
-                };
-                for _ in 0..n_bed_signals {
-                    gb.skip_bits(4);
-                }
-            }
-        }
-    }
-
-    fn ac4_oamd_common_data(&mut self, gb: &mut BitReader) {
-        if gb.get_bits1() == 0 {
-            // b_default_screen_size_ratio
-            gb.skip_bits(5); // master_screen_size_ratio_code
-        }
-
-        gb.skip_bits(1); // b_bed_object_chan_distribute
-
+    // Returns a speaker mask only for completely speaker-anchored beds.
+    // Dynamic/ISF assignments remain distinct from a conventional channel bed.
+    fn ac4_bed_dyn_obj_assignment(&mut self, gb: &mut BitReader, n_signals: i32) -> Result<u64> {
         if gb.get_bits1() != 0 {
-            // b_additional_data
-            let mut add_data_bytes = gb.get_bits(1) as i64 + 1;
-            if add_data_bytes == 2 {
-                add_data_bytes += Self::variable_bits(gb, 2) as i64;
-            }
-            gb.skip_bits_long(add_data_bytes * 8);
+            return Ok(0);
         }
+        if gb.get_bits1() != 0 {
+            gb.skip_bits(3);
+            return Ok(0);
+        }
+        const BEDS: [u64; 8] = [0x3, 0x7, 0x607, 0, 0x2d607, 0x637, 0, 0x2d637];
+        if gb.get_bits1() != 0 {
+            return Ok(BEDS[gb.get_bits(3) as usize]);
+        }
+        if gb.get_bits1() != 0 {
+            // Mask positions are transmitted MSB first. Keep unknown speaker
+            // positions unsupported instead of inventing a channel order.
+            if gb.get_bits1() != 0 {
+                gb.skip_bits(17);
+            } else {
+                gb.skip_bits(10);
+            }
+            return Ok(0);
+        }
+        let n_bed_signals = if n_signals > 1 {
+            let width = 32 - ((n_signals - 1) as u32).leading_zeros();
+            gb.get_bits(width) as i32 + 1
+        } else {
+            1
+        };
+        if n_bed_signals > n_signals {
+            return Err(invalid("invalid bed signal count"));
+        }
+        for _ in 0..n_bed_signals {
+            gb.skip_bits(4);
+        }
+        Ok(0)
     }
 
     fn ac4_substream_info_ajoc(
@@ -1532,19 +1568,27 @@ impl Ac4Decoder {
     ) -> Result<()> {
         ssi.lfe = gb.get_bits1() as i32;
         ssi.static_dmx = gb.get_bits1() as i32;
+        ssi.dynamic_dmx = false;
 
         if ssi.static_dmx != 0 {
             ssi.n_fullband_dmx_signals = 5;
+            ssi.core_bed_mask = 0x607;
         } else {
             ssi.n_fullband_dmx_signals = gb.get_bits(4) as i32 + 1;
             let n = ssi.n_fullband_dmx_signals;
-            self.ac4_bed_dyn_obj_assignment(gb, n);
+            ssi.dynamic_dmx = gb.peek_bits(1) != 0;
+            ssi.core_bed_mask = self.ac4_bed_dyn_obj_assignment(gb, n)?;
         }
 
-        if gb.get_bits1() != 0 {
+        ssi.oamd_common = if gb.get_bits1() != 0 {
             // b_oamd_common_data_present
-            self.ac4_oamd_common_data(gb);
-        }
+            let end = gb
+                .bits_count()
+                .saturating_add(gb.bits_left().max(0) as usize);
+            Some(crate::ajoc::common::parse(gb, end)?)
+        } else {
+            None
+        };
 
         ssi.n_fullband_upmix_signals = gb.get_bits(4) as i32 + 1;
         if ssi.n_fullband_upmix_signals == 16 {
@@ -1556,7 +1600,8 @@ impl Ac4Decoder {
         }
 
         let n = ssi.n_fullband_upmix_signals;
-        self.ac4_bed_dyn_obj_assignment(gb, n);
+        ssi.dynamic_upmix = gb.peek_bits(1) != 0;
+        let _ = self.ac4_bed_dyn_obj_assignment(gb, n)?;
 
         let fs_index = self.st.fs_index;
         if fs_index == 1 && gb.get_bits1() != 0 {
@@ -1683,7 +1728,11 @@ impl Ac4Decoder {
         }
 
         self.st.ssgroup[g_idx].channel_coded = gb.get_bits1() as i32;
+        if self.ajoc_core && self.st.ssgroup[g_idx].channel_coded == 0 && n_lf_substreams != 1 {
+            return Err(unsupported("multiple object substreams in one group"));
+        }
         self.st.ssgroup[g_idx].ajoc = 0;
+        self.st.ssgroup[g_idx].oamd_index = None;
         if self.st.ssgroup[g_idx].channel_coded != 0 {
             for _sus in 0..n_lf_substreams {
                 let sus_ver = if self.st.version == 1 {
@@ -1701,7 +1750,8 @@ impl Ac4Decoder {
             }
         } else {
             if gb.get_bits1() != 0 {
-                self.oamd_substream_info(gb, substreams_present)?;
+                self.st.ssgroup[g_idx].oamd_index =
+                    self.oamd_substream_info(gb, substreams_present)?;
             }
             for _sus in 0..n_lf_substreams {
                 if gb.get_bits1() != 0 {
@@ -4738,19 +4788,96 @@ impl Ac4Decoder {
         }
     }
 
+    fn variable_channel_element(
+        &mut self,
+        gb: &mut BitReader,
+        count: usize,
+        lfe: bool,
+        iframe: i32,
+    ) -> Result<()> {
+        let first = usize::from(lfe);
+        if count == 0 || count + first > 12 {
+            return Err(unsupported("A-JOC core signal count"));
+        }
+        self.variable_pairs.clear();
+        self.st.substream.compand_on.fill(0);
+        self.st.substream.sync_flag = 0;
+        self.st.substream.codec_mode = gb.get_bits1() as i32;
+        if self.st.substream.codec_mode == enums::CM_ASPX {
+            if iframe != 0 {
+                self.aspx_config(gb);
+            }
+            if count <= 5 {
+                self.companding_control(gb, count as i32)?;
+                if lfe {
+                    self.st.substream.compand_on.copy_within(0..count, 1);
+                    self.st.substream.compand_on[0] = 0;
+                }
+            }
+        }
+        if lfe {
+            self.mono_data(gb, 0, true, iframe)?;
+        }
+        let pairs = count / 2;
+        let regular_pairs = if count % 2 == 1 && count > 1 {
+            pairs - 1
+        } else {
+            pairs
+        };
+        for p in 0..regular_pairs {
+            let ch = first + p * 2;
+            self.two_channel_data(gb, &[ch, ch + 1], p, iframe)?;
+            if self.st.substream.mdct_stereo_proc[p] != 0 {
+                self.variable_pairs.push((ch, ch + 1));
+            }
+        }
+        if count == 1 {
+            self.mono_data(gb, first, false, iframe)?;
+        } else if count % 2 == 1 {
+            let ch = first + regular_pairs * 2;
+            if gb.get_bits1() == 0 {
+                self.two_channel_data(gb, &[ch, ch + 1], regular_pairs, iframe)?;
+                if self.st.substream.mdct_stereo_proc[regular_pairs] != 0 {
+                    self.variable_pairs.push((ch, ch + 1));
+                }
+                self.mono_data(gb, ch + 2, false, iframe)?;
+            } else {
+                return Err(unsupported("A-JOC three-channel core grouping"));
+            }
+        }
+        if self.st.substream.codec_mode == enums::CM_ASPX {
+            for p in 0..pairs {
+                self.aspx_data_2ch(gb, first + p * 2, first + p * 2 + 1, iframe)?;
+            }
+            if count % 2 == 1 {
+                self.aspx_data_1ch(gb, first + count - 1, iframe)?;
+            }
+        }
+        Ok(())
+    }
+
     fn ac4_substream(
         &mut self,
         gb: &mut BitReader,
         ssg_idx: usize,
         substream_size: i32,
     ) -> Result<()> {
-        let mut audio_size = gb.get_bits(15) as i32;
-        if gb.get_bits1() != 0 {
-            audio_size += Self::variable_bits(gb, 7) << 15;
+        if substream_size > 0 && substream_size as i64 * 8 > gb.bits_left() {
+            return Err(invalid("truncated audio substream"));
         }
-        if audio_size > 131072 || (substream_size > 0 && audio_size > substream_size) {
+        let header_start = gb.bits_count();
+        let mut audio_size = gb.get_bits(15) as i64;
+        if gb.get_bits1() != 0 {
+            audio_size += (Self::variable_bits(gb, 7) as i64) << 15;
+        }
+        let header_bytes = (gb.bits_count() - header_start).div_ceil(8) as i64;
+        if !(0..=131072).contains(&audio_size)
+            || audio_size * 8 > gb.bits_left()
+            || (substream_size > 0 && audio_size + header_bytes > substream_size as i64)
+        {
             return Err(invalid("invalid audio_size"));
         }
+        let audio_size = audio_size as i32;
 
         gb.align();
 
@@ -4759,9 +4886,38 @@ impl Ac4Decoder {
             let channel_mode = self.st.ssgroup[ssg_idx].ssinfo.channel_mode;
             let iframe0 = self.st.ssgroup[ssg_idx].ssinfo.iframe[0];
             self.audio_data(gb, channel_mode, iframe0)?;
-        } else if self.st.ssgroup[ssg_idx].ajoc != 0 {
-            //audio_data_ajoc();
-            return Err(unsupported("ajoc substream"));
+        } else if self.st.ssgroup[ssg_idx].ajoc != 0 && self.ajoc_core {
+            let ssi = self.st.ssgroup[ssg_idx].ssinfo.clone();
+            let iframe = ssi.audio_ndot[0];
+            if ssi.static_dmx != 0 {
+                self.audio_data(gb, if ssi.lfe != 0 { 4 } else { 3 }, iframe)?;
+            } else {
+                let count = ssi.n_fullband_dmx_signals as usize;
+                if gb.get_bits1() != 0 {
+                    gb.skip_bits_long(count as i64);
+                }
+                self.variable_channel_element(gb, count, ssi.lfe != 0, iframe)?;
+            }
+            if self.ajoc_metadata_enabled {
+                if self.st.pinfo[0].psinfo.alternative != 0 {
+                    return Err(unsupported("alternative A-JOC object metadata"));
+                }
+                if ssi.static_dmx != 0 || !ssi.dynamic_dmx || !ssi.dynamic_upmix {
+                    return Err(unsupported("A-JOC metadata assignment"));
+                }
+                self.ajoc_metadata = Some(crate::ajoc::parse(
+                    gb,
+                    (offset + audio_size) as usize * 8,
+                    ssi.n_fullband_dmx_signals as usize,
+                    ssi.n_fullband_upmix_signals as usize,
+                    ssi.lfe != 0,
+                    iframe != 0,
+                    &mut self.st.ajoc_history,
+                )?);
+            }
+            // Core decoding ends after the downmix essence. The remaining
+            // audio_size bytes contain reconstruction and object metadata.
+            // They are bounded and skipped below, never treated as PCM.
         } else {
             //audio_data_objs();
             return Err(unsupported("objects substream"));
@@ -4769,15 +4925,12 @@ impl Ac4Decoder {
 
         gb.align();
         let consumed = (gb.bits_count() >> 3) as i32 - offset;
-        // C logs overread/underread warnings here; decoding continues.
+        if self.ajoc_core && self.st.ssgroup[ssg_idx].ajoc != 0 && consumed > audio_size {
+            return Err(invalid("A-JOC essence exceeds audio_size"));
+        }
 
         if consumed < audio_size {
-            // C checks the skipped padding for non-zero bytes and warns; the
-            // reads themselves must still be consumed from the bitstream.
-            let mut _non_zero = 0;
-            for _ in consumed..audio_size {
-                _non_zero += (gb.get_bits(8) != 0) as i32;
-            }
+            gb.skip_bits_long((audio_size - consumed) as i64 * 8);
         }
 
         gb.align();
@@ -4995,34 +5148,16 @@ impl Ac4Decoder {
 
     fn qmf_synthesis(&mut self, ch: usize, pcm_out: &mut [f32]) {
         let nts = self.st.num_qmf_timeslots as usize;
-        let mut acc;
-
         for ts in 0..nts {
             let ssch = &mut self.st.substream.ssch[ch];
-            // shift samples by MAX_QMF_BANDS*2
-            let qf = &mut ssch.qsyn_filt;
-            qf.copy_within(0..MAX_QMF_BANDS * 20 - MAX_QMF_BANDS * 2, MAX_QMF_BANDS * 2);
-
-            // FFT-based filterbank (naive dot products covered by qmf.rs
-            // unit tests).
-            let (q0r, q1r) = (ssch.q[0][ts], ssch.q[1][ts]);
-            self.tables
-                .qmf_syn
-                .filterbank(&q0r, &q1r, &mut qf[..MAX_QMF_BANDS * 2]);
-
-            // window-multiply and fold the ten 64-sample segments in one
-            // pass (segment 2m comes from qf[256m..], segment 2m+1 from
-            // qf[256m+192..]); no intermediate scatter buffer.
-            acc = [0.0f32; MAX_QMF_BANDS];
-            for n in 0..10 {
-                let src = 128 * n + 64 * (n & 1);
-                let qs = &qf[src..src + MAX_QMF_BANDS];
-                let ws = &QWIN[n * MAX_QMF_BANDS..n * MAX_QMF_BANDS + MAX_QMF_BANDS];
-                for j in 0..MAX_QMF_BANDS {
-                    acc[j] += qs[j] * ws[j];
-                }
-            }
-            pcm_out[ts * MAX_QMF_BANDS..ts * MAX_QMF_BANDS + MAX_QMF_BANDS].copy_from_slice(&acc);
+            let mut slot = [0.0; MAX_QMF_BANDS];
+            self.tables.qmf_syn.synthesize_slot(
+                &mut ssch.qsyn_filt,
+                &ssch.q[0][ts],
+                &ssch.q[1][ts],
+                &mut slot,
+            );
+            pcm_out[ts * MAX_QMF_BANDS..(ts + 1) * MAX_QMF_BANDS].copy_from_slice(&slot);
         }
     }
 
@@ -6330,6 +6465,7 @@ impl Ac4Decoder {
         let mut data: Vec<Vec<f32>> = Vec::new();
         let info = self.decode_frame_into(packet, &mut data)?;
         Ok(info.map(|i| Frame {
+            audio_kind: i.audio_kind,
             sample_rate: i.sample_rate,
             channel_mask: i.channel_mask,
             nb_samples: i.nb_samples,
@@ -6346,7 +6482,13 @@ impl Ac4Decoder {
         packet: &[u8],
         buf: &mut Vec<Vec<f32>>,
     ) -> Result<Option<FrameInfo>> {
+        self.ajoc_metadata = None;
+        self.ajoc_qmf_available = false;
         if packet.len() < 8 {
+            self.st.ajoc_object_decoder = None;
+            if self.ajoc_objects {
+                buf.clear();
+            }
             return Err(invalid("invalid packet size"));
         }
 
@@ -6368,6 +6510,12 @@ impl Ac4Decoder {
         }
         let res = self.decode_frame_inner(&mut gb, buf);
         if res.is_err() {
+            self.ajoc_metadata = None;
+            self.ajoc_qmf_available = false;
+            self.st.ajoc_object_decoder = None;
+            if self.ajoc_objects {
+                buf.clear();
+            }
             if crate::bitreader::trace_enabled() {
                 crate::bitreader::trace_dump();
             }
@@ -6394,11 +6542,20 @@ impl Ac4Decoder {
         if self.st.have_iframe == 0 {
             return Ok(None);
         }
-
-        if self.st.version == 2 && self.st.ssgroup[0].channel_coded == 0 {
+        let ajoc_core = self.st.version == 2
+            && self.st.ssgroup[0].channel_coded == 0
+            && self.st.ssgroup[0].ajoc != 0
+            && self.ajoc_core;
+        if self.st.version == 2 && self.st.ssgroup[0].channel_coded == 0 && !ajoc_core {
             return Err(unsupported("object coding"));
         }
 
+        if ajoc_core
+            && (self.st.ssgroup[0].ssinfo.sf_multiplier != 0
+                || self.st.pinfo[0].frame_rate_factor != 1)
+        {
+            return Err(unsupported("A-JOC high-rate extension"));
+        }
         let presentation = self
             .st
             .target_presentation
@@ -6414,8 +6571,45 @@ impl Ac4Decoder {
             return Err(invalid("invalid channel mode"));
         }
 
-        let (_, mask) = CHANNEL_MODE_LAYOUTS[channel_mode as usize];
-        let nb_channels = mask.count_ones() as usize;
+        let (_, mut mask) = CHANNEL_MODE_LAYOUTS[channel_mode as usize];
+        if ajoc_core {
+            let ssi = &self.st.ssgroup[0].ssinfo;
+            if !(0..self.st.nb_substreams).contains(&ssi.substream_index) {
+                return Err(invalid("invalid A-JOC substream index"));
+            }
+            mask = ssi.core_bed_mask;
+            if mask != 0 && mask.count_ones() as i32 != ssi.n_fullband_dmx_signals {
+                return Err(unsupported("A-JOC core bed assignment"));
+            }
+            if ssi.lfe != 0 && mask != 0 {
+                mask |= 8;
+            }
+            if mask.count_ones() > 12 {
+                return Err(unsupported("A-JOC core layout"));
+            }
+            let first = usize::from(ssi.lfe != 0);
+            let mut index = first;
+            // AC-4 bed order differs from WAVE order: surrounds precede backs.
+            for speaker in [0, 1, 2, 9, 10, 4, 5, 12, 14, 11, 16, 15, 17] {
+                if mask & (1 << speaker) != 0 {
+                    self.st.ch_map[speaker] = index as i32;
+                    index += 1;
+                }
+            }
+            if first != 0 {
+                self.st.ch_map[chan::LOW_FREQUENCY] = 0;
+            }
+        }
+        let nb_channels = if ajoc_core && mask == 0 {
+            let ssi = &self.st.ssgroup[0].ssinfo;
+            let count = ssi.n_fullband_dmx_signals + ssi.lfe;
+            if !(1..=12).contains(&count) {
+                return Err(unsupported("A-JOC core signal count"));
+            }
+            count as usize
+        } else {
+            mask.count_ones() as usize
+        };
 
         let (num, den) = self.st.resampling_ratio;
         if num != 0 {
@@ -6425,7 +6619,32 @@ impl Ac4Decoder {
 
         gb.skip_bits_long(self.st.payload_base as i64 * 8);
 
+        if ajoc_core
+            && self.ajoc_metadata_enabled
+            && let Some(common) = &self.st.ssgroup[0].ssinfo.oamd_common
+        {
+            self.st.ajoc_history.common = Some(common.clone());
+        }
         for i in 0..self.st.nb_substreams as usize {
+            if ajoc_core {
+                let target = self.st.ssgroup[0].ssinfo.substream_index;
+                if i as i32 == target {
+                    self.ac4_substream(gb, 0, self.st.substream_size[i])?;
+                    break;
+                }
+                if self.st.substream_size[i] <= 0 {
+                    return Err(invalid("missing preceding substream size"));
+                }
+                if self.ajoc_metadata_enabled && self.st.ssgroup[0].oamd_index == Some(i as i32) {
+                    let start = gb.bits_count();
+                    let end = start + self.st.substream_size[i] as usize * 8;
+                    crate::ajoc::common_timing(gb, end, &mut self.st.ajoc_history)?;
+                    gb.skip_bits_long((end - gb.bits_count()) as i64);
+                    continue;
+                }
+                gb.skip_bits_long(self.st.substream_size[i] as i64 * 8);
+                continue;
+            }
             let substream_type = self.st.substream_type[i];
             match substream_type {
                 enums::ST_SUBSTREAM => {
@@ -6447,14 +6666,31 @@ impl Ac4Decoder {
             self.scale_spec(ch);
         }
 
-        match channel_mode {
-            0 => {}
-            1 => self.stereo_processing(),
-            3 | 4 => self.m5channel_processing(),
-            _ => {}
+        if ajoc_core && self.st.ssgroup[0].ssinfo.static_dmx == 0 {
+            for p in 0..self.variable_pairs.len() {
+                let (left, right) = self.variable_pairs[p];
+                self.two_channel_processing(left, right);
+            }
+        } else {
+            let mode = if ajoc_core {
+                if self.st.ssgroup[0].ssinfo.lfe != 0 {
+                    4
+                } else {
+                    3
+                }
+            } else {
+                channel_mode
+            };
+            match mode {
+                0 => {}
+                1 => self.stereo_processing(),
+                3 | 4 => self.m5channel_processing(),
+                _ => {}
+            }
         }
 
-        let qmf_bypass = self.qmf_bypass && self.st.substream.codec_mode < enums::CM_ASPX;
+        let qmf_bypass =
+            self.qmf_bypass && !self.ajoc_objects && self.st.substream.codec_mode < enums::CM_ASPX;
         for ch in 0..nb_channels {
             self.prepare_channel(ch, !qmf_bypass);
         }
@@ -6462,6 +6698,55 @@ impl Ac4Decoder {
         self.channels_companding(nb_channels);
 
         self.channels_aspx_processing(nb_channels)?;
+        self.ajoc_qmf_available = ajoc_core && self.ajoc_metadata.is_some() && !qmf_bypass;
+
+        if ajoc_core && self.ajoc_objects {
+            let mut core = Vec::new();
+            self.copy_ajoc_core_qmf(&mut core)?;
+            let has_lfe = self.st.ssgroup[0].ssinfo.lfe != 0;
+            let mut lfe = [0.0; 2048];
+            if has_lfe {
+                self.decode_channel(0, &mut lfe[..nb_samples], false);
+            }
+            let decoder = self
+                .st
+                .ajoc_object_decoder
+                .get_or_insert_with(Default::default);
+            decoder.process(
+                &self.tables.qmf_syn,
+                self.ajoc_metadata
+                    .as_ref()
+                    .ok_or_else(|| invalid("missing A-JOC matrices"))?,
+                &core,
+                has_lfe.then_some(&lfe[..nb_samples]),
+                if let Some(options) = self.ajoc_render {
+                    crate::ajoc::signals::ObjectOutput::Speakers(options)
+                } else if self.ajoc_preview {
+                    crate::ajoc::signals::ObjectOutput::Preview
+                } else {
+                    crate::ajoc::signals::ObjectOutput::Raw
+                },
+                data,
+            )?;
+            self.st.first_frame = 0;
+            return Ok(Some(FrameInfo {
+                audio_kind: if self.ajoc_render.is_some() {
+                    AudioKind::AjocSpeakerFeeds
+                } else if self.ajoc_preview {
+                    AudioKind::AjocStereoPreview
+                } else {
+                    AudioKind::AjocObjectSignals
+                },
+                sample_rate: sample_rate as u32,
+                channel_mask: self
+                    .ajoc_render
+                    .map_or(if self.ajoc_preview { 3 } else { 0 }, |o| {
+                        o.layout.channel_mask()
+                    }),
+                nb_samples,
+                key_frame: self.st.iframe_global != 0,
+            }));
+        }
 
         // Reuse the caller's channel buffers across frames (Vec::clear on a
         // Vec<Vec<f32>> would drop them).
@@ -6475,8 +6760,16 @@ impl Ac4Decoder {
             }
         }
         for ch in 0..nb_channels {
-            let sch = channel_from_index(mask, ch);
-            let dch = self.st.ch_map[sch];
+            let sch = if mask == 0 {
+                0
+            } else {
+                channel_from_index(mask, ch)
+            };
+            let dch = if mask == 0 {
+                ch as i32
+            } else {
+                self.st.ch_map[sch]
+            };
             debug_assert!((0..12).contains(&dch));
             let dch = dch as usize;
             self.decode_channel(dch, &mut data[ch], qmf_bypass);
@@ -6486,11 +6779,143 @@ impl Ac4Decoder {
         self.st.first_frame = 0;
 
         Ok(Some(FrameInfo {
+            audio_kind: if ajoc_core {
+                AudioKind::AjocCoreSignals
+            } else {
+                AudioKind::Channels
+            },
             sample_rate: sample_rate as u32,
             channel_mask: mask,
             nb_samples,
             key_frame,
         }))
+    }
+
+    /// Enables A-JOC core signal decoding.
+    /// Unanchored downmix signals have channel_mask == 0 and are not speaker
+    /// feeds. This does not reconstruct or render transmitted upmix objects.
+    /// Disabled by default so callers explicitly choose core output.
+    pub fn set_ajoc_core_signals(&mut self, enable: bool) {
+        if self.ajoc_core != enable {
+            self.ajoc_core = enable;
+            if !enable {
+                self.ajoc_objects = false;
+                self.ajoc_preview = false;
+                self.ajoc_render = None;
+                self.ajoc_metadata_enabled = false;
+            }
+            self.flush();
+        }
+    }
+
+    /// Parse A-JOC reconstruction side information while returning core PCM.
+    /// Supports dynamic-only assignments; unsupported metadata returns an error.
+    /// This does not enable object reconstruction or spatial rendering.
+    pub fn set_ajoc_metadata(&mut self, enable: bool) {
+        if enable {
+            self.set_ajoc_core_signals(true);
+        }
+        if self.ajoc_metadata_enabled != enable {
+            self.ajoc_metadata_enabled = enable;
+            if !enable {
+                self.ajoc_objects = false;
+                self.ajoc_preview = false;
+                self.ajoc_render = None;
+            }
+            self.flush();
+        }
+    }
+
+    /// Reconstruction parameters from the last successful frame, if requested.
+    pub fn ajoc_metadata(&self) -> Option<&crate::ajoc::AjocMetadata> {
+        self.ajoc_metadata.as_ref()
+    }
+
+    /// Reconstruct fullband A-JOC objects with matrix interpolation,
+    /// decorrelation/ducking and QMF synthesis. The LFE plane, when present,
+    /// precedes the fullband objects. Output has a zero speaker mask and kind
+    /// AjocObjectSignals. OAMD gain/position rendering and dialogue enhancement
+    /// are not applied. Not a headphone/speaker playback mode.
+    pub fn set_ajoc_object_signals(&mut self, enable: bool) {
+        let was_preview = self.ajoc_preview || self.ajoc_render.is_some();
+        self.ajoc_preview = false;
+        self.ajoc_render = None;
+        if enable {
+            self.set_ajoc_metadata(true);
+        }
+        if self.ajoc_objects != enable || was_preview {
+            self.ajoc_objects = enable;
+            self.flush();
+        }
+    }
+
+    /// Enable a basic stereo preview using OAMD object gain and X position,
+    /// with sample-timed smoothing. Y/Z, zones, extents, trims, distance and
+    /// divergence are not rendered. This is not a binaural or reference-
+    /// equivalent immersive mode. Disabling retains raw object signal mode.
+    pub fn set_ajoc_stereo_preview(&mut self, enable: bool) {
+        if self.ajoc_preview == enable {
+            return;
+        }
+        if enable {
+            self.set_ajoc_object_signals(true);
+        }
+        self.ajoc_preview = enable;
+        self.flush();
+    }
+
+    /// Render dynamic A-JOC objects to speaker feeds. Configuration changes
+    /// reset all decoding/render history. None retains raw object mode.
+    /// Ordinary channel-coded streams retain their original layout. This is
+    /// speaker rendering, without HRTF, loudness correction or bass management.
+    pub fn set_ajoc_render(
+        &mut self,
+        options: Option<crate::ajoc::render::RenderOptions>,
+    ) -> Result<()> {
+        if let Some(options) = options {
+            options.validate()?;
+        }
+        if self.ajoc_render == options {
+            return Ok(());
+        }
+        if options.is_some() {
+            self.set_ajoc_object_signals(true);
+        }
+        self.ajoc_render = options;
+        self.flush();
+        Ok(())
+    }
+
+    /// Copy the last inspected A-JOC frame's fullband core QMF planes, in
+    /// bitstream signal order, excluding LFE. Requires a successful metadata
+    /// inspection frame and the full QMF path. This is a control/research API;
+    /// it does not change returned PCM or reconstruct/render the objects.
+    pub fn copy_ajoc_core_qmf(
+        &self,
+        output: &mut crate::ajoc::reconstruction::QmfPlanes,
+    ) -> Result<()> {
+        output.clear();
+        if self.ajoc_metadata.is_none() {
+            return Err(invalid("no inspected A-JOC frame"));
+        }
+        if !self.ajoc_qmf_available {
+            return Err(unsupported("A-JOC QMF inspection with bypass"));
+        }
+        let info = &self.st.ssgroup[0].ssinfo;
+        let first = usize::from(info.lfe != 0);
+        let count = info.n_fullband_dmx_signals as usize;
+        let slots = self.st.num_qmf_timeslots as usize;
+        for ch in first..first + count {
+            let q = &self.st.substream.ssch[ch].q;
+            let mut plane = vec![[[0.0; 2]; 64]; slots];
+            for (ts, slot) in plane.iter_mut().enumerate() {
+                for (sb, sample) in slot.iter_mut().enumerate() {
+                    *sample = [q[0][ts][sb], q[1][ts][sb]];
+                }
+            }
+            output.push(plane);
+        }
+        Ok(())
     }
 
     /// Enables or disables the QMF round-trip shortcut for simple streams
@@ -6511,10 +6936,15 @@ impl Ac4Decoder {
         }
     }
 
-    /// Resets inter-frame state.
+    /// Clears all per-stream history and waits for a fresh iframe.
+    /// Transform plans/tables and explicit output options are retained.
+    /// Call on the playback control path: replacing state allocates channel
+    /// histories, so this is not a real-time PCM callback operation.
     pub fn flush(&mut self) {
-        self.st.have_iframe = 0;
-        self.st.sequence_counter_prev = 0;
+        self.st = State::default();
+        self.variable_pairs.clear();
+        self.ajoc_metadata = None;
+        self.ajoc_qmf_available = false;
     }
 }
 
@@ -6627,11 +7057,6 @@ fn num_sfb_48(transf_length: i32) -> i32 {
         96 => 12,
         _ => panic!("invalid transf_length {transf_length}"),
     }
-}
-
-fn floor_log2(x: i32) -> u32 {
-    debug_assert!(x > 0);
-    31 - (x as u32).leading_zeros()
 }
 
 fn fcomplex_mul(x: f32, yi: f32, u: f32, vi: f32) -> (f32, f32) {

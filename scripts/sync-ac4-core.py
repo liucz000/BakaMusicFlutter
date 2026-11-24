@@ -2,7 +2,7 @@
 
 python scripts/sync-ac4-core.py --upstream ../baka-ac4
 python scripts/sync-ac4-core.py --check
-Only codec sources/tests/examples and the upstream license are synchronized.
+Only codec sources/tests/examples and upstream license/notices are synchronized.
 The application's Cargo manifest and integration adapters are app-owned.
 """
 import argparse
@@ -29,7 +29,7 @@ def target(name):
 
 def verify(stamp):
     expected_files = set(stamp["files"])
-    actual_files = {"LICENSE"} if (DEST / "LICENSE").is_file() else set()
+    actual_files = {name for name in ("LICENSE", "NOTICE") if (DEST / name).is_file()}
     for directory in ("src", "tests", "examples"):
         actual_files.update(
             path.relative_to(DEST).as_posix()
@@ -77,6 +77,7 @@ def main():
         if relative.startswith(("src/", "tests/", "examples/")):
             sources[relative] = git("show", f"HEAD:{name}")
     sources["LICENSE"] = git("show", "HEAD:LICENSE")
+    sources["NOTICE"] = git("show", "HEAD:crates/baka-ac4-core/NOTICE")
     # Refuse unrecorded files at import destinations as well.
     for name in sources:
         path = target(name)
