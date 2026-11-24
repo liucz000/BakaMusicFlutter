@@ -342,3 +342,13 @@ The application's imported core passed all eight `hpx::tests` with
 and `cargo check --locked -p baka-ffi --target aarch64-linux-android` also pass,
 using the configured NDK 29/API 24 CC/AR/linker environment. No model bytes or
 codec support gates changed; no new APK or device validation was performed.
+
+The upstream [source-2026.11.24 release](https://github.com/Zencok/baka-dtsx/releases/tag/source-2026.11.24)
+publishes this optimization as a source snapshot. DTS Cargo packages remain
+unpublished (`publish = false`); the application retains its validated source
+base, routing/BRIR overlays and recorded file checksums. The release adds no
+runtime source changes beyond the already integrated `582a120` fix.
+
+During the AV3A 0.1.2 / AC-4 0.2.2 integration, the eight imported-core HPX
+tests, source checksum verification and Android arm64 locked `baka-ffi` check
+were rerun successfully. The runtime DTS source set and model bytes are unchanged.

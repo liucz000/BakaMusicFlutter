@@ -50,7 +50,7 @@ The shared worker semaphore, bounded output channels and codec cancellation
 prevent unbounded decoder/PCM queues; these limits do not establish whole-process
 RSS or cold-seek latency guarantees.
 
-The AC-4 decoder uses published `baka-ac4-core = 0.2.1` with a locked registry
+The AC-4 decoder uses published `baka-ac4-core = 0.2.2` with a locked registry
 checksum. DTS sources are verified with `python scripts/sync-dtsx.py --check`
 from the project root. `sync-ac4-core.py --check` verifies only the retained
 historical source/fixture snapshot, which is excluded from the workspace. Tests

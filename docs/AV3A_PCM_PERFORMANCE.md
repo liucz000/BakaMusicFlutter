@@ -8,6 +8,7 @@ finite-sample validation, reset behavior and output headroom are unchanged.
 That serialization change initially used published `baka-av3a-core = 0.1.0`.
 The subsequent dependency integration adds per-line neural normalization reuse,
 first at upstream `4908e42` and then through published core/container 0.1.1.
+Published core/container 0.1.2 additionally reuse short-window IMDCT workspace.
 Model and codebook assets remain unchanged. Current dependency validation
 is recorded in `third_party/just_audio/AV3A_INTEGRATION.md`.
 

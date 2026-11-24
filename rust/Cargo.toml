@@ -37,10 +37,10 @@ publish = false
 
 [workspace.dependencies]
 # Published patch releases include the validated decoder optimizations.
-baka-av3a-core = "=0.1.1"
-baka-av3a-container = "=0.1.1"
+baka-av3a-core = "=0.1.2"
+baka-av3a-container = "=0.1.2"
 baka-original-io = { path = "crates/baka-original-io" }
-baka-ac4-core = "=0.2.1"
+baka-ac4-core = "=0.2.2"
 baka-dtsx-core = { path = "crates/baka-dtsx-core" }
 baka-dtsx-container = { path = "crates/baka-dtsx-container" }
 baka-dtsx-stream = { path = "crates/baka-dtsx-stream" }

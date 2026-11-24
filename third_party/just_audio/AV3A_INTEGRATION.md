@@ -1,10 +1,10 @@
 # Android AV3A playback
 
-The application links published `baka-av3a-core` and `baka-av3a-container` 0.1.1
+The application links published `baka-av3a-core` and `baka-av3a-container` 0.1.2
 from crates.io into `libbaka_ffi.so`. The workspace manifest pins both versions;
-Cargo.lock pins their registry checksums. Release 0.1.1 includes the validated
-per-line neural normalization optimization. No Git or sibling-checkout dependency
-is required.
+Cargo.lock pins their registry checksums. Release 0.1.2 includes the validated
+per-line neural normalization and short-window IMDCT workspace optimizations.
+No Git or sibling-checkout dependency is required.
 Media3 keeps its existing source, loader, player/service lifetime, timestamps
 and AudioSink. Compressed packets and PCM never cross Dart.
 
@@ -112,3 +112,28 @@ After switching to published 0.1.1, the four adapter tests above and the Android
 arm64 locked check were rerun successfully. The dependency tree resolves one
 registry core shared by the container and adapter. The published upstream
 workspace passed 190 tests (34 optional tests ignored) and strict Clippy.
+
+## 2026-11-24 published short-window workspace update
+
+Core and container now use published 0.1.2 with exact manifest versions and
+registry checksums. Short-window synthesis reuses 1.5 KiB of local workspace
+across eight IMDCT blocks, removing 24 temporary allocations per channel/frame.
+The float operation order, channel mapping, overlap/error/reset behavior and
+checkpoint state remain unchanged. Models and codebooks are unchanged.
+
+The upstream release passed 192 workspace tests (35 optional/manual ignored),
+strict Clippy and Cargo package verification. Its six local release mode-matrix
+tests had passed against the existing independent records before publication;
+the version bump changes no runtime source.
+
+Application validation using the registry packages, Windows / Rust 1.100.0:
+
+- `cargo test --locked -p baka-av3a-core --test synthesis_workspace`: two passed,
+  one manual benchmark ignored. The pre-change PCM bit hash and failure/reset
+  tests pass from the downloaded package.
+- The four `av3a_packet_adapter` tests listed above passed again, including the
+  local multichannel acceptance sample and error-history checks.
+- The dependency tree contains one registry core 0.1.2 shared with container
+  0.1.2. No Git or local decoder override is used.
+- `cargo check --locked -p baka-ffi --target aarch64-linux-android` passed with
+  NDK 29/API 24 CC/AR/linker variables configured. No APK/device test was performed.

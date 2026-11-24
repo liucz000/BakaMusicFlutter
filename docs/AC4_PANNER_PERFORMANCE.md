@@ -1,6 +1,6 @@
 # AC-4 A-JOC spread panner optimization
 
-After publishing 0.2.1, the application consumes `baka-ac4-core = 0.2.1` from
+The application now consumes published `baka-ac4-core = 0.2.2` from
 crates.io with a locked checksum. The previously imported source directory is
 excluded from the Cargo workspace; it remains as the frozen integration fixture
 and provenance snapshot described below. No second decoder core is compiled.
@@ -88,3 +88,24 @@ with the configured NDK 29 toolchain. The dependency tree resolves one registry
 AC-4 core. The published upstream workspace passed 82 release tests (five
 optional tests ignored) and strict Clippy. These are host/build checks; no new
 APK or device validation was performed for the release switch.
+
+## 2026-11-24 published fixed-band mapping update
+
+Published core 0.2.2 additionally resolves the decorrelator's fixed 15-band map
+through a compile-time 64-byte table, removing 128 binary searches per time slot.
+Filter, transient-ducking and PCM arithmetic are unchanged. Upstream release
+validation passed 83 workspace release tests (six optional/manual ignored),
+strict Clippy and Cargo package verification. Bitwise stateful output comparisons
+and host timing remain documented in the upstream PERFORMANCE.md. Host timing
+does not establish whole-decoder or device performance.
+
+Application validation with downloaded 0.2.2 and the updated lockfile:
+
+- `cargo test --locked -p baka-ac4-core --lib fixed_band_map`: the bitwise
+  reference test passed; the manual benchmark was ignored.
+- `cargo test --locked -p baka-proxy --lib --test ac4_packet_adapter ac4`: ten
+  passed. Two external A-JOC sample tests remain ignored because their local
+  sample directory was not configured; they are not claimed as verified here.
+- Android arm64 `baka-ffi` locked check passed with NDK 29/API 24 configured.
+  The dependency tree contains one registry AC-4 core 0.2.2; the frozen source
+  snapshot remains excluded. No APK/device acceptance was performed.
