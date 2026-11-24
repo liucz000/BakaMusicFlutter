@@ -33,17 +33,19 @@ Future<String?> prepareLocalCollectionArtwork(
 Future<void> openLocalTrackCollection(
   BuildContext context, {
   required LocalLibraryService library,
-  required String source,
+  required String? source,
   required Future<void> Function(Track) onPlay,
   required Future<void> Function(List<Track>, {int startIndex})? onPlayQueue,
   required bool Function() isCurrent,
   LocalAlbumGroup? album,
   String? artist,
   LocalFolder? folder,
-  required int detailCount,
+  required int? detailCount,
+  int revision = 0,
 }) async {
   final route = ModalRoute.of(context);
   final artwork = await prepareLocalCollectionArtwork(context, library, () {
+    if (source == null) return library.allFavoritesPage(limit: 1);
     if (album != null) {
       return library.albumGroupTracks(source, album.key, limit: 1);
     }
@@ -69,6 +71,7 @@ Future<void> openLocalTrackCollection(
         collectionDetail: true,
         detailCount: detailCount,
         initialArtwork: artwork,
+        revision: revision,
       ),
     ),
   );

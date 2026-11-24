@@ -1121,7 +1121,8 @@ void main() {
         tester.widget<LocalTrackList>(find.byType(LocalTrackList)).source,
         isNull,
       );
-      expect(library.favoriteReads, 1);
+      // One representative-cover read precedes the detail list read.
+      expect(library.favoriteReads, 2);
       expect(plays, 0);
       await tester.tap(find.byTooltip('搜索'));
       await tester.pumpAndSettle();

@@ -36,7 +36,6 @@ import '../../rust/bridge.dart';
 import '../../services/local_library_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
-import 'local_track_list.dart';
 import 'local_playback_intent.dart';
 import '../../widgets/baka_card.dart';
 
@@ -421,6 +420,25 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       await _load(reset: selected == null);
       if (mounted) setState(() => _showNameEditor = false);
     });
+  }
+
+  Future<void> _openFavorites() async {
+    if (_opening) return;
+    _opening = true;
+    final request = _request;
+    try {
+      await openLocalTrackCollection(
+        context,
+        library: widget.library,
+        source: null,
+        detailCount: _favoriteCount,
+        onPlay: widget.onPlay,
+        onPlayQueue: widget.onPlayQueue,
+        isCurrent: () => mounted && request == _request,
+      );
+    } finally {
+      _opening = false;
+    }
   }
 
   Future<void> _choose(LocalPlaylist playlist, {String? action}) async {
@@ -912,41 +930,50 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                         favoriteCount: _favoriteCount,
                         historyCount: _history.length,
                         stats: _stats,
-                        onFavorites: () => Navigator.of(context).push(
-                          AdaptivePageRoute<void>(
-                            builder: (_) => LocalTrackList(
-                              library: widget.library,
-                              source: null,
-                              onPlay: widget.onPlay,
-                              onPlayQueue: widget.onPlayQueue,
-                              collectionDetail: true,
-                            ),
-                          ),
-                        ),
+                        onFavorites: _openFavorites,
                         onHistory: () async {
-                          await Navigator.of(context).push(
-                            AdaptivePageRoute<void>(
-                              builder: (_) => CollectionPage(
-                                entity: MusicEntity(
-                                  kind: SearchKind.sheet,
-                                  platform: Track.localPlatform,
-                                  raw: {
-                                    'id': 'local-history',
-                                    'title': tr('最近播放'),
-                                    'artwork': _history.firstOrNull?.artwork,
-                                  },
+                          if (_opening) return;
+                          final artwork = _history.firstOrNull?.artwork;
+                          final request = _request;
+                          final route = ModalRoute.of(context);
+                          _opening = true;
+                          try {
+                            if (artwork != null) {
+                              await warmCollectionCover(context, artwork);
+                            }
+                            if (!context.mounted ||
+                                request != _request ||
+                                route?.isCurrent == false ||
+                                !TickerMode.valuesOf(context).enabled) {
+                              return;
+                            }
+
+                            await Navigator.of(context).push(
+                              AdaptivePageRoute<void>(
+                                builder: (_) => CollectionPage(
+                                  entity: MusicEntity(
+                                    kind: SearchKind.sheet,
+                                    platform: Track.localPlatform,
+                                    raw: {
+                                      'id': 'local-history',
+                                      'title': tr('最近播放'),
+                                      'artwork': artwork,
+                                    },
+                                  ),
+                                  localLoader: () async =>
+                                      (await LibraryService.open()).history(
+                                        localOnly: true,
+                                      ),
+                                  removeTrack: (track) async =>
+                                      (await LibraryService.open())
+                                          .removeFromHistory(track),
                                 ),
-                                localLoader: () async =>
-                                    (await LibraryService.open()).history(
-                                      localOnly: true,
-                                    ),
-                                removeTrack: (track) async =>
-                                    (await LibraryService.open())
-                                        .removeFromHistory(track),
                               ),
-                            ),
-                          );
-                          await _loadListening();
+                            );
+                            if (mounted) await _loadListening();
+                          } finally {
+                            _opening = false;
+                          }
                         },
                         playlistActions: [
                           IconButton(
@@ -1123,17 +1150,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                       Expanded(
                         child: MiuixArrowPreference(
                           title: tr('我喜欢'),
-                          onClick: () => Navigator.of(context).push(
-                            AdaptivePageRoute<void>(
-                              builder: (context) => LocalTrackList(
-                                library: widget.library,
-                                source: null,
-                                onPlay: widget.onPlay,
-                                onPlayQueue: widget.onPlayQueue,
-                                collectionDetail: true,
-                              ),
-                            ),
-                          ),
+                          onClick: _openFavorites,
                         ),
                       ),
                     ],

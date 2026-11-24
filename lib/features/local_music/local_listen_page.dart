@@ -5,7 +5,7 @@ import 'local_browse_page.dart';
 import '../../widgets/baka_card.dart';
 import '../../widgets/reserved_line_text.dart';
 import '../../player/player_navigation.dart';
-import 'local_track_list.dart';
+import 'local_collection_navigation.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
 import '../../services/library_service.dart';
 import 'local_track_artwork.dart';
@@ -61,6 +61,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
   bool _addingDirectory = false;
   bool _addFailed = false;
   bool _playingPreview = false;
+  bool _openingCollection = false;
   bool _playFailed = false;
   int _historyRequest = 0;
   List<Track> _recent = const [];
@@ -645,26 +646,35 @@ class _LocalListenPageState extends State<LocalListenPage> {
     }
   }
 
-  void _openCollection(
+  Future<void> _openCollection(
     LocalMusicSession session,
     LocalCollectionSummary album, {
     bool artist = false,
-  }) {
-    Navigator.of(context).push(
-      AdaptivePageRoute<void>(
-        builder: (_) => LocalTrackList(
-          library: session.library,
-          source: album.sourceId,
-          album: artist ? null : album.album,
-          artist: artist ? album.key : null,
-          revision: session.revision,
-          onPlayQueue: widget.onPlayQueue,
-          collectionDetail: true,
-          detailCount: album.trackCount,
-          onPlay: (track) => widget.onPlay(session, track),
-        ),
-      ),
-    );
+  }) async {
+    if (_openingCollection) return;
+    _openingCollection = true;
+    final request = _libraryReadRequest;
+    final revision = session.revision;
+    try {
+      await openLocalTrackCollection(
+        context,
+        library: session.library,
+        source: album.sourceId,
+        album: artist ? null : album.album,
+        artist: artist ? album.key : null,
+        revision: session.revision,
+        onPlayQueue: widget.onPlayQueue,
+        detailCount: album.trackCount,
+        onPlay: (track) => widget.onPlay(session, track),
+        isCurrent: () =>
+            mounted &&
+            identical(_session, session) &&
+            request == _libraryReadRequest &&
+            revision == session.revision,
+      );
+    } finally {
+      _openingCollection = false;
+    }
   }
 
   List<LocalRecord> _records(Track? current) {

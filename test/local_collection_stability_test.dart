@@ -46,6 +46,12 @@ class CoveredAlbums extends Albums {
       ids.map(entry).toList();
 }
 
+class CoveredPlaylists extends Playlists {
+  final pendingCover = Completer<String?>();
+  @override
+  Future<String?> resolveArtwork(String id) => pendingCover.future;
+}
+
 class StablePlaylists extends Playlists {
   @override
   Future<LocalPlaylistPlayback> playlistPlayback(String id) async =>
@@ -58,6 +64,86 @@ class StablePlaylists extends Playlists {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initializeLocalCollectionPlayer);
+  for (final favorite in [true, false]) {
+    testWidgets('library detail waits for cover tint favorite=$favorite', (
+      tester,
+    ) async {
+      final directory = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('baka-library-tint-'),
+      ))!;
+      addTearDown(
+        () => tester.runAsync(() => directory.delete(recursive: true)),
+      );
+      final file = File('${directory.path}/cover.png');
+      await tester.runAsync(
+        () =>
+            File('rust/crates/baka-ffi/tests/tag_fixtures/cover.png')
+                .copy(file.path),
+      );
+      final library = CoveredPlaylists()..titles['p'] = 'Tint playlist';
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            home: LocalPlaylistsPage(
+              root: true,
+              library: library,
+              onPlay: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Use the real overview actions so the route must wait for a cold cover.
+      final action = find.text(favorite ? '我喜欢' : 'Tint playlist').first;
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pump();
+      expect(find.byType(CollectionView), findsNothing);
+      library.pendingCover.complete(file.uri.toString());
+      for (
+        var i = 0;
+        i < 100 && find.byType(CollectionView).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(find.byType(CollectionView), findsOneWidget);
+      expect(
+        tester.widget<CollectionView>(find.byType(CollectionView)).artwork,
+        file.uri.toString(),
+      );
+      final expected = Color.lerp(
+        Theme.of(tester.element(find.byType(CollectionView)))
+            .colorScheme
+            .surface,
+        peekCollectionAccent(file.uri.toString())!,
+        .18,
+      );
+      Color tint() => tester
+          .widget<ColoredBox>(
+            find
+                .descendant(
+                  of: find.byType(CollectionView),
+                  matching: find.byType(ColoredBox),
+                )
+                .first,
+          )
+          .color;
+      expect(tint(), expected);
+      for (final ms in [16, 80, 250]) {
+        await tester.pump(Duration(milliseconds: ms));
+        expect(tint(), expected);
+      }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(CollectionView), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
   for (final kind in ['music', 'root', 'album', 'playlist']) {
     testWidgets('$kind keeps rows and play-all styling while playback awaits', (
       tester,

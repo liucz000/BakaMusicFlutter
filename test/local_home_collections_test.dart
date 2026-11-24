@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:baka_music/player/collection_cover.dart';
 import 'package:baka_music/features/collections/collection_page.dart';
 import 'package:baka_music/features/local_music/local_browse_page.dart';
 import 'package:baka_music/features/local_music/local_listen_page.dart';
@@ -93,6 +97,31 @@ class HomeCollectionLibrary extends BrowseLibrary {
   ];
 }
 
+class CoveredHomeLibrary extends HomeCollectionLibrary {
+  CoveredHomeLibrary(this.cover);
+  final String cover;
+  final pendingCover = Completer<String?>();
+  @override
+  Future<String?> resolveArtwork(String id) => pendingCover.future;
+  @override
+  Future<List<LocalMetadataEntry>> metadataByIds(List<String> ids) =>
+      allMetadataPage();
+  @override
+  Future<List<LocalMetadataEntry>> albumGroupTracks(
+    String source,
+    String key, {
+    String? afterId,
+    int limit = 50,
+  }) => allMetadataPage();
+  @override
+  Future<List<LocalMetadataEntry>> artistTracks(
+    String source,
+    String artist, {
+    String? afterId,
+    int limit = 50,
+  }) => allMetadataPage();
+}
+
 class HomeCollectionSession extends ChangeNotifier
     implements LocalMusicSession {
   HomeCollectionSession(this.library, this.selected);
@@ -108,6 +137,115 @@ class HomeCollectionSession extends ChangeNotifier
 
 void main() {
   setUpAll(initializeLocalCollectionPlayer);
+  for (final artist in [false, true]) {
+    for (final brightness in Brightness.values) {
+      for (final size in [const Size(390, 844), const Size(844, 390)]) {
+        testWidgets(
+          'home detail has cover tint in first frame artist=$artist $brightness $size',
+          (tester) async {
+            tester.view.physicalSize = size;
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            final directory = (await tester.runAsync(
+              () => Directory.systemTemp.createTemp('baka-home-tint-'),
+            ))!;
+            addTearDown(
+              () => tester.runAsync(() => directory.delete(recursive: true)),
+            );
+            final file = File('${directory.path}/cover.png');
+            await tester.runAsync(
+              () =>
+                  File('rust/crates/baka-ffi/tests/tag_fixtures/cover.png')
+                      .copy(file.path),
+            );
+            final library = CoveredHomeLibrary(file.uri.toString());
+            final session = HomeCollectionSession(
+              library,
+              await library.source('a'),
+            );
+            addTearDown(session.dispose);
+            await tester.pumpWidget(
+              MiuixSystemTheme(
+                child: MaterialApp(
+                  theme: ThemeData(brightness: brightness),
+                  home: LocalListenPage(
+                    session: Future.value(session),
+                    onOpenLibrary: () {},
+                    onSearchLibrary: () {},
+                    onAddDirectory: () async {},
+                    onPlay: (_, _) async {},
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            final key = artist
+                ? ('local-home-artist', 'b', 'same')
+                : (
+                    'local-home-album',
+                    'b',
+                    '{"kind":"asset","sourceId":"b","assetId":"asset-b"}',
+                  );
+            final target = find.byKey(ValueKey(key));
+            await tester.scrollUntilVisible(
+              target,
+              200,
+              scrollable: find.byType(Scrollable).first,
+            );
+            await tester.pumpAndSettle();
+            await tester.tap(target);
+            await tester.tap(target);
+            await tester.pump();
+            expect(find.byType(CollectionView), findsNothing);
+            library.pendingCover.complete(library.cover);
+            for (
+              var i = 0;
+              i < 100 && find.byType(CollectionView).evaluate().isEmpty;
+              i++
+            ) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 10)),
+              );
+              await tester.pump();
+            }
+            expect(find.byType(CollectionView), findsOneWidget);
+            expect(
+              tester
+                  .widget<LocalTrackList>(find.byType(LocalTrackList))
+                  .initialArtwork,
+              library.cover,
+            );
+            final element = tester.element(find.byType(CollectionView));
+            final expected = Color.lerp(
+              Theme.of(element).colorScheme.surface,
+              peekCollectionAccent(library.cover)!,
+              brightness == Brightness.dark ? .24 : .18,
+            );
+            Color tint() => tester
+                .widget<ColoredBox>(
+                  find
+                      .descendant(
+                        of: find.byType(CollectionView),
+                        matching: find.byType(ColoredBox),
+                      )
+                      .first,
+                )
+                .color;
+            expect(tint(), expected);
+            for (final ms in [16, 80, 250]) {
+              await tester.pump(Duration(milliseconds: ms));
+              expect(tint(), expected);
+            }
+            await tester.binding.handlePopRoute();
+            await tester.pumpAndSettle();
+            expect(find.byType(CollectionView), findsNothing);
+            expect(tester.takeException(), isNull);
+            await tester.pumpWidget(const SizedBox());
+          },
+        );
+      }
+    }
+  }
   testWidgets(
     'mixed length labels keep album cards equal and artist counts aligned',
     (tester) async {
