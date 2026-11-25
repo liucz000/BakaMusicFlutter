@@ -496,3 +496,36 @@ render exports. No Android/iOS FLAC conversion, app raster-time or battery resul
 is claimed for this follow-up. Native library backups, logs and image exports
 remain in ignored `artifacts/performance-buffer-reuse/`; generated binaries and
 local artifacts are excluded from commits.
+
+## Borrowed custom collection-order identities (2026-11-25, follow-up)
+
+`collection_order.rs` now borrows saved/loaded/visible strings from the parsed
+JSON request. Deduplication, membership checks, order slots and loaded-position
+maps retain references during that call instead of cloning identity strings
+through multiple owned vectors/sets. The returned JSON Value still owns its
+strings; no input references or caller pointers escape the call. Alphabetic
+label sorting, input/output schema, ID serialization and FFI ABI are unchanged.
+Malformed arrays use the original owned deserializer for identical diagnostics.
+
+Frozen-original comparisons cover 400 deterministic randomized collections and
+filtered moves, duplicate IDs, hidden/unloaded positions, last-loaded duplicate
+indices, malformed fields/indices and escaped/Unicode/empty/NUL identities.
+Pointer comparisons verify valid strings refer to the request storage; output
+ownership is also checked after dropping the input. All comparisons pass.
+
+The ignored host benchmark times the resolver on an already parsed Value,
+including its output Value construction, but excludes outer FFI JSON parsing/
+serialization and Dart-side identity conversion. Median of seven alternating
+samples after three warmups, Windows Rust test profile:
+
+| Tracks | Original owned identities | Borrowed identities |
+| ---: | ---: | ---: |
+| 1,000 | 1,334 us | 528 us |
+| 10,000 | 10,294 us | 4,224 us |
+| 50,000 | 62,861 us | 26,279 us |
+
+This reduces measured resolver CPU time by about 58-60% for this workload; it
+is not a release-device page-latency or frame-rate claim. Reproduce with
+`cargo test --manifest-path rust/Cargo.toml -p baka-ffi --locked
+ collection_order:: -- --include-ignored --nocapture`. The five focused checks,
+including the opt-in measurement, pass; the full FFI library suite also passes.

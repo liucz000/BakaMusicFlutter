@@ -1,9 +1,16 @@
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::ffi::c_char;
 
 fn strings(input: &Value, key: &str) -> Result<Vec<String>, String> {
     serde_json::from_value(input[key].clone()).map_err(|e| format!("{key}: {e}"))
+}
+
+fn string_refs<'a>(input: &'a Value, key: &str) -> Result<Vec<&'a str>, String> {
+    // Borrow validated strings from the parsed request. On malformed input,
+    // retain the original owned deserializer's exact diagnostics.
+    Vec::deserialize(&input[key]).map_err(|_| strings(input, key).unwrap_err())
 }
 
 fn resolve(input: &Value) -> Result<Value, String> {
@@ -17,17 +24,17 @@ fn resolve(input: &Value) -> Result<Value, String> {
         }
         return Ok(baka_local_library::alphabetic::order(&labels));
     }
-    let saved = strings(input, "saved")?;
-    let loaded = strings(input, "loaded")?;
+    let saved = string_refs(input, "saved")?;
+    let loaded = string_refs(input, "loaded")?;
     let mut seen = HashSet::new();
     // Retain unloaded IDs so pagination and refresh cannot erase their positions.
     let mut order: Vec<_> = saved
         .into_iter()
-        .chain(loaded.iter().cloned())
-        .filter(|id| seen.insert(id.clone()))
+        .chain(loaded.iter().copied())
+        .filter(|id| seen.insert(*id))
         .collect();
     if !input["oldIndex"].is_null() {
-        let visible = strings(input, "visible")?;
+        let visible = string_refs(input, "visible")?;
         let visible_set: HashSet<_> = visible.iter().collect();
         let slots: Vec<_> = order
             .iter()
@@ -48,7 +55,7 @@ fn resolve(input: &Value) -> Result<Value, String> {
         }
     }
     let positions: std::collections::HashMap<_, _> =
-        loaded.iter().enumerate().map(|(i, id)| (id, i)).collect();
+        loaded.iter().enumerate().map(|(i, &id)| (id, i)).collect();
     let indices: Vec<_> = order
         .iter()
         .filter_map(|id| positions.get(id).copied())
@@ -78,6 +85,10 @@ pub unsafe extern "C" fn baka_collection_order(input: *const c_char) -> *mut c_c
         }
     }
 }
+
+#[cfg(test)]
+#[path = "collection_order_regression.rs"]
+mod regression;
 
 #[cfg(test)]
 mod tests {
