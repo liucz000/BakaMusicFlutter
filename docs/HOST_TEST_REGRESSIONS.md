@@ -30,7 +30,8 @@ D:/flutter/bin/flutter.bat test --no-pub --concurrency=1 --reporter expanded `
   test/queue_panel_test.dart
 ```
 
-The final full-suite result is recorded in the 2026-11-25 validation section of
+Final full suite: **2,347 passed, 12 skipped, zero failures** with concurrency
+four. The full result is recorded in the 2026-11-25 validation section of
 [PERFORMANCE_REVIEW.md](../PERFORMANCE_REVIEW.md). These are Windows host tests
 using Flutter 3.47.7 / Dart 3.13.5; they do not establish device UI validation.
 
@@ -42,7 +43,9 @@ request arrivals before cancellation, preserving the exact two-request retry
 assertion. The playback lyric lifetime fixture also actively closed its socket
 immediately after flushing the successful response. Repeated comparisons of
 the original and corrected fixtures reproduced native send/body-decode errors
-with the original close, while the corrected fixture passed 30 repetitions.
+with the original close (27 passed / three failed), while the corrected fixture
+passed all 30 repetitions. The generated comparison used fresh track identities
+and reset the fixture call counter between repetitions.
 The corrected server keeps the connection observable until the result is read
 and fixture cleanup releases it. The cancellation test still asserts that the
 superseded client's socket closes within five seconds; the other existing

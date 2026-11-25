@@ -224,7 +224,7 @@ This remains O(rows) per frame, with an extra bounded byte snapshot (at most
 this targets the many unchanged frames rather than claiming constant-time work.
 No FFI ABI or native lyric algorithm change is required.
 
-Windows optimized Flutter-test host measurement: median of seven samples after
+Windows Flutter-test host measurement: median of seven samples after
 three warmups, each sample containing 120 continuous frames at roughly 120 Hz.
 The same test was run before and after the change with the existing native DLL:
 
@@ -334,3 +334,64 @@ by rustc dead-code warnings and a repository-wide reference search. The tests
 now use their existing asynchronous HTTP fixtures. All five video-download tests
 pass after removal, and those two warnings disappear. This is test-only cleanup;
 it does not reduce production runtime CPU or claim an APK size improvement.
+
+## Cross-module coverage and final validation (2026-11-25)
+
+The implementation commits are `fc9dfe3` (lyric snapshots), `452266a` (shared
+collection measurement), `0694c3c` (record-shelf lookup), `2e54b15` (PCM input)
+and `3294ad2` (unused test helpers). The seven baseline test failures were fixed
+separately in `c28cc67`; follow-up HTTP fixture synchronization and socket
+lifetime fixes are `b1920c3` / `6fd993b`. Details are in
+`docs/HOST_TEST_REGRESSIONS.md`.
+
+Review coverage below describes inspected paths and decisions; it is not a claim
+that every project line has been audited or every possible optimization exhausted.
+
+| Area | Inspected paths / decision |
+| --- | --- |
+| Home, search, Library and settings | Existing retained tabs, lazy slivers, data revisions and event-driven UI remain. No animation rate, navigation, settings structure or listening flow changes. |
+| Shared online/local collection routes | Reused the actual CollectionView. Cached only header metrics; retained lazy rows, current-track locator, native sorting, search metadata invalidation and pagination generations. The 50,000-track locator still performs one identity search across ten drags. |
+| Local home animation | Removed the full-record scan per tick; preserved depth sorting, transforms, reflection and reduced motion. |
+| Lyrics / Live PV / wallpaper | Removed repeated lyric set construction. Existing retained text/ink, PV geometry caches and background policies remain. No new blanket repaint boundaries, blur removal, shader simplification or frame throttling. |
+| Artwork and memory | Existing display-sized decode, 72-entry/24-MiB byte LRU, pending-request deduplication, workspace epoch guards and off-isolate accent extraction remain. No lossy image recompression or cache-limit increase. |
+| Playback services and startup | Existing queue drafts, stream publication, playback restore, local original-file resolution and workspace gates remain. No extra polling, autoplay or local music copies. |
+| Decode / DSP / transcoding | Specialized HPX input conversion, tested bit equality. Existing AV3A PCM fast path, codec implementations, channel order, source/range/seek behavior, FLAC/ALAC exact PCM and MP3 format tests remain. Codec math and DSP model changes require separate measured evidence. |
+| Redundant code / dependencies | Removed confirmed unused test helpers and moved the original PCM converter behind cfg(test). No speculative deletion of platform code, native feature gates, license notices or dependencies that could affect plugin execution. |
+
+Environment: Windows, Flutter 3.47.7 / Dart 3.13.5 (`D:/flutter`), Rust 1.100.0.
+No new runtime dependencies or binary model assets were introduced. The existing
+host DLL was used for Flutter FFI tests (lyric ABI/math unchanged); changed PCM
+code was compiled and exercised directly by Cargo and the Android test executable.
+
+Validation, including the final full Flutter rerun:
+
+- `flutter analyze --no-pub lib test`: no issues, including repaired tests.
+- `cargo test -p baka-ffi -p baka-proxy --locked --lib`: 441 passed, 15 ignored
+  manual tests/benchmarks. After removing unused helpers, all five affected
+  video-download tests pass and the two dead-code warnings disappear.
+- Final collection/lyrics/shelf/navigation regression set: 81 passed, two manual
+  timing tests skipped. Includes all three required navigation guard files.
+- Repaired Cheerio/plugin-page/queue files: 41 passed, no failures.
+- Final `flutter test --no-pub --concurrency=4 --reporter expanded`: **2,347
+  passed, 12 skipped, zero failures** (3 minutes 31 seconds). The original seven
+  failures are resolved. Follow-up cover/lyric request ordering and raw response
+  socket fixtures were repaired without changing production behavior. The old
+  response-close fixture failed three of 30 repeated cases; the corrected
+  fixture passed all 30. No deadlines were extended.
+- The two follow-up HTTP test files also pass targeted Dart analysis.
+- `cargo clippy -p baka-ffi --locked --lib --no-deps`: passes with five unrelated
+  existing warnings (argument counts / missing Safety docs); no new PCM warning.
+- Dart format, rustfmt and diff whitespace checks pass. Quality/change scripts
+  ran from unchanged ignored copies under CommonJS because the user's parent
+  package.json declares ESM. HPX Rust quality scan: six files, no findings. These
+  scripts do not understand Dart; analyzer, tests and manual review cover it.
+- User explicitly authorized self execution after both concurrent external Claude
+  analysis attempts failed due to expired OAuth. No external review is claimed.
+
+Remaining evidence work: capture comparable profile-mode UI/raster timings for
+cover-only playback, full lyrics, PV, large collection scrolling and paused state
+with fixed refresh/source/thermal conditions. The available Android device only
+ran the isolated PCM comparison in this task; full app visual/audio regression,
+UI smoothness, power and startup measurements were not performed. iOS devices
+were not exercised. Keep the existing appearance and audio behavior when doing
+that profiling; the isolated numbers above cannot substitute for it.
