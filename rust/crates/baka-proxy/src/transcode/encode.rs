@@ -10,7 +10,7 @@ use std::io::SeekFrom;
 const BLOCK: usize = 4096;
 
 pub(super) enum Encoder {
-    Flac(Flac),
+    Flac(Box<Flac>),
     Mp3(Box<Mp3>),
 }
 impl Encoder {
@@ -23,7 +23,7 @@ impl Encoder {
         bitrate: Mp3Bitrate,
     ) -> Result<Self, String> {
         Ok(match target {
-            Target::Flac => Self::Flac(Flac::new(out, rate, channels, bits)?),
+            Target::Flac => Self::Flac(Box::new(Flac::new(out, rate, channels, bits)?)),
             Target::Mp3 => Self::Mp3(Box::new(Mp3::new(rate, channels, bitrate)?)),
         })
     }
@@ -44,6 +44,8 @@ pub(super) struct Flac {
     config: Verified<flacenc::config::Encoder>,
     info: StreamInfo,
     buffer: Vec<i32>,
+    frame_buffer: FrameBuf,
+    sink: ByteSink,
     number: usize,
     channels: usize,
     bits: u32,
@@ -59,34 +61,45 @@ impl Flac {
                 .into_verified()
                 .map_err(|_| "download_transcode_flac_config")?,
             info: StreamInfo::new(rate as usize, channels, bits as usize).map_err(fail)?,
-            buffer: vec![],
+            buffer: Vec::with_capacity(BLOCK * channels),
+            frame_buffer: FrameBuf::with_size(channels, BLOCK).map_err(fail)?,
+            sink: ByteSink::new(),
             number: 0,
             channels,
             bits,
         })
     }
-    fn push(&mut self, out: &mut File, samples: &[i32]) -> Result<(), String> {
-        for chunk in samples.chunks(BLOCK * self.channels) {
+    fn push(&mut self, out: &mut File, mut samples: &[i32]) -> Result<(), String> {
+        while !samples.is_empty() {
+            // Fill exactly one block. Appending a whole packet to a partial
+            // block would grow the buffer and move the tail after every frame.
+            let count = samples.len().min(BLOCK * self.channels - self.buffer.len());
             self.buffer
-                .extend(chunk.iter().map(|s| *s >> (32 - self.bits)));
-            while self.buffer.len() >= BLOCK * self.channels {
+                .extend(samples[..count].iter().map(|s| *s >> (32 - self.bits)));
+            samples = &samples[count..];
+            if self.buffer.len() == BLOCK * self.channels {
                 self.frame(out, BLOCK)?;
             }
         }
         Ok(())
     }
     fn frame(&mut self, out: &mut File, count: usize) -> Result<(), String> {
-        let mut fb = FrameBuf::with_size(self.channels, BLOCK).map_err(fail)?;
-        fb.fill_interleaved(&self.buffer[..count * self.channels])
+        self.frame_buffer
+            .fill_interleaved(&self.buffer[..count * self.channels])
             .map_err(fail)?;
-        let frame = flacenc::encode_fixed_size_frame(&self.config, &fb, self.number, &self.info)
-            .map_err(fail)?;
-        let mut sink = ByteSink::new();
-        frame.write(&mut sink).map_err(fail)?;
-        out.write_all(sink.as_slice()).map_err(fail)?;
+        let frame = flacenc::encode_fixed_size_frame(
+            &self.config,
+            &self.frame_buffer,
+            self.number,
+            &self.info,
+        )
+        .map_err(fail)?;
+        self.sink.clear();
+        frame.write(&mut self.sink).map_err(fail)?;
+        out.write_all(self.sink.as_slice()).map_err(fail)?;
         self.info.update_frame_info(&frame);
         self.number += 1;
-        self.buffer.drain(..count * self.channels);
+        self.buffer.clear();
         Ok(())
     }
     fn finish(mut self, out: &mut File) -> Result<(), String> {
@@ -94,10 +107,10 @@ impl Flac {
             self.frame(out, self.buffer.len() / self.channels)?;
         }
         self.info.set_block_sizes(BLOCK, BLOCK).map_err(fail)?;
-        let mut sink = ByteSink::new();
-        self.info.write(&mut sink).map_err(fail)?;
+        self.sink.clear();
+        self.info.write(&mut self.sink).map_err(fail)?;
         out.seek(SeekFrom::Start(8)).map_err(fail)?;
-        out.write_all(sink.as_slice()).map_err(fail)?;
+        out.write_all(self.sink.as_slice()).map_err(fail)?;
         Ok(())
     }
 }

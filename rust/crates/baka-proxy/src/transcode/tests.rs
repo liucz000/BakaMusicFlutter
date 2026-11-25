@@ -1,5 +1,7 @@
 use super::*;
 use std::path::PathBuf;
+#[path = "flac_buffer_tests.rs"]
+mod flac_buffers;
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/alac")

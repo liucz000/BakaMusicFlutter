@@ -395,3 +395,43 @@ ran the isolated PCM comparison in this task; full app visual/audio regression,
 UI smoothness, power and startup measurements were not performed. iOS devices
 were not exercised. Keep the existing appearance and audio behavior when doing
 that profiling; the isolated numbers above cannot substitute for it.
+
+## FLAC encoder scratch reuse (2026-11-25, follow-up)
+
+`baka-proxy/src/transcode/encode.rs` now keeps one interleaved input block,
+one reusable planar FrameBuf and one reusable ByteSink per FLAC encoder.
+Partial packets fill only the remaining block capacity; encoding clears the
+input instead of draining/moving a residual tail. The final short frame and
+STREAMINFO repair use the same original block boundaries and metadata. Encoder
+state is boxed once per conversion, consistent with MP3, to keep the enum small;
+there is no per-frame boxing or new production unsafe code.
+
+Frozen-original comparisons cover complete FLAC file bytes (not only decoded
+samples), 1/2/6/8 channels, 8/16/24-bit PCM, lengths 1/4095/4096/4097/12305 frames,
+and three packet fragmentations including partial-channel splits. Signals
+alternate silence, ramps and deterministic noise across blocks, so stale planar
+samples or sink bytes would change the compared files. All 180 optimized output
+cases match the original. Existing real ALAC/MP4-FLAC and high-rate PCM tests pass.
+
+A test-only thread-local allocator forwards unchanged calls to System and counts
+Rust allocations/requested bytes on the measured test thread. It does not track
+C allocations or peak live memory. Both codecs are warmed before seven
+alternating samples; file setup, reads and comparisons occur outside the counter.
+For 17 blocks of 24-bit PCM, final median counts including the one-time Box are:
+
+| Channels | Allocations original / reused | Requested bytes original / reused |
+| ---: | ---: | ---: |
+| 1 | 354 / 178 | 1,816,845 / 1,349,464 |
+| 2 | 580 / 404 | 5,592,621 / 4,671,364 |
+| 8 | 851 / 673 | 15,305,313 / 10,421,890 |
+
+This eliminates about 21-50% of measured Rust allocation calls and 16-32% of
+cumulative requested bytes for this workload. It is not a peak-memory, bitrate,
+full decode-throughput, Android power or app FPS measurement. Compression math,
+settings, metadata, MP3 encoding and download publication are unchanged.
+
+Reproduce from rust/: `cargo test -p baka-proxy --locked --lib transcode::
+ -- --nocapture`. All eight conversion tests pass. The complete proxy suite,
+including streaming integrations, is also exercised; Windows debug DTS tests
+need `RUST_MIN_STACK=16777216` here (default test stack overflowed). This is a
+process-local test setting, restored afterward; production stack settings remain.

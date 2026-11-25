@@ -60,3 +60,13 @@ Replaced forced FLAC/MP3 selection and fatal conversion errors with off/auto,
 codec-based selection and original-file fallback. Replaced Shine CBR/Rubato with
 LAME CBR/V0 and finalized seek metadata. Added real file and queue regressions;
 kept task admission, collision-safe publication and durable output cleanup.
+
+### 2026-11-25 - Reuse FLAC encoder scratch
+
+Retain one input block, planar FrameBuf and ByteSink per encoder. Fill only
+remaining block capacity and clear completed blocks to avoid tail copies.
+Keep exact frame boundaries, final filled size and STREAMINFO repair; compare
+complete bytes to the original across 180 fragmentation/layout/depth cases.
+Box state once per conversion to keep the enum compact. Allocation accounting
+is test-only; compression, task admission/publication and source handling stay
+unchanged. Measurements are host Rust allocation counts, not device throughput.
