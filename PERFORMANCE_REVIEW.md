@@ -240,3 +240,23 @@ Reproduce with `D:/flutter/bin/flutter.bat test --no-pub
 Snapshot identity/immutability, changed hot flags, seek, document replacement,
 empty/reset state and existing native group-timeline tests pass. Existing
 60/120-Hz rendering tests retain zero release row rebuilds and two rasterizations.
+
+## Shared collection header measurement reuse (2026-11-25)
+
+The real shared `CollectionView` now owns an eight-entry LRU of text heights.
+Keys contain text, full TextStyle, direction, TextScaler, maximum lines and
+available width. A system-font notification clears the cache; its listener is
+removed with the viewport. TextPainter creation, layout, ellipsis and disposal
+on cache misses match the original path. Only numeric heights are retained.
+This applies to online and local collections through their existing shared page;
+there is no alternate detail layout, list implementation or navigation change.
+
+A counting TextScaler verifies 100 equal repeated queries perform zero further
+text measurements after the first layout. Cache clearing forces a fresh layout.
+Reference TextPainter comparisons cover changed text/style/line limit, empty
+text, RTL, widths 160/500 and scales 1/2; retained entries never exceed eight.
+Actual header/orientation/keyboard/accessibility and locator regression tests
+pass. This demonstrates eliminated shaping work, not a device frame-time claim.
+Run `flutter test --no-pub test/collection_header_metrics_test.dart
+ test/collection_header_layout_test.dart
+ test/collection_orientation_regression_test.dart` with the shared SDK.

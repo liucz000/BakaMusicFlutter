@@ -35,6 +35,7 @@ import '../../widgets/track_artwork.dart';
 import '../../widgets/track_actions.dart';
 import '../../widgets/batch_download_sheet.dart';
 import 'collection_track_filter.dart';
+import 'collection_header_metrics.dart';
 
 export 'collection_track_filter.dart' show collectionTrackMatches;
 
@@ -944,6 +945,7 @@ class CollectionView extends StatefulWidget {
 }
 
 class _CollectionViewState extends State<CollectionView> {
+  final _headerMetrics = CollectionHeaderMetrics();
   final _viewportKey = GlobalKey();
   final _trackSliverKey = GlobalKey();
   bool _showAlphabetic = true;
@@ -968,6 +970,7 @@ class _CollectionViewState extends State<CollectionView> {
 
   @override
   void dispose() {
+    PaintingBinding.instance.systemFonts.removeListener(_headerMetrics.clear);
     _ownedScroll.dispose();
     super.dispose();
   }
@@ -978,6 +981,7 @@ class _CollectionViewState extends State<CollectionView> {
   @override
   void initState() {
     super.initState();
+    PaintingBinding.instance.systemFonts.addListener(_headerMetrics.clear);
     _bytes = peekArtworkBytes(widget.artwork);
     _accent = peekCollectionAccent(widget.artwork);
     if (_bytes == null || _accent == null) unawaited(_cover());
@@ -1075,22 +1079,17 @@ class _CollectionViewState extends State<CollectionView> {
     const countStyle = TextStyle(fontSize: 14, height: 1.3);
     const descriptionStyle = TextStyle(fontSize: 13, height: 1.4);
     double textHeight(String text, TextStyle style, int maxLines) {
-      final painter =
-          TextPainter(
-            text: TextSpan(text: text, style: style),
-            textDirection: Directionality.of(context),
-            textScaler: textScaler,
-            maxLines: maxLines,
-            ellipsis: '…',
-          )..layout(
-            maxWidth: (viewport.width - contentPadding.horizontal - 8).clamp(
-              1.0,
-              double.infinity,
-            ),
-          );
-      final height = painter.height;
-      painter.dispose();
-      return height;
+      return _headerMetrics.height(
+        text: text,
+        style: style,
+        direction: Directionality.of(context),
+        scaler: textScaler,
+        maxLines: maxLines,
+        width: (viewport.width - contentPadding.horizontal - 8).clamp(
+          1.0,
+          double.infinity,
+        ),
+      );
     }
 
     final playHeight = (textScaler.scale(16) * 1.3 + 20).clamp(
