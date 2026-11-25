@@ -435,3 +435,64 @@ Reproduce from rust/: `cargo test -p baka-proxy --locked --lib transcode::
 including streaming integrations, is also exercised; Windows debug DTS tests
 need `RUST_MIN_STACK=16777216` here (default test stack overflowed). This is a
 process-local test setting, restored afterward; production stack settings remain.
+
+## Shared Live PV paragraph boundary index (2026-11-25, follow-up)
+
+Glyph preparation previously called TextPainter.getLineBoundary for each glyph,
+then scanned a line-start list. Scene geometry separately repeated native line
+queries and line-ID scans. Each immutable shaped paragraph now discovers starts
+once, and binary-searches that UTF-16 boundary table. Geometry reuses the same
+physical ordinals and compacts only its occupied rows, preserving the previous
+handling of empty lines, per-line counts, column order and native geometry data.
+Whole-run scripts/ligatures retain their painting path; their geometry can use
+the lazy boundary index without constructing independent glyph outlines.
+
+The real-font preparation probe (1,700 characters / 34 lines) drops native line
+boundary queries from 1,735 to 35. Thirty host preparations, discarding the first
+ten, measured a median 17,332 us before and approximately 2,043-2,890 us afterward.
+This targets scene preparation, not every-frame rasterization or device FPS.
+
+Regression coverage now compares exact legacy offsets in both directions at
+three widths, including shuffled glyph ranges, hard/soft/empty lines, CRLF,
+Unicode separators, tabs, combining marks, CJK, emoji and joined emoji. Direct
+physical-line comparisons also cover Arabic, Devanagari and ligature fallback;
+once discovered, a second geometry traversal makes zero native boundary calls.
+The stricter work-count assertion scales with lines rather than glyph count.
+
+All 108 targeted PV tests pass, including native recipes, entry/hold/exit/morph,
+seek, touch exploration and real player controls. Four actual wave PNGs captured
+before/after the geometry change at 100/8000/8125/15000 ms (including a return seek)
+are byte-identical with the same real Roboto font. No blur, clip, font, opacity,
+shader, animation-rate or native motion change accompanies this optimization.
+
+Reproduce `flutter test --no-pub test/realtime_pv_glyph_ink_test.dart
+ test/realtime_pv_performance_test.dart test/realtime_pv_sentence_render_test.dart
+ test/realtime_pv_test.dart` with D:/flutter. The performance test accepts
+`pv.qaFont` and `pv.qaDirectory` Dart defines for repeatable frame exports.
+
+
+Follow-up validation (Windows, shared Flutter 3.47.7 / Dart 3.13.5, Rust 1.100.0):
+
+- Full Flutter suite: **2,399 passed, 12 skipped, zero failures**. This broad UI
+  run used the existing host DLL; no native rendering ABI/math changed.
+- Rebuilt `baka-ffi` with default features, backed up the previous ignored DLL,
+  and loaded the new DLL for the actual download transcode/tags/postprocess,
+  task cancellation, PV and lyric-timeline tests: **35 passed**. The new host
+  DLL includes FLAC scratch reuse; the source build and loaded copy match.
+- Complete final `baka-proxy` suite (lib, integrations and doctests): **88 passed,
+  six ignored** using process-local `RUST_MIN_STACK=16777216`. All eight focused
+  conversion tests also pass on the final boxed state.
+- `flutter analyze --no-pub lib test`, Dart format, rustfmt and whitespace checks
+  pass. Rust all-target clippy passes with existing Apple-playlist and integration
+  test style warnings. The scratch-state large-enum warning introduced during
+  development was resolved by one-time boxing; no new warning remains.
+- Rust quality scan: three transcode source/test files, no findings. Change scan
+  reports no findings. Self-review checked test-only allocator forwarding,
+  final-frame filled sizes/sink bit resets, layout-cache ownership, occupied-line
+  compaction and exact original glyph offsets.
+
+These are host correctness/allocation/preparation results, with four byte-equal
+render exports. No Android/iOS FLAC conversion, app raster-time or battery result
+is claimed for this follow-up. Native library backups, logs and image exports
+remain in ignored `artifacts/performance-buffer-reuse/`; generated binaries and
+local artifacts are excluded from commits.

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:baka_music/player/realtime_pv_glyph_ink.dart';
@@ -7,9 +8,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _ObservedParagraph extends TextPainter {
-  _ObservedParagraph(String text)
+  _ObservedParagraph(String text, {TextDirection direction = TextDirection.ltr})
     : super(
-        textDirection: TextDirection.ltr,
+        textDirection: direction,
         textAlign: TextAlign.center,
         text: TextSpan(
           text: text,
@@ -129,53 +130,63 @@ void main() {
     '\n\nA\n\n',
     'Wyg\r\nygW',
     'A\u2028B\u2029C',
+    'A\tB\nC',
+    'A\u0301B\u200bC',
+    'A\u{1f469}\u200d\u{1f4bb} B',
     'music ' * 100,
     'ABCDEFGHIJKLMNOPQRSTUVWXYZ' * 4,
     '\u4e2d\u6587\u6b4c\u8bcd' * 10,
     'A \u{1f3b5} B \u{1f3b6} C',
   ]) {
-    for (final width in [60.0, 120.0, 900.0]) {
-      test('line lookup preserves legacy offsets: $phrase width=$width', () {
-        final paragraph = _ObservedParagraph(phrase)..layout(maxWidth: width);
-        final starts = {
-          for (var i = 0; i <= phrase.length; i++)
-            paragraph.getLineBoundary(TextPosition(offset: i)).start,
-        }.toList()..sort();
-        final metrics = paragraph.computeLineMetrics();
-        final ranges = [for (var i = 0; i < phrase.length; i++) (i, i + 1, -1)];
-        final ink = RealtimePvGlyphInk(paragraph, paragraph, ranges);
-        addTearDown(() {
-          ink.dispose();
-          paragraph.dispose();
-        });
-        expect(ink.supported, true);
-        for (var i = 0; i < ranges.length; i++) {
-          final range = ranges[i];
-          final boxes = paragraph.getBoxesForSelection(
-            TextSelection(baseOffset: range.$1, extentOffset: range.$2),
-          );
-          if (boxes.isEmpty) {
-            expect(ink.offsets[i], Offset.zero);
-            continue;
-          }
-          final line = starts.indexOf(
-            paragraph.getLineBoundary(TextPosition(offset: range.$1)).start,
-          );
-          expect(
-            ink.offsets[i],
-            Offset(
-              boxes.first.left,
-              metrics[line].baseline -
-                  ink.letters[i]!.$1.computeDistanceToActualBaseline(
-                    TextBaseline.alphabetic,
-                  ),
-            ),
-          );
-        }
-      });
+    for (final direction in TextDirection.values) {
+      for (final width in [60.0, 120.0, 900.0]) {
+        test(
+          'line lookup preserves legacy offsets: $phrase width=$width $direction',
+          () {
+            final paragraph = _ObservedParagraph(phrase, direction: direction)
+              ..layout(maxWidth: width);
+            final starts = {
+              for (var i = 0; i <= phrase.length; i++)
+                paragraph.getLineBoundary(TextPosition(offset: i)).start,
+            }.toList()..sort();
+            final metrics = paragraph.computeLineMetrics();
+            final ranges = [
+              for (var i = 0; i < phrase.length; i++) (i, i + 1, -1),
+            ]..shuffle(Random(1947));
+            final ink = RealtimePvGlyphInk(paragraph, paragraph, ranges);
+            addTearDown(() {
+              ink.dispose();
+              paragraph.dispose();
+            });
+            expect(ink.supported, true);
+            for (var i = 0; i < ranges.length; i++) {
+              final range = ranges[i];
+              final boxes = paragraph.getBoxesForSelection(
+                TextSelection(baseOffset: range.$1, extentOffset: range.$2),
+              );
+              if (boxes.isEmpty) {
+                expect(ink.offsets[i], Offset.zero);
+                continue;
+              }
+              final line = starts.indexOf(
+                paragraph.getLineBoundary(TextPosition(offset: range.$1)).start,
+              );
+              expect(
+                ink.offsets[i],
+                Offset(
+                  boxes.first.left,
+                  metrics[line].baseline -
+                      ink.letters[i]!.$1.computeDistanceToActualBaseline(
+                        TextBaseline.alphabetic,
+                      ),
+                ),
+              );
+            }
+          },
+        );
+      }
     }
   }
-
   test('paragraph preparation boundary queries and host timing', () {
     final paragraph = _ObservedParagraph('music and melody ' * 100)
       ..layout(maxWidth: 900);
@@ -201,12 +212,60 @@ void main() {
     );
     expect(
       queries,
-      lessThanOrEqualTo(
-        ranges.length + paragraph.computeLineMetrics().length * 2 + 1,
-      ),
-      reason: 'Discover line starts per line rather than per character',
+      lessThanOrEqualTo(paragraph.computeLineMetrics().length * 2 + 1),
+      reason: 'Native line-boundary queries must scale with lines, not glyphs',
     );
   });
+
+  test(
+    'geometry shares exact physical line ordinals for whole-run scripts',
+    () {
+      for (final phrase in [
+        '',
+        'A\n\nB\n',
+        'A\r\nB',
+        'A\u2028B\u2029C',
+        'office\nflower',
+        'سلام\nسلام',
+        'नमस्ते\n世界',
+        'A\u{1f469}\u200d\u{1f4bb} B',
+      ]) {
+        for (final direction in TextDirection.values) {
+          for (final width in [60.0, 900.0]) {
+            final paragraph = _ObservedParagraph(phrase, direction: direction)
+              ..layout(maxWidth: width);
+            final native = [
+              for (var offset = 0; offset <= phrase.length; offset++)
+                paragraph.getLineBoundary(TextPosition(offset: offset)).start,
+            ];
+            final starts = native.toSet().toList()..sort();
+            final ink = RealtimePvGlyphInk(paragraph, paragraph, const []);
+            try {
+              for (var offset = 0; offset <= phrase.length; offset++) {
+                expect(
+                  ink.lineAt(offset),
+                  starts.indexOf(native[offset]),
+                  reason: '$phrase $direction width=$width offset=$offset',
+                );
+              }
+              paragraph.boundaryQueries = 0;
+              for (var offset = phrase.length; offset >= 0; offset--) {
+                ink.lineAt(offset);
+              }
+              expect(
+                paragraph.boundaryQueries,
+                0,
+                reason: 'Geometry must reuse the paragraph boundary table',
+              );
+            } finally {
+              ink.dispose();
+              paragraph.dispose();
+            }
+          }
+        }
+      }
+    },
+  );
 
   test('contextual shaping and ligatures keep their complete runs', () {
     for (final value in [

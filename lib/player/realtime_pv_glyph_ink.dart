@@ -7,20 +7,12 @@ class RealtimePvGlyphInk {
     TextPainter paragraph,
     TextPainter bright,
     List<(int, int, int)> ranges,
-  ) {
+  ) : _paragraph = paragraph {
     final source = paragraph.text!.toPlainText();
+    _sourceLength = source.length;
     supported = supports(source);
     if (!supported) return;
     final metrics = paragraph.computeLineMetrics();
-    final boundaries = <int>{};
-    for (var offset = 0; offset <= source.length;) {
-      final boundary = paragraph.getLineBoundary(TextPosition(offset: offset));
-      boundaries.add(boundary.start);
-      // Soft wraps continue at end; hard breaks may leave end on the newline.
-      // Advancing at least one code unit also handles empty lines and EOF.
-      offset = boundary.end > offset ? boundary.end : offset + 1;
-    }
-    final starts = boundaries.toList()..sort();
     for (final range in ranges) {
       final boxes = paragraph.getBoxesForSelection(
         TextSelection(baseOffset: range.$1, extentOffset: range.$2),
@@ -38,9 +30,7 @@ class RealtimePvGlyphInk {
         )..layout();
         return (make(paragraph), make(bright));
       });
-      final line = starts.indexOf(
-        paragraph.getLineBoundary(TextPosition(offset: range.$1)).start,
-      );
+      final line = lineAt(range.$1);
       offsets.add(
         Offset(
           boxes.first.left,
@@ -50,6 +40,37 @@ class RealtimePvGlyphInk {
       );
       letters.add(pair);
     }
+  }
+
+  final TextPainter _paragraph;
+  late final int _sourceLength;
+  late final List<int> _lineStarts = _discoverLineStarts();
+
+  List<int> _discoverLineStarts() {
+    final boundaries = <int>{};
+    for (var offset = 0; offset <= _sourceLength;) {
+      final boundary = _paragraph.getLineBoundary(TextPosition(offset: offset));
+      boundaries.add(boundary.start);
+      // Retain hard breaks, empty lines and the final paragraph boundary.
+      offset = boundary.end > offset ? boundary.end : offset + 1;
+    }
+    return boundaries.toList()..sort();
+  }
+
+  /// Physical line ordinal in the immutable shaped paragraph. Geometry can
+  /// reuse these boundaries even when contextual scripts use whole-run ink.
+  int lineAt(int offset) {
+    final starts = _lineStarts;
+    var low = 0, high = starts.length;
+    while (low < high) {
+      final middle = (low + high) ~/ 2;
+      if (starts[middle] <= offset) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return low - 1;
   }
 
   static bool supports(String text) =>

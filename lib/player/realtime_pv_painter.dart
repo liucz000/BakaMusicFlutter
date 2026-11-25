@@ -855,11 +855,12 @@ class _SceneText {
   late final List<List<({int glyph, Rect rect, bool rtl})>> shapeHighlights;
   List<double> geometry(RealtimePvCut cut) {
     final font = main.text!.style!.fontSize!;
-    final boundaries = [
-      for (final s in cut.shapes)
-        main.getLineBoundary(TextPosition(offset: s.$1)).start,
-    ];
+    final boundaries = [for (final s in cut.shapes) ink.lineAt(s.$1)];
     final lineIds = boundaries.toSet().toList()..sort();
+    final lineIndices = {
+      for (var index = 0; index < lineIds.length; index++)
+        lineIds[index]: index,
+    };
     final counts = <int, int>{};
     final columns = <int, int>{};
     for (final b in boundaries) {
@@ -876,7 +877,7 @@ class _SceneText {
         box == null ? 0 : box.center.dy - main.height / 2,
         box?.width ?? 0,
         font,
-        lineIds.indexOf(line).toDouble(),
+        lineIndices[line]!.toDouble(),
         column.toDouble(),
         counts[line]!.toDouble(),
         1,
