@@ -445,27 +445,6 @@ async fn transfer(source: &Value, destination: &Path, job: &Job) -> Result<(), S
 mod tests {
     use super::*;
 
-    pub(super) fn read_request(stream: &mut std::net::TcpStream) -> String {
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        let mut request = Vec::new();
-        while !request.ends_with(b"\r\n\r\n") {
-            let mut byte = [0];
-            stream.read_exact(&mut byte).unwrap();
-            request.push(byte[0]);
-            assert!(request.len() < 64 * 1024);
-        }
-        String::from_utf8(request).unwrap()
-    }
-
-    pub(super) fn finish_response(stream: &mut std::net::TcpStream) {
-        stream.flush().unwrap();
-        stream.shutdown(std::net::Shutdown::Write).unwrap();
-        // Avoid a Windows reset when dropping a socket with a pending FIN.
-        let _ = stream.read_to_end(&mut Vec::new());
-    }
-
     fn mp4() -> Vec<u8> {
         let mut out = Vec::new();
         for (kind, data) in [

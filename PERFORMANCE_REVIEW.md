@@ -326,3 +326,11 @@ rust/crates/baka-ffi/src/hpx/pcm_input.rs>"] mod input;`, compile with
 `rustc --edition=2024 --test -O <wrapper.rs> -o <benchmark>`, and run
 `<benchmark> --include-ignored --nocapture`. Android additionally uses
 `--target aarch64-linux-android -C linker=<NDK aarch64-linux-android24-clang>`.
+
+## Redundant test-helper cleanup (2026-11-25)
+
+Removed the two unreferenced legacy TCP helpers in `video_download.rs` identified
+by rustc dead-code warnings and a repository-wide reference search. The tests
+now use their existing asynchronous HTTP fixtures. All five video-download tests
+pass after removal, and those two warnings disappear. This is test-only cleanup;
+it does not reduce production runtime CPU or claim an APK size improvement.
