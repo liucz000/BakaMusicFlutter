@@ -27,3 +27,14 @@ A raw TCP HTTP fixture should not race a server-side close with native response
 consumption. Hold the response connection through result verification and clean
 it up explicitly; still test client-side socket closure on cancellation. Preserve
 bounded request deadlines and verify changes against the original fixture.
+
+## Codec scratch and paragraph indexes
+
+Codec buffer reuse must preserve final filled sizes and reset encoded bit length;
+compare complete encoded files across packet fragmentations, not only decoded
+samples. Count allocations after warming both reference and candidate paths;
+thread-local Rust requested-byte totals do not measure peak memory or C heaps.
+Shared paragraph indexes are valid only for immutable shaped layouts. Preserve
+physical line ordering and separately compact occupied rows for scene geometry;
+include empty lines, CRLF, Unicode separators, fallback scripts and both text
+directions in native-reference comparisons.

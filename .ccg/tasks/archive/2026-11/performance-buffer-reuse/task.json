@@ -1,0 +1,31 @@
+{
+  "id": "performance-buffer-reuse",
+  "title": "Find and implement further effect-preserving performance improvements",
+  "status": "completed",
+  "complexity": "L+",
+  "risk": "medium",
+  "domain": "flutter-rust",
+  "currentPhase": "completed",
+  "nextAction": "Archive task; no push. Device profiling remains a separate evidence activity.",
+  "branch": "main",
+  "createdAt": "2026-11-25",
+  "commits": [
+    "279d6a0",
+    "ff624d1"
+  ],
+  "validation": {
+    "flutter": {
+      "passed": 2399,
+      "skipped": 12,
+      "failed": 0
+    },
+    "proxy": {
+      "passed": 88,
+      "ignored": 6,
+      "failed": 0,
+      "rust_min_stack": 16777216
+    },
+    "fresh_dll_integration_passed": 35,
+    "dart_analysis": "no issues"
+  }
+}

@@ -1,0 +1,6 @@
+{"path": "rust/crates/baka-proxy/src/transcode/encode.rs", "commit": "279d6a0", "purpose": "bounded reusable FLAC storage"}
+{"path": "rust/crates/baka-proxy/src/transcode/flac_buffer_tests.rs", "commit": "279d6a0", "purpose": "frozen output and warmed allocation comparison"}
+{"path": "lib/player/realtime_pv_glyph_ink.dart", "commit": "ff624d1", "purpose": "cached immutable paragraph index"}
+{"path": "lib/player/realtime_pv_painter.dart", "commit": "ff624d1", "purpose": "reuse and compact physical line ordinals"}
+{"path": "test/realtime_pv_glyph_ink_test.dart", "commit": "ff624d1", "purpose": "native-reference geometry and pixels"}
+{"path": "PERFORMANCE_REVIEW.md", "commit": "ff624d1", "purpose": "measurement scope and verification"}
