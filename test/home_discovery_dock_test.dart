@@ -60,7 +60,6 @@ getTopListDetail:async(t)=>({musicList:[{id:99,title:t.title,artist:'Singer'}]})
     final (_, tracks, end) = await discovery.collection(chart, 1);
     expect(tracks.single.id, 99);
     expect(end, isTrue);
-    expect((await discovery.collection(chart, 2)).$2, isEmpty);
   });
   for (final width in [288.0, 358.0, 520.0]) {
     testWidgets('four glass buttons remain bounded at $width', (tester) async {

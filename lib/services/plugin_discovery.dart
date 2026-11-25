@@ -601,12 +601,9 @@ class PluginDiscovery {
             SearchKind.artist => 'getArtistWorks',
             _ => 'getMusicSheetInfo',
           };
-    if (method == 'getTopListDetail' && page > 1) {
-      return (entity, <Track>[], true);
-    }
     final result = await bridge.callEntry(entity.platform, method, [
       entity.raw,
-      if (method != 'getTopListDetail') page,
+      page,
       if (entity.kind == SearchKind.artist) 'music',
     ], workspacePermit: workspacePermit);
     if (result is! Map) throw FormatException(tr("插件未返回详情数据"));
@@ -617,7 +614,12 @@ class PluginDiscovery {
         ? entity.merged(metadata.cast<String, dynamic>())
         : entity;
     final decoded = await _decodeCollectionTracks(result, entity.platform);
-    return (updated, decoded.$1, method == 'getTopListDetail' || decoded.$2);
+    // Legacy chart providers return their entire list without pagination.
+    // Only an explicit isEnd:false opts a chart into subsequent pages.
+    final end = method == 'getTopListDetail' && result['isEnd'] is! bool
+        ? true
+        : decoded.$2;
+    return (updated, decoded.$1, end);
   }
 }
 
