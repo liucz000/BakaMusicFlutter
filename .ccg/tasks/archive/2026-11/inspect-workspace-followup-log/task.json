@@ -1,0 +1,13 @@
+{
+  "id": "inspect-workspace-followup-log",
+  "title": "Inspect follow-up workspace failure log",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "diagnostics",
+  "currentPhase": "completed",
+  "nextAction": "Confirm installed build includes 6813bf0, reproduce switch failure, then export immediately.",
+  "createdAt": "2026-11-25T07:06:01.5789509Z",
+  "branch": "main",
+  "result": "215 entries verified; zero app/Workspace or Workspace operation events; six workspace_network_disabled occurrences paired with three startup background preload failures. Root cause remains unconfirmed; no app changes."
+}
