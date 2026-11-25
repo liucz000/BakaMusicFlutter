@@ -281,3 +281,48 @@ alternating original/optimized order) was 125 -> 74 us for 200 records,
 the reliable structural change is O(records) -> at most six candidates per tick.
 Run `flutter test --no-pub --dart-define=BAKA_SHELF_BENCHMARK=true
  test/local_record_visibility_test.dart`. No claim about device raster time.
+
+## Format-specialized HPX PCM input conversion (2026-11-25)
+
+The PCM adapter now dispatches on byte format once per buffer and walks flat
+samples through specialized conversions. Mono is normalized once and duplicated.
+The original float/integer arithmetic, endian interpretation, finite/amplitude
+validation, Session buffer bounds, spatial processing, models, latency accounting
+and EOS behavior remain unchanged. The moved original scalar converter exists
+only in tests; production does not carry a second normalization implementation.
+
+Frozen-original tests compare sample bits for nine input encodings, five layouts
+and 1/37/1,024-frame blocks, including signed zero, subnormals, amplitude bounds,
+NaN/infinities and untouched output suffixes. Existing complete HPX tests cover
+all banks/presets, exact duration, fragmentation, fresh DSP state and preferences.
+
+Optimized Rust standalone benchmark: each sample converts 1,000 x 1,024 frames;
+three warmups, seven alternating measurements, median CPU time below. Windows
+uses Rust 1.100.0 `rustc --test -O`. Device is model 22041216C, Android 17,
+arm64-v8a, NDK 29.0.14206865/API 24 target. The temporary test executable was
+pushed to `/data/local/tmp`, run, then removed. No app installation/session change.
+
+| Encoding / channels | Windows original / optimized | Android original / optimized |
+| --- | ---: | ---: |
+| i16 LE / 1 | 3,387 / 654 us | 5,965 / 855 us |
+| i16 LE / 2 | 3,525 / 1,136 us | 5,191 / 1,436 us |
+| i16 LE / 10 | 27,777 / 4,942 us | 23,497 / 7,163 us |
+| i24 LE / 1 | 4,334 / 811 us | 5,620 / 852 us |
+| i24 LE / 2 | 4,808 / 1,550 us | 6,102 / 1,691 us |
+| i24 LE / 10 | 22,717 / 8,189 us | 28,616 / 8,349 us |
+| f32 LE / 1 | 3,247 / 785 us | 4,106 / 985 us |
+| f32 LE / 2 | 2,962 / 1,303 us | 4,398 / 1,962 us |
+| f32 LE / 10 | 16,542 / 8,014 us | 20,519 / 9,806 us |
+
+The device ran both equivalence tests and the timing test successfully. This
+measures only input normalization, not full codec decode, HPX convolution,
+real-time deadlines, battery, end-to-end audio or UI. CPU scheduling/thermal state
+were not controlled, so the numbers are representative rather than a guarantee.
+
+Reproduce full integration checks with `cargo test -p baka-ffi --locked hpx::`
+from `rust/`. For an optimized standalone comparison without linking the whole
+app, create an ignored wrapper containing `#[path = "<absolute path to
+rust/crates/baka-ffi/src/hpx/pcm_input.rs>"] mod input;`, compile with
+`rustc --edition=2024 --test -O <wrapper.rs> -o <benchmark>`, and run
+`<benchmark> --include-ignored --nocapture`. Android additionally uses
+`--target aarch64-linux-android -C linker=<NDK aarch64-linux-android24-clang>`.

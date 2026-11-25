@@ -62,3 +62,13 @@ draining, reset and unsupported-format bypass. Flutter tests check serialized
 saves, failed writes and current-track reload intent. See
 `docs/DTSX_INTEGRATION.md` for build/device evidence. Desktop/iOS output sinks
 are not integrated and do not expose the controls.
+## PCM input conversion (2026-11-25)
+
+`pcm_input.rs` selects the byte format once per input block, converts a flat
+sample slice, and converts mono only once before duplicating it. Arithmetic,
+endianness, amplitude/nonfinite rejection and all Session buffer checks remain
+unchanged. No DSP model, mixing, gain or latency change is involved. Frozen
+original conversion tests compare output bits for all nine encodings and five
+input layouts, including signed zero, subnormals, invalid floats and untouched
+output tails. An ignored optimized host benchmark lives beside these tests;
+see `PERFORMANCE_REVIEW.md` for measurements and device limitations.

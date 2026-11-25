@@ -2,15 +2,10 @@
 use super::{Preferences, models};
 use baka_dtsx_core::hpx::headphone::spatial::SpatialRenderer;
 
-pub(super) fn sample_bytes(encoding: i32) -> Option<usize> {
-    match encoding {
-        3 => Some(1),
-        2 | 0x10000000 => Some(2),
-        21 | 0x50000000 => Some(3),
-        4 | 22 | 0x60000000 | 0x71000000 => Some(4),
-        _ => None,
-    }
-}
+#[path = "pcm_input.rs"]
+mod input;
+pub(super) use input::sample_bytes;
+
 pub(super) struct Session {
     renderer: SpatialRenderer,
     channels: usize,
@@ -57,22 +52,7 @@ impl Session {
             return Err("hpx_invalid_buffer".into());
         }
         let channels = self.channels.max(2);
-        for (frame, values) in input
-            .chunks_exact(align)
-            .zip(self.input.chunks_exact_mut(channels))
-        {
-            for (i, dst) in values.iter_mut().enumerate() {
-                let src = if self.channels == 1 {
-                    &frame[..bytes]
-                } else {
-                    &frame[i * bytes..(i + 1) * bytes]
-                };
-                *dst = sample(src, self.encoding);
-                if !dst.is_finite() || dst.abs() > 8192. {
-                    return Err("hpx_invalid_samples".into());
-                }
-            }
-        }
+        input::normalize(input, &mut self.input, self.channels, self.encoding)?;
         self.input_frames += frames as u64;
         self.renderer
             .process_into(
@@ -119,23 +99,9 @@ impl Session {
         Ok(0)
     }
 }
-fn sample(b: &[u8], encoding: i32) -> f32 {
-    match encoding {
-        3 => (f32::from(b[0]) - 128.) / 128.,
-        2 => f32::from(i16::from_le_bytes(b.try_into().unwrap())) / 32768.,
-        0x10000000 => f32::from(i16::from_be_bytes(b.try_into().unwrap())) / 32768.,
-        21 => i32::from_le_bytes([0, b[0], b[1], b[2]]) as f32 / 2147483648.,
-        0x50000000 => i32::from_be_bytes([b[0], b[1], b[2], 0]) as f32 / 2147483648.,
-        22 => i32::from_le_bytes(b.try_into().unwrap()) as f32 / 2147483648.,
-        0x60000000 => i32::from_be_bytes(b.try_into().unwrap()) as f32 / 2147483648.,
-        4 => f32::from_le_bytes(b.try_into().unwrap()),
-        0x71000000 => f32::from_be_bytes(b.try_into().unwrap()),
-        _ => unreachable!(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::input::sample;
     use super::*;
     use crate::hpx::{Headphones, Mode};
 
