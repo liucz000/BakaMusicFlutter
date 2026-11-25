@@ -1,0 +1,12 @@
+{
+  "id": "android-surface-texture-release",
+  "title": "Default Surface APKs and ARM64 Texture compatibility release",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "devops",
+  "currentPhase": "completed",
+  "nextAction": "Archived; remote build and affected-device acceptance remain unverified",
+  "createdAt": "2026-11-25T14:54:21.0960919Z",
+  "branch": "main"
+}

@@ -111,7 +111,7 @@ jobs:
           BAKA_ANDROID_KEY_ALIAS: ${{ secrets.BAKA_ANDROID_KEY_ALIAS }}
           BAKA_ANDROID_KEY_PASSWORD: ${{ secrets.BAKA_ANDROID_KEY_PASSWORD }}
         run: python3 scripts/ci_mobile.py signing
-      - name: Build ARM32 and ARM64 APKs
+      - name: Build Surface ARM32/ARM64 and Texture ARM64 compatibility APKs
         id: build
         shell: pwsh
         env:
@@ -121,7 +121,7 @@ jobs:
           BAKA_ANDROID_STORE_PASSWORD: ${{ secrets.BAKA_ANDROID_STORE_PASSWORD }}
           BAKA_ANDROID_KEY_ALIAS: ${{ secrets.BAKA_ANDROID_KEY_ALIAS }}
           BAKA_ANDROID_KEY_PASSWORD: ${{ secrets.BAKA_ANDROID_KEY_PASSWORD }}
-        run: ./scripts/build-release.ps1 -SkipChecks -AllowUnsigned -UseCachedRustLibraries:($env:BAKA_ANDROID_NATIVE_CACHE_HIT -eq 'true')
+        run: ./scripts/build-release.ps1 -SkipChecks -AllowUnsigned -IncludeTextureCompatibility -UseCachedRustLibraries:($env:BAKA_ANDROID_NATIVE_CACHE_HIT -eq 'true')
       - name: Record verified native library checksums
         env:
           NATIVE_TOOLCHAIN: ${{ steps.native.outputs.fingerprint }}

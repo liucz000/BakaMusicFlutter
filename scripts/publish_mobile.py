@@ -17,6 +17,7 @@ EXPECTED = {
     "android": {
         "BakaMusic-{version}-arm64-v8a-release.apk",
         "BakaMusic-{version}-armeabi-v7a-release.apk",
+        "BakaMusic-{version}-arm64-v8a-texture-release.apk",
     },
     "ios": {"BakaMusic-{version}-unsigned.ipa"},
 }
@@ -62,7 +63,7 @@ def ensure_release(version, *, run=subprocess.run):
                 f"BakaMusic {version}",
                 "--generate-notes",
                 "--notes",
-                "Android: armeabi-v7a / arm64-v8a APK. Signing status is recorded in android-build.json.\n"
+                "Android: Surface armeabi-v7a / arm64-v8a APKs; Texture arm64-v8a compatibility APK for Zhuo Yi Tong. Signing status is recorded in android-build.json.\n"
                 "iOS: unsigned IPA; sign with your own Apple account before installation.\n"
                 "Verify downloads against SHA256SUMS. See README.md#ios-installation in the source repository.",
             ],

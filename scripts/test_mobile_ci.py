@@ -1,10 +1,14 @@
 """Regression coverage for version triggers, signing and cache isolation."""
 import base64
+import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 import ci_mobile as ci
 
@@ -177,11 +181,90 @@ class NativeLibraryCacheTests(unittest.TestCase):
             self.verify()
 
 
+@unittest.skipUnless(shutil.which('pwsh'), 'PowerShell 7 is required')
+class AndroidReleaseBuildTests(unittest.TestCase):
+    def test_variants_archive_distinct_packages_and_symbols_and_restore_environment(self):
+        script = (ci.ROOT / 'scripts/build-release.ps1').read_text(encoding='utf-8-sig')
+        section = script[script.index('$commonFlutterArguments ='):script.index('$packages = Get-ChildItem')]
+        harness = r'''
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$ProjectRoot = $env:TEST_BUILD_ROOT
+$releaseRoot = Join-Path $ProjectRoot 'release'
+$FlutterCommand = 'mock-flutter'
+$version = '1.2.3+4'
+$DisableDartObfuscation = $false
+$IncludeTextureCompatibility = $env:TEST_TEXTURE -eq 'true'
+$env:ORG_GRADLE_PROJECT_bakaMainRenderMode = 'original-mode'
+$script:builds = @()
+function Invoke-Checked {
+    param($Program, [string[]]$Arguments, $WorkingDirectory)
+    $mode = $env:ORG_GRADLE_PROJECT_bakaMainRenderMode
+    $platforms = $Arguments[$Arguments.IndexOf('--target-platform') + 1]
+    $script:builds += @{mode = $mode; platforms = $platforms}
+    $output = Join-Path $ProjectRoot 'build/app/outputs/flutter-apk'
+    New-Item -ItemType Directory -Path $output -Force | Out-Null
+    $abis = if ($platforms -eq 'android-arm64') { @('arm64-v8a') } else { @('arm64-v8a', 'armeabi-v7a') }
+    foreach ($abi in $abis) {
+        $apk = Join-Path $output "app-$abi-release.apk"
+        if (Test-Path -LiteralPath $apk) { Remove-Item -LiteralPath $apk }
+        $zip = [System.IO.Compression.ZipFile]::Open($apk, 'Create')
+        try {
+            $entry = $zip.CreateEntry("lib/$abi/libbaka_ffi.so")
+            $writer = [System.IO.StreamWriter]::new($entry.Open())
+            try { $writer.Write($mode) } finally { $writer.Dispose() }
+        } finally { $zip.Dispose() }
+    }
+    $dart = $Arguments[$Arguments.IndexOf('--split-debug-info') + 1]
+    Set-Content -LiteralPath (Join-Path $dart 'app.symbols') -Value $mode
+    foreach ($directory in @('mapping/release', 'native-debug-symbols/release')) {
+        $symbols = Join-Path $ProjectRoot "build/app/outputs/$directory"
+        New-Item -ItemType Directory -Path $symbols -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $symbols 'proof.txt') -Value $mode
+    }
+}
+'''
+        finish = r'''
+@{builds = @($script:builds); restored = $env:ORG_GRADLE_PROJECT_bakaMainRenderMode} |
+    ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $ProjectRoot 'result.json')
+'''
+        for include_texture in (False, True):
+            with self.subTest(include_texture=include_texture), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                test_script = root / 'build-test.ps1'
+                test_script.write_text(harness + section + finish, encoding='utf-8')
+                env = dict(os.environ, TEST_BUILD_ROOT=temp, TEST_TEXTURE=str(include_texture).lower())
+                result = subprocess.run(['pwsh', '-NoProfile', '-File', str(test_script)],
+                                        env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                result = json.loads((root / 'result.json').read_text(encoding='utf-8-sig'))
+                expected = [{'mode': 'surface', 'platforms': 'android-arm,android-arm64'}]
+                if include_texture:
+                    expected.append({'mode': 'texture', 'platforms': 'android-arm64'})
+                self.assertEqual(result['builds'], expected)
+                self.assertEqual(result['restored'], 'original-mode')
+                packages = list((root / 'release/packages').glob('*.apk'))
+                self.assertEqual(len(packages), 3 if include_texture else 2)
+                for package in packages:
+                    mode = 'texture' if '-texture-' in package.name else 'surface'
+                    abi = 'armeabi-v7a' if 'armeabi-v7a' in package.name else 'arm64-v8a'
+                    with zipfile.ZipFile(package) as apk:
+                        self.assertEqual(apk.namelist(), [f'lib/{abi}/libbaka_ffi.so'])
+                        self.assertEqual(apk.read(apk.namelist()[0]), mode.encode())
+                for variant in expected:
+                    mode = variant['mode']
+                    for relative in (f'dart-symbols/{mode}/app.symbols',
+                                     f'symbols/{mode}/r8/proof.txt',
+                                     f'symbols/{mode}/android-native/proof.txt'):
+                        self.assertEqual((root / 'release' / relative).read_text().strip(), mode)
+
+
 class ReleaseTests(unittest.TestCase):
     def make_inputs(self, root):
         import hashlib
         for platform, suffixes in {
-            'android': ['arm64-v8a-release.apk', 'armeabi-v7a-release.apk'],
+            'android': ['arm64-v8a-release.apk', 'armeabi-v7a-release.apk',
+                        'arm64-v8a-texture-release.apk'],
             'ios': ['unsigned.ipa'],
         }.items():
             folder = root / platform / 'nested'
@@ -199,8 +282,9 @@ class ReleaseTests(unittest.TestCase):
             root = Path(temp)
             self.make_inputs(root / 'input')
             assets = release.prepare_assets(root / 'input', root / 'assets', '1.2.3+4')
-            self.assertEqual(len(assets), 4)
-            self.assertEqual(len((root / 'assets/SHA256SUMS').read_text().splitlines()), 3)
+            self.assertEqual(len(assets), 5)
+            self.assertEqual(len((root / 'assets/SHA256SUMS').read_text().splitlines()), 4)
+            self.assertIn(root / 'assets/BakaMusic-1.2.3+4-arm64-v8a-texture-release.apk', assets)
             self.assertTrue(all(p.parent == root / 'assets' for p in assets))
 
     def test_missing_extra_duplicate_and_corrupted_packages_fail_before_staging(self):
@@ -338,7 +422,7 @@ class ReleaseHandoffTests(unittest.TestCase):
             raise CalledProcessError(code, args)
         return self.completed(args, code, stdout=stdout)
 
-    def build_and_upload(self, platform):
+    def build_and_upload(self, platform, *, upload=True):
         import hashlib
         if platform == 'android':
             folder = self.root / 'artifacts/release/build/packages'
@@ -357,18 +441,21 @@ class ReleaseHandoffTests(unittest.TestCase):
         (private / 'private-symbols').write_bytes(b'private')
         if platform == 'ios':
             (folder / 'manifest.json').write_text('{"private": true}')
-        self.release.upload_platform(platform, self.version, run=self.run_gh)
+        if upload:
+            self.release.upload_platform(platform, self.version, run=self.run_gh)
+        return folder
 
     def test_round_trip_keeps_private_files_out_and_verifies_before_publication(self):
         self.build_and_upload('android')
         self.build_and_upload('ios')
         self.assertFalse(any(c[:3] == ['gh', 'release', 'edit'] for c in self.calls))
-        self.assertEqual(len(self.stored), 7)  # 3 packages, 2 sums, 2 receipts
+        self.assertEqual(len(self.stored), 8)  # 4 packages, 2 sums, 2 receipts
         self.assertFalse(any('private' in name or name == 'manifest.json'
                              for _, name in self.stored))
         self.release.finalize_release(self.version, run=self.run_gh)
         final = {name for tag, name in self.stored if tag == 'v1.2.3+4'}
-        self.assertEqual(len(final), 6)  # public packages, combined sums, receipts
+        self.assertEqual(len(final), 7)  # public packages, combined sums, receipts
+        self.assertIn(f'BakaMusic-{self.version}-arm64-v8a-texture-release.apk', final)
         self.assertIn('SHA256SUMS', final)
         self.assertEqual(self.calls[-2][2], 'edit')
         self.assertEqual(self.calls[-1], ['gh', 'release', 'delete', 'ci-mobile-123', '--yes'])
@@ -413,6 +500,50 @@ class ReleaseHandoffTests(unittest.TestCase):
         with self.assertRaises(CalledProcessError):
             self.release.finalize_release(self.version, run=self.run_gh)
         self.assertFalse(any(c[:3] == ['gh', 'release', 'edit'] for c in self.calls))
+
+    def test_missing_or_corrupt_texture_blocks_android_handoff(self):
+        folder = self.build_and_upload('android', upload=False)
+        texture = folder / f'BakaMusic-{self.version}-arm64-v8a-texture-release.apk'
+        original = texture.read_bytes()
+        for missing in (True, False):
+            with self.subTest(missing=missing):
+                if missing:
+                    texture.unlink()
+                else:
+                    texture.write_bytes(b'corrupt')
+                with self.assertRaises(ValueError):
+                    self.release.upload_platform('android', self.version, run=self.run_gh)
+                self.assertFalse((self.root / 'artifacts/publish/android').exists())
+                self.assertEqual(self.calls, [])
+                texture.write_bytes(original)
+
+    def test_missing_texture_blocks_final_publication(self):
+        from subprocess import CalledProcessError
+        self.build_and_upload('android')
+        self.build_and_upload('ios')
+        name = f'BakaMusic-{self.version}-arm64-v8a-texture-release.apk'
+        del self.stored[('ci-mobile-123', name)]
+        start = len(self.calls)
+        with self.assertRaises(CalledProcessError):
+            self.release.finalize_release(self.version, run=self.run_gh)
+        self.assertFalse(any(c[:3] in (['gh', 'release', 'upload'],
+                                       ['gh', 'release', 'edit'],
+                                       ['gh', 'release', 'delete'])
+                             for c in self.calls[start:]))
+
+    def test_corrupt_texture_blocks_final_publication(self):
+        self.build_and_upload('android')
+        self.build_and_upload('ios')
+        name = f'BakaMusic-{self.version}-arm64-v8a-texture-release.apk'
+        self.stored[('ci-mobile-123', name)] = b'corrupt'
+        start = len(self.calls)
+        with self.assertRaisesRegex(ValueError, 'Checksum mismatch'):
+            self.release.finalize_release(self.version, run=self.run_gh)
+        self.assertFalse((self.root / 'artifacts/publish/assets').exists())
+        self.assertFalse(any(c[:3] in (['gh', 'release', 'upload'],
+                                       ['gh', 'release', 'edit'],
+                                       ['gh', 'release', 'delete'])
+                             for c in self.calls[start:]))
 
     def test_staging_creation_race_rechecks_draft_and_source(self):
         from subprocess import CalledProcessError

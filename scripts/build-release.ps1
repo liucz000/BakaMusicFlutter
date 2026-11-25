@@ -5,6 +5,7 @@ param(
     [switch]$Clean,
     [switch]$SkipChecks,
     [switch]$UseCachedRustLibraries,
+    [switch]$IncludeTextureCompatibility,
     [switch]$DisableDartObfuscation,
     [switch]$AllowUnsigned
 )
@@ -120,8 +121,7 @@ $versionLine = Select-String -LiteralPath (Join-Path $ProjectRoot 'pubspec.yaml'
 $version = if ($versionLine) { $versionLine.Matches[0].Groups[1].Value } else { 'unknown' }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $releaseRoot = Join-Path $ProjectRoot "artifacts/release/$version-$stamp"
-$dartSymbols = Join-Path $releaseRoot 'dart-symbols'
-New-Item -ItemType Directory -Path $dartSymbols -Force | Out-Null
+New-Item -ItemType Directory -Path $releaseRoot -Force | Out-Null
 
 if ($Clean) {
     Invoke-Checked $FlutterCommand @('clean') $ProjectRoot
@@ -181,33 +181,62 @@ if (-not $reuseNative) {
 
 $commonFlutterArguments = @(
     '--release', '--no-pub',
-    '--target-platform', 'android-arm,android-arm64',
     '--tree-shake-icons'
 )
-if (-not $DisableDartObfuscation) {
-    $commonFlutterArguments += @('--obfuscate', '--split-debug-info', $dartSymbols)
-}
-
-Invoke-Checked $FlutterCommand (@('build', 'apk', '--split-per-abi') + $commonFlutterArguments) $ProjectRoot
 
 $packageDirectory = Join-Path $releaseRoot 'packages'
-$metadataDirectory = Join-Path $releaseRoot 'symbols'
-New-Item -ItemType Directory -Path $packageDirectory, $metadataDirectory -Force | Out-Null
+New-Item -ItemType Directory -Path $packageDirectory -Force | Out-Null
 
-foreach ($abi in @('arm64-v8a', 'armeabi-v7a')) {
-    $source = Join-Path $ProjectRoot "build/app/outputs/flutter-apk/app-$abi-release.apk"
-    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing release APK: $source" }
-    Copy-Item -LiteralPath $source -Destination (Join-Path $packageDirectory "BakaMusic-$version-$abi-release.apk") -Force
+$variants = @(
+    @{ Mode = 'surface'; Platforms = 'android-arm,android-arm64'; Abis = @('arm64-v8a', 'armeabi-v7a'); Suffix = '' }
+)
+if ($IncludeTextureCompatibility) {
+    $variants += @{ Mode = 'texture'; Platforms = 'android-arm64'; Abis = @('arm64-v8a'); Suffix = '-texture' }
 }
 
-foreach ($symbolSource in @(
-    @{ Source = 'build/app/outputs/mapping/release'; Destination = 'r8' },
-    @{ Source = 'build/app/outputs/native-debug-symbols/release'; Destination = 'android-native' }
-)) {
-    $fullSource = Join-Path $ProjectRoot $symbolSource.Source
-    if (Test-Path -LiteralPath $fullSource) {
-        Copy-Item -LiteralPath $fullSource -Destination (Join-Path $metadataDirectory $symbolSource.Destination) -Recurse -Force
+$previousRenderMode = $env:ORG_GRADLE_PROJECT_bakaMainRenderMode
+try {
+    foreach ($variant in $variants) {
+        $env:ORG_GRADLE_PROJECT_bakaMainRenderMode = $variant.Mode
+        $dartSymbols = Join-Path $releaseRoot "dart-symbols/$($variant.Mode)"
+        $metadataDirectory = Join-Path $releaseRoot "symbols/$($variant.Mode)"
+        New-Item -ItemType Directory -Path $dartSymbols, $metadataDirectory -Force | Out-Null
+        $flutterArguments = $commonFlutterArguments + @('--target-platform', $variant.Platforms)
+        if (-not $DisableDartObfuscation) {
+            $flutterArguments += @('--obfuscate', '--split-debug-info', $dartSymbols)
+        }
+        Invoke-Checked $FlutterCommand (@('build', 'apk', '--split-per-abi') + $flutterArguments) $ProjectRoot
+
+        foreach ($abi in $variant.Abis) {
+            $source = Join-Path $ProjectRoot "build/app/outputs/flutter-apk/app-$abi-release.apk"
+            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing release APK: $source" }
+            $archive = [System.IO.Compression.ZipFile]::OpenRead($source)
+            try {
+                $packagedAbis = @($archive.Entries.FullName | ForEach-Object {
+                    if ($_ -match '^lib/([^/]+)/[^/]+\.so$') { $Matches[1] }
+                } | Sort-Object -Unique)
+                if ($packagedAbis.Count -ne 1 -or $packagedAbis[0] -ne $abi) {
+                    throw "Unexpected native ABIs in ${source}: $($packagedAbis -join ', ') (expected $abi)"
+                }
+            } finally {
+                $archive.Dispose()
+            }
+            Copy-Item -LiteralPath $source -Destination (Join-Path $packageDirectory "BakaMusic-$version-$abi$($variant.Suffix)-release.apk") -Force
+        }
+
+        # Archive each build's symbols before the next variant overwrites them.
+        foreach ($symbolSource in @(
+            @{ Source = 'build/app/outputs/mapping/release'; Destination = 'r8' },
+            @{ Source = 'build/app/outputs/native-debug-symbols/release'; Destination = 'android-native' }
+        )) {
+            $fullSource = Join-Path $ProjectRoot $symbolSource.Source
+            if (Test-Path -LiteralPath $fullSource) {
+                Copy-Item -LiteralPath $fullSource -Destination (Join-Path $metadataDirectory $symbolSource.Destination) -Recurse -Force
+            }
+        }
     }
+} finally {
+    $env:ORG_GRADLE_PROJECT_bakaMainRenderMode = $previousRenderMode
 }
 
 $packages = Get-ChildItem -LiteralPath $packageDirectory -File
@@ -231,6 +260,7 @@ if ($LASTEXITCODE -ne 0) { $gitRevision = 'uncommitted' }
     apkCompression = 'deflate-9-except-resource-table-and-art-profiles'
     ndk = $ndkRoot
     abis = @('arm64-v8a', 'armeabi-v7a')
+    renderVariants = @($variants | ForEach-Object { [ordered]@{ mode = $_.Mode; abis = $_.Abis } })
     packages = @($packages.Name)
 } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $releaseRoot 'build-manifest.json') -Encoding utf8NoBOM
 

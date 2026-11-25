@@ -1,0 +1,2 @@
+# Requirements
+Keep standard ARM32/ARM64 release assets using Surface. Add BakaMusic-VERSION-arm64-v8a-texture-release.apk for Zhuo Yi Tong compatibility in GitHub Android builds. Share native compilation/signing, isolate variant symbols, retain one package directory/checksum set, and require all three APKs before publication. No Claude calls per user override. No push or remote workflow dispatch.
