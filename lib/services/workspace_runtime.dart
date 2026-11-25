@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/app_log.dart';
 import 'workspace_service.dart';
 import 'workspace_startup.dart';
 
@@ -11,13 +12,16 @@ class WorkspaceRuntime extends ChangeNotifier {
   WorkspaceRuntime({
     required this.policy,
     required List<WorkspaceStartupStep> onlineSteps,
-  }) : _steps = List.unmodifiable(onlineSteps) {
+    AppLog? log,
+  }) : _steps = List.unmodifiable(onlineSteps),
+       _log = log ?? AppLog.instance {
     if (!policy.operational) throw StateError('workspace_runtime_not_ready');
     policy.addListener(_policyChanged);
   }
 
   final WorkspaceService policy;
   final List<WorkspaceStartupStep> _steps;
+  final AppLog _log;
   final _active = <WorkspaceStartupStep>[];
   Future<void> _pending = Future.value();
   Future<void>? _closing;
@@ -50,8 +54,61 @@ class WorkspaceRuntime extends ChangeNotifier {
     if (!operational) throw StateError('workspace_runtime_unavailable');
   }
 
+  void _record(
+    String message, {
+    String? detail,
+    Object? error,
+    StackTrace? stack,
+  }) {
+    final snapshot = policy.snapshot;
+    _log.record(
+      message,
+      tag: 'Workspace',
+      level: error == null ? 'INFO' : 'ERROR',
+      detail: [
+        'visible=${_mode.name}; policy=${snapshot?.activeMode.name}; '
+            'epoch=${snapshot?.epoch}; operational=$operational; '
+            'networkAllowed=${snapshot?.networkAllowed}',
+        ?detail,
+        if (error is WorkspaceRuntimeFailure) ...[
+          'cause=${error.cause}',
+          'cleanupErrors=${error.cleanupErrors}',
+          'nativeShutdownConfirmed=${error.nativeShutdownConfirmed}',
+        ],
+      ].join('\n'),
+      error: error,
+      stack: stack,
+    );
+  }
+
+  Future<void> _runStep(
+    WorkspaceStartupStep step,
+    String action,
+    Future<void> Function() run,
+  ) async {
+    final detail = 'step=${step.capability.name}; action=$action';
+    final elapsed = Stopwatch()..start();
+    _record('Workspace producer started', detail: detail);
+    try {
+      await run();
+      _record(
+        'Workspace producer completed',
+        detail: '$detail; elapsedMs=${elapsed.elapsedMilliseconds}',
+      );
+    } catch (error, stack) {
+      _record(
+        'Workspace producer failed',
+        detail: '$detail; elapsedMs=${elapsed.elapsedMilliseconds}',
+        error: error,
+        stack: stack,
+      );
+      rethrow;
+    }
+  }
+
   Future<void> _serialize(
     Future<void> Function() work, {
+    required String operation,
     bool changesMode = true,
   }) {
     if (_disposed) {
@@ -62,10 +119,24 @@ class WorkspaceRuntime extends ChangeNotifier {
       _switching = changesMode;
       _error = null;
       _notify();
+      final elapsed = Stopwatch()..start();
+      _record('Workspace operation started', detail: 'operation=$operation');
       try {
         await work();
-      } catch (error) {
+        _record(
+          'Workspace operation completed',
+          detail:
+              'operation=$operation; elapsedMs=${elapsed.elapsedMilliseconds}',
+        );
+      } catch (error, stack) {
         _error = error;
+        _record(
+          'Workspace operation failed',
+          detail:
+              'operation=$operation; elapsedMs=${elapsed.elapsedMilliseconds}',
+          error: error,
+          stack: stack,
+        );
         rethrow;
       } finally {
         _busy = false;
@@ -78,18 +149,25 @@ class WorkspaceRuntime extends ChangeNotifier {
   }
 
   /// Unlock persists intent only. It never starts producers or changes mode.
-  Future<void> unlock({required bool confirmed}) => _serialize(() async {
-    _requireOpen();
-    await policy.unlock(confirmed: confirmed);
-    _requireOpen();
-  }, changesMode: false);
+  Future<void> unlock({required bool confirmed}) => _serialize(
+    () async {
+      _requireOpen();
+      await policy.unlock(confirmed: confirmed);
+      _requireOpen();
+    },
+    operation: 'unlock',
+    changesMode: false,
+  );
 
-  Future<void> setStartupMode(WorkspaceStartupMode mode) =>
-      _serialize(() async {
-        _requireOpen();
-        await policy.setStartupMode(mode);
-        _requireOpen();
-      }, changesMode: false);
+  Future<void> setStartupMode(WorkspaceStartupMode mode) => _serialize(
+    () async {
+      _requireOpen();
+      await policy.setStartupMode(mode);
+      _requireOpen();
+    },
+    operation: 'startup:${mode.name}',
+    changesMode: false,
+  );
 
   /// Called explicitly by bootstrap for a remembered online preference. The
   /// constructor deliberately does not activate any producers.
@@ -122,7 +200,7 @@ class WorkspaceRuntime extends ChangeNotifier {
     } finally {
       _transitioning = false;
     }
-  });
+  }, operation: 'switch:${next.name}');
 
   /// Retain only the native-confirmed installed song while stopping all online
   /// producers. The caller supplies identity, never a stream permit or URL.
@@ -142,7 +220,7 @@ class WorkspaceRuntime extends ChangeNotifier {
     } finally {
       _transitioning = false;
     }
-  });
+  }, operation: 'continueCurrent');
 
   void _requireOnlineEpoch() {
     _requireOpen();
@@ -164,7 +242,7 @@ class WorkspaceRuntime extends ChangeNotifier {
         _requireOnlineEpoch();
         // Partial initialization owns resources too and must be stopped.
         _active.add(step);
-        await step.start(policy, permit);
+        await _runStep(step, 'start', () => step.start(policy, permit));
         _requireOnlineEpoch();
         if (!await policy.isCurrent(permit, step.capability)) {
           throw StateError('workspace_runtime_permit_expired');
@@ -204,7 +282,7 @@ class WorkspaceRuntime extends ChangeNotifier {
     final errors = <Object>[];
     for (final step in _active.reversed.toList()) {
       try {
-        await step.stop();
+        await _runStep(step, 'stop', step.stop);
         _active.remove(step);
       } catch (error) {
         // Preserve failed owners so cleanup can be retried. Never start a
@@ -266,7 +344,7 @@ class WorkspaceRuntime extends ChangeNotifier {
         _serialize(() async {
           // A queued invalidation cannot stop a subsequently activated epoch.
           if (_activeEpoch == epoch) await _stopAfterRevocation();
-        }).catchError((Object _) {}),
+        }, operation: 'policyInvalidation').catchError((Object _) {}),
       );
     }
   }
@@ -312,7 +390,7 @@ class WorkspaceRuntime extends ChangeNotifier {
       );
     }
     _mode = WorkspaceMode.local;
-  });
+  }, operation: 'retryCleanup');
 
   @override
   void dispose() {

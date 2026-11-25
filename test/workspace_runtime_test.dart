@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:baka_music/core/app_log.dart';
 import 'package:baka_music/services/workspace_runtime.dart';
 import 'package:baka_music/services/workspace_service.dart';
 import 'package:baka_music/services/workspace_startup.dart';
@@ -36,7 +37,7 @@ class _Harness {
   );
   late final WorkspaceRuntime runtime;
 
-  Future<void> open({bool remembered = false}) async {
+  Future<void> open({bool remembered = false, AppLog? log}) async {
     if (remembered) {
       stored = jsonEncode({
         'version': 1,
@@ -48,6 +49,7 @@ class _Harness {
     await policy.restore();
     runtime = WorkspaceRuntime(
       policy: policy,
+      log: log,
       onlineSteps: [
         for (final name in ['A', 'B'])
           WorkspaceStartupStep(
@@ -103,6 +105,102 @@ class _Harness {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'diagnostics retain start cause, cleanup errors and successful retry',
+    () async {
+      final entries = <Map<String, Object?>>[];
+      final log = AppLog(
+        command: (request) async {
+          if (request['op'] == 'append') {
+            entries.addAll(
+              (request['entries'] as List).cast<Map<String, Object?>>(),
+            );
+          }
+          return {};
+        },
+      );
+      addTearDown(log.dispose);
+      final h = _Harness();
+      await h.open(log: log);
+      await h.runtime.unlock(confirmed: true);
+      h.failStart.add('B');
+      h.failStop.add('B');
+      await expectLater(
+        h.runtime.switchMode(WorkspaceMode.online),
+        throwsA(isA<WorkspaceRuntimeFailure>()),
+      );
+      await log.flush();
+      final failed = entries.singleWhere(
+        (entry) => entry['message'] == 'Workspace operation failed',
+      );
+      expect(failed['level'], 'ERROR');
+      expect(failed['tag'], 'Workspace');
+      expect(failed['detail'], contains('operation=switch:online'));
+      expect(failed['detail'], contains('cause=Bad state: start B'));
+      expect(failed['detail'], contains('cleanupErrors=[Bad state: stop B]'));
+      expect(failed['detail'], contains('nativeShutdownConfirmed=true'));
+      final producerFailures = entries
+          .where((entry) => entry['message'] == 'Workspace producer failed')
+          .toList();
+      expect(producerFailures, hasLength(2));
+      expect(producerFailures.first['detail'], contains('action=start'));
+      expect(producerFailures.first['detail'], contains('start B'));
+      expect(producerFailures.last['detail'], contains('action=stop'));
+      expect(producerFailures.last['detail'], contains('stop B'));
+      expect(
+        producerFailures.first['detail'],
+        contains('workspace_runtime_test.dart'),
+      );
+      h.failStop.clear();
+      await h.runtime.retryCleanup();
+      await log.flush();
+      expect(entries.last['message'], 'Workspace operation completed');
+      expect(entries.last['detail'], contains('operation=retryCleanup'));
+    },
+  );
+
+  test(
+    'diagnostics cover policy write failure before any producer starts',
+    () async {
+      final entries = <Map<String, Object?>>[];
+      final log = AppLog(
+        command: (request) async {
+          if (request['op'] == 'append') {
+            entries.addAll(
+              (request['entries'] as List).cast<Map<String, Object?>>(),
+            );
+          }
+          return {};
+        },
+      );
+      addTearDown(log.dispose);
+      final h = _Harness();
+      await h.open(log: log);
+      await h.online();
+      h.failWrite = true;
+      await expectLater(
+        h.runtime.switchMode(WorkspaceMode.local),
+        throwsStateError,
+      );
+      await log.flush();
+      final failed = entries.singleWhere(
+        (entry) => entry['message'] == 'Workspace operation failed',
+      );
+      expect(failed['detail'], contains('operation=switch:local'));
+      expect(failed['detail'], contains('disk_full'));
+      expect(failed['detail'], contains('visible=online; policy=online'));
+      expect(failed['detail'], contains('workspace_runtime_test.dart'));
+      expect(h.runtime.mode, WorkspaceMode.online);
+      expect(h.events, ['start A', 'start B']);
+      h.failWrite = false;
+      await h.runtime.switchMode(WorkspaceMode.local);
+      await log.flush();
+      expect(entries.last['message'], 'Workspace operation completed');
+      expect(entries.last['detail'], contains('operation=switch:local'));
+      expect(entries.last['detail'], contains('visible=local; policy=local'));
+    },
+  );
 
   test(
     'unlock only persists intent; repeated switches own fresh permits',
