@@ -529,3 +529,74 @@ is not a release-device page-latency or frame-rate claim. Reproduce with
 `cargo test --manifest-path rust/Cargo.toml -p baka-ffi --locked
  collection_order:: -- --include-ignored --nocapture`. The five focused checks,
 including the opt-in measurement, pass; the full FFI library suite also passes.
+
+## Direct FLAC PCM range packing (2026-11-25, follow-up)
+
+The FLAC proxy now reuses decoded integer scratch across packets and builds only
+the requested WAV interval in its owned output buffer. It removes the full-packet
+PCM temporary and second range copy. Local ALAC/FLAC readers also reuse their
+interleaved integer scratch. Headers, dummy padding, channel order, codec math,
+8-bit unsigned conversion, signed 16/24/32-bit packing, source bounds, seeking,
+cancellation and response backpressure remain unchanged. No new unsafe code.
+
+Scratch is owned per request/reader, grows with decoded packet size and is freed
+when that owner closes. Retaining capacity eliminates allocator churn and can
+retain more scratch between local reads; this is not a paused-RSS reduction
+claim. Only packet storage is retained, never whole-file PCM or source copies.
+
+Short-input checks exhaust every valid byte subrange for all four depths,
+including empty EOF ranges, plus large full/trimmed/tail/interior intervals.
+The full original-file and FLAC streaming suites compare actual PCM and cover
+unaligned reads, provider offsets, far seeks, truncation and workspace revocation.
+
+Optimized standalone comparison uses 200 packets of 32,768 left-aligned i32
+samples per measurement, three warmups and seven alternating timed samples.
+These are packing-only medians; the old full conversion/range copy is frozen in
+tests. The entire packet still must be decoded for a partial request.
+
+| Depth | Windows full original / direct | Android full original / direct |
+| ---: | ---: | ---: |
+| 8 | 7,201 / 4,170 us | 5,041 / 4,733 us |
+| 16 | 20,084 / 5,904 us | 31,329 / 4,720 us |
+| 24 | 20,243 / 7,454 us | 32,714 / 5,630 us |
+| 32 | 13,316 / 4,687 us | 13,299 / 4,794 us |
+
+For a 17-byte tail, Windows packing measured 4,384-15,188 -> 10-12 us and
+Android 4,860-31,928 -> 12-13 us per 200 packets. This removes irrelevant packing
+work; it is not an equivalent end-to-end seek/decode speedup. ARM measurements
+used model 22041216C / Android 17, Rust 1.100.0 -O and NDK 29/API 24. Both byte
+comparison tests and the timing test passed on the device. The synthetic test
+binary ran in /data/local/tmp and was removed afterward; no app install occurred.
+
+Reproduce host packing comparisons with an ignored wrapper containing
+`#[path = "<absolute path to rust/crates/baka-proxy/src/flac_pcm_bytes.rs>"]
+ mod pcm;`, compile via `rustc --edition=2024 --test -O -C debuginfo=0
+ <wrapper.rs> -o <benchmark>`, and run `<benchmark> --include-ignored --nocapture`.
+Android additionally uses the aarch64-linux-android target and NDK linker.
+No app FPS, network savings, device playback/latency or battery claim follows.
+
+Validation for this collection/PCM follow-up:
+
+- Rebuilt baka-ffi with the current source, backed up the old ignored host DLL,
+  verified the loaded DLL equals the build output, then ran the full Flutter
+  suite: **2,399 passed, 12 skipped, zero failures**. This run includes real
+  collection custom sorting/filtered drag and original-file/audio-source tests.
+- Full FFI library suite: **400 passed, 15 ignored**. Full proxy library,
+  integrations and doctests: **90 passed, seven ignored**. Native test commands
+  use process-local RUST_MIN_STACK=16777216 on this Windows host; environment
+  values are restored afterward. Manual packing/order timings are opt-in.
+- Flutter lib/test analysis, rustfmt and diff whitespace checks pass. Native
+  all-target clippy passes with warnings in unchanged files, none in the new
+  collection-order, PCM helper or reader changes.
+- Manual review checks request-reference lifetimes, owned output, error fallback,
+  duplicate index semantics, same-sample/empty/partial-byte pack edges, packet
+  scratch lifetime and unchanged transport/admission guards. Quality scan of
+  five source/test snapshots reports the existing oversized flac.rs and one
+  unchanged long line; the extracted helper/new tests introduce no findings.
+
+The host build initially exhausted disk space. Cargo's scoped baka-ffi cache
+cleanup reclaimed 11.7 GiB and validation proceeded with incremental compilation
+disabled for task commands. This was build-cache maintenance, not a product
+memory improvement; source, locks/dependencies and production build profiles
+were not changed. Old native DLL, logs and synthetic probe binaries are retained
+under ignored artifacts/performance-collection-pcm/. No app install or push.

@@ -16,6 +16,9 @@ use symphonia::core::{
 };
 use tokio::sync::mpsc;
 
+#[path = "flac_pcm_bytes.rs"]
+mod pcm_bytes;
+
 const WINDOW: u64 = 256 * 1024;
 pub(super) type Chunk = io::Result<Bytes>;
 
@@ -526,6 +529,7 @@ fn decode(
             .map_err(io::Error::other)?;
         decoder.reset();
     }
+    let mut buffer = Vec::<i32>::new();
     while cursor <= pcm_end {
         if sender.is_closed() {
             return Err(io::Error::other("PCM request cancelled"));
@@ -543,7 +547,6 @@ fn decode(
             continue;
         }
         let decoded = decoder.decode(&packet).map_err(io::Error::other)?;
-        let mut buffer = Vec::<i32>::new();
         decoded.copy_to_vec_interleaved(&mut buffer);
         let timestamp = u64::try_from(packet.pts.get()).map_err(io::Error::other)?;
         let packet_start = header_len + timestamp * layout.align();
@@ -554,19 +557,13 @@ fn decode(
         if packet_start > cursor {
             return Err(io::Error::other("FLAC seek left a PCM gap"));
         }
-        let mut pcm = Vec::with_capacity((packet_end - packet_start) as usize);
-        for sample in &buffer {
-            // Symphonia's signed samples are left-aligned. WAV 8-bit is unsigned;
-            // 16/24/32-bit WAV is signed little-endian, without a float roundtrip.
-            let bytes = sample.to_le_bytes();
-            if layout.bits == 8 {
-                pcm.push(bytes[3] ^ 0x80);
-            } else {
-                pcm.extend_from_slice(&bytes[4 - (layout.bits / 8) as usize..]);
-            }
-        }
         let next = packet_end.min(pcm_end + 1);
-        send(pcm[(cursor - packet_start) as usize..(next - packet_start) as usize].to_vec())?;
+        send(pcm_bytes::range(
+            &buffer,
+            layout.bits,
+            (cursor - packet_start) as usize,
+            (next - packet_start) as usize,
+        ))?;
         cursor = next;
     }
     if end >= header_len + layout.data_len {

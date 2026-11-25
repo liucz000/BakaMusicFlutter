@@ -67,6 +67,7 @@ impl MediaSource for OriginalFile {
 pub struct AlacReader {
     format: Box<dyn FormatReader>,
     decoder: Box<dyn AudioDecoder>,
+    samples: Vec<i32>,
     track: u32,
     rate: u32,
     channels: u16,
@@ -224,6 +225,7 @@ impl AlacReader {
             frames,
             header,
             decoder,
+            samples: Vec::new(),
             format,
             pcm: vec![],
             pcm_start: 0,
@@ -308,10 +310,9 @@ impl AlacReader {
             {
                 return Err(io::Error::other("ALAC layout changed"));
             }
-            let mut buffer = Vec::<i32>::new();
-            decoded.copy_to_vec_interleaved(&mut buffer);
+            decoded.copy_to_vec_interleaved(&mut self.samples);
             self.pcm.clear();
-            for sample in &buffer {
+            for sample in &self.samples {
                 self.pcm
                     .extend_from_slice(&sample.to_le_bytes()[4 - (self.bits / 8) as usize..]);
             }

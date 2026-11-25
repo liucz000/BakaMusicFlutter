@@ -124,3 +124,23 @@ cargo test --manifest-path rust/Cargo.toml -p baka-ffi --lib playback_tests -- -
 
 Media, signed URLs, generated research PCM and raw device diagnostics stay outside
 Git. Checked-in audio fixtures are original synthetic signals only.
+
+## PCM packet allocation and byte ranges
+
+FLAC playback retains one interleaved integer scratch vector per GET worker.
+Local ALAC/FLAC readers likewise retain one scratch vector across packet reads.
+Decoder/math, sample order, packet seek/gap validation and original-file bounds
+remain unchanged. Scratch capacity follows the largest decoded packet and is
+released with the worker/reader. This removes allocation churn; it does not
+promise lower paused-reader RSS, because scratch can remain allocated between
+reads. It is packet storage, not a complete-track PCM or source-file copy.
+
+The FLAC worker packs only the requested WAV byte interval into the one owned
+buffer transferred to the response queue. It no longer builds a full temporary
+PCM byte vector and then clones a range from it. Partial first/last samples,
+unsigned PCM8 and signed little-endian PCM16/24/32 remain byte-identical. Queue
+ownership, cancellation, backpressure, RIFF headers/padding and ranged source
+transport remain unchanged. `flac_pcm_bytes.rs` includes exhaustive short-range
+and large-packet frozen-original checks; existing original-file/range/seek and
+workspace-revocation integrations cover the whole playback path. Independent
+packing timings and their limits are in the root PERFORMANCE_REVIEW.md.
