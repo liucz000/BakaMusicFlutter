@@ -600,3 +600,69 @@ disabled for task commands. This was build-cache maintenance, not a product
 memory improvement; source, locks/dependencies and production build profiles
 were not changed. Old native DLL, logs and synthetic probe binaries are retained
 under ignored artifacts/performance-collection-pcm/. No app install or push.
+
+## Follow-up: sequential queue position lookup (2026-11-25)
+
+The native queue previously scanned `order` to find the selected song for every
+next/previous query, including compact command snapshots and prefetch. A normal
+non-shuffle order is the unique ascending index permutation; rebuilds and
+queue-only insertions preserve that invariant. `Queue::order_position` now checks
+the current order entry and returns its position directly in that case. Shuffled
+orders and non-matching entries use the original linear search. Next, previous
+and insert share the helper. No extra index cache or buffer is allocated; stored
+queues, FFI JSON, selection, shuffle/repeat policy and audio are unchanged.
+
+The improvement is O(1) position lookup for valid sequential queues. Structural
+edits, full snapshots, persistence, track identity searches and shuffled position
+lookup still perform their original work. This does not make every queue command
+constant time.
+
+Correctness validation compares the frozen linear position/next algorithm at
+every selection and repeat mode across empty/one/multi-song queues, including
+invalid selections, fallback permutations, both shuffle modes and prefetch. A
+3,000-edit sequence covers insert/append/move/remove/clear, replace/restore/local
+restore, mode changes and retained candidate isolation. A separate ignored
+release probe replays 3,000 commands against the pre-change source and compares
+all returned values plus stored JSON (shuffle disabled to avoid unrelated random
+orders). Shuffled tests compare the reference against the same actual order.
+
+Host Windows release probe (Rust 1.100.0, `-O`, three warmups, seven alternating
+before/after runs, medians; measured again after the Flutter suite finished):
+
+| Queue entries | Original: 2,000 compact play + JSON | Optimized |
+| --- | ---: | ---: |
+| 1,000 | 4.275 ms | 3.005 ms |
+| 10,000 | 7.814 ms | 3.581 ms |
+| 50,000 | 24.861 ms | 3.201 ms |
+
+Each command selects `count - 1 - (i % count)`. This exercises positions near the
+end for larger queues; gains depend on selection position. The probe includes
+`Queue::command` and serializing its returned Value, excluding request parsing,
+outer C ABI, Dart work, persistence and audio loading. These are aggregate times
+for 2,000 operations, not per-song playback latency. Earlier runs during builds
+and Flutter tests varied; raw logs are retained under ignored
+`artifacts/performance-queue-position/`. No Android/device/FPS/power claim is made.
+
+The committed opt-in `position_measurement` test separately compares the original
+linear next lookup with the helper, including candidate clone overhead; reproduce
+via `cargo test --manifest-path rust/Cargo.toml -p baka-ffi --lib
+position_measurement -- --ignored --nocapture`. Its default debug-profile numbers
+are not the release command numbers above. The ignored command probe retains the
+original module from commit `4d575e1` and the same input sequence for both paths.
+
+Validation:
+
+- Full FFI library: **403 passed, 16 ignored, zero failures**. Final formatted
+  position tests: three passed; queue tests including manual measurement: 23
+  passed. The manual benchmark remains ignored in ordinary runs.
+- Rebuilt host DLL and verified SHA-256 equals the build output. Full Flutter
+  suite against that DLL: **2,399 passed, 12 skipped, zero failures** (3m38s).
+- `flutter analyze --no-pub lib test`: no issues. All-target baka-ffi Clippy,
+  rustfmt and diff whitespace checks pass. Existing Clippy warnings originate
+  outside the changed files. New tests have no quality-check findings; the
+  existing oversized queue module and old long lines remain informational.
+- No proxy/codec/rendering source changed; no audio quality or layout reduction,
+  API migration, dependency change or additional runtime memory cache. Original
+  native command/storage equality and retained candidate semantics were reviewed.
+- Logs, old DLL, frozen source and probe builds are ignored; no app installation,
+  external model/delegated review or push was performed.

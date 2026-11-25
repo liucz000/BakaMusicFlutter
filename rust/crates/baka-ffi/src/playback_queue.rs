@@ -100,8 +100,19 @@ impl Queue {
         self.order = Arc::new(order);
         Ok(())
     }
+    fn order_position(&self) -> Option<usize> {
+        // Sequential edits preserve order[index] == index. Check the entry so
+        // unexpected/non-sequential state still follows the original search.
+        if !self.shuffle
+            && let Some(index) = self.index
+            && self.order.get(index) == Some(&index)
+        {
+            return Some(index);
+        }
+        self.order.iter().position(|n| Some(*n) == self.index)
+    }
     fn next_index(&self, auto: bool) -> Option<usize> {
-        let pos = self.order.iter().position(|n| Some(*n) == self.index)?;
+        let pos = self.order_position()?;
         if auto && self.repeat == 1 {
             return self.index;
         }
@@ -298,9 +309,7 @@ impl Queue {
                         }
                     }
                     let pos = self
-                        .order
-                        .iter()
-                        .position(|i| Some(*i) == self.index)
+                        .order_position()
                         .expect("current track must be in playback order");
                     Arc::make_mut(&mut self.order).insert(pos + 1, at);
                 }
@@ -406,7 +415,7 @@ impl Queue {
             "previous" => {
                 if self.index.is_some() {
                     // Manual previous follows queue order regardless of playback position.
-                    if let Some(pos) = self.order.iter().position(|n| Some(*n) == self.index) {
+                    if let Some(pos) = self.order_position() {
                         if pos > 0 {
                             self.index = Some(self.order[pos - 1]);
                             action = "play";
@@ -1002,3 +1011,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "playback_queue_position_tests.rs"]
+mod position_tests;

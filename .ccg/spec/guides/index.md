@@ -49,3 +49,10 @@ PCM range packing must preserve byte-level ranges, including empty EOF slices,
 sub-sample intervals and partial first/last samples. Do not force alignment to
 sample frames. Retained packet scratch reduces allocator churn but can keep more
 capacity between reads; document that tradeoff instead of claiming lower RSS.
+
+## Queue position fast paths
+
+Exploit dense sequential playback order without adding a second mutable index.
+Verify permutation/selection invariants across every structural edit and retained
+candidate; compare shuffled results using the same generated order. Separate
+position-lookup timings from compact commands, serialization and actual playback.
