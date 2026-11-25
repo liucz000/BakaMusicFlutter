@@ -1,0 +1,6 @@
+{"path": "rust/crates/baka-ffi/src/collection_order.rs", "commit": "4c30b05", "purpose": "borrow request strings, preserve owned output"}
+{"path": "rust/crates/baka-ffi/src/collection_order_regression.rs", "commit": "4c30b05", "purpose": "frozen original/random/errors and native host timing"}
+{"path": "rust/crates/baka-proxy/src/flac.rs", "commit": "4ceb4d8", "purpose": "reuse packet sample scratch, direct owned ranges"}
+{"path": "rust/crates/baka-proxy/src/flac_pcm_bytes.rs", "commit": "4ceb4d8", "purpose": "all-range byte checks and packing measurement"}
+{"path": "rust/crates/baka-proxy/src/local_alac.rs", "commit": "4ceb4d8", "purpose": "bounded local reader scratch"}
+{"path": "PERFORMANCE_REVIEW.md", "commit": "4ceb4d8", "purpose": "measurements, memory tradeoff and fresh-DLL full validation"}

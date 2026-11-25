@@ -38,3 +38,14 @@ Shared paragraph indexes are valid only for immutable shaped layouts. Preserve
 physical line ordering and separately compact occupied rows for scene geometry;
 include empty lines, CRLF, Unicode separators, fallback scripts and both text
 directions in native-reference comparisons.
+
+## Request borrowing and byte-range work
+
+Borrow immutable parsed-request strings only within the resolver call; construct
+owned output before releasing the request. Verify original validation diagnostics
+as well as order/duplicate semantics. Do not cache mutable track IDs solely by
+object identity.
+PCM range packing must preserve byte-level ranges, including empty EOF slices,
+sub-sample intervals and partial first/last samples. Do not force alignment to
+sample frames. Retained packet scratch reduces allocator churn but can keep more
+capacity between reads; document that tradeoff instead of claiming lower RSS.

@@ -1,0 +1,34 @@
+{
+  "id": "performance-collection-pcm",
+  "title": "Further effect-preserving collection and PCM playback optimization",
+  "status": "completed",
+  "complexity": "L+",
+  "risk": "medium",
+  "domain": "rust",
+  "currentPhase": "completed",
+  "nextAction": "Archive completed task; no push.",
+  "branch": "main",
+  "createdAt": "2026-11-25",
+  "completedAt": "2026-11-25T07:03:10.318878+00:00",
+  "commits": [
+    "4c30b05",
+    "4ceb4d8"
+  ],
+  "validation": {
+    "flutter": {
+      "passed": 2399,
+      "skipped": 12,
+      "failed": 0
+    },
+    "ffi_lib": {
+      "passed": 400,
+      "ignored": 15
+    },
+    "proxy_full": {
+      "passed": 90,
+      "ignored": 7
+    },
+    "android_pcm": "two byte-equivalence tests and timing passed",
+    "analysis": "no Dart issues; Rust clippy passes with unchanged-file warnings"
+  }
+}

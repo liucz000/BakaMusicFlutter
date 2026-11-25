@@ -1,0 +1,5 @@
+# Plan
+1. Measure native custom-order string copies. Preserve errors, duplicate loaded indices, hidden/unloaded positions and filtered moves. Add frozen-original comparisons/timing, then borrow validated strings through resolve. Own rust/crates/baka-ffi/src/collection_order.rs and collection_order_regression.rs.
+2. Reuse packet sample buffers in FLAC and local ALAC. Emit only requested FLAC WAV byte ranges into one owned send buffer; preserve unsigned 8-bit and signed 16/24/32-bit packing, unaligned ranges, headers, seek and cancellation. Own rust/crates/baka-proxy/src/flac.rs, local_alac.rs and flac_pcm_bytes.rs (tests as needed).
+3. Run focused equivalence/measurement tests, native integrations, rebuild host DLL, and actual Flutter collection-order/audio-source regressions. Run analysis/format/manual review and appropriate broad checks.
+4. Update performance/module docs, atomic commits per improvement, record limits, archive separately. No device/app-FPS claims from host-only measurements.
