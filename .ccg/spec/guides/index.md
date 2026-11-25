@@ -1,0 +1,29 @@
+# Shared testing and performance conventions
+
+## Await actual asynchronous completion
+
+Optimistic UI labels and switch values do not prove a native operation has saved.
+Widget tests must wait for the affected controls to become interactive again,
+verify the bridge mutation has finished, and assert committed identity/state
+before fixture cleanup. Drive real native/file I/O with tester.runAsync as needed;
+pumpAndSettle alone only observes scheduled Flutter frames. Do not remove a
+production concurrency guard to accommodate unfinished test work.
+
+## Preserve behavior during performance work
+
+Keep caches bounded and key all layout/metadata inputs. Text metric caches must
+invalidate when system fonts change and release native paragraphs promptly.
+PCM optimizations require comparison with the original converter at sample-bit
+level, including signed zero, subnormals, endianness, mono duplication and invalid
+sample rejection. Separate isolated CPU timings from app raster, sound and power
+claims; record which paths actually ran on a device.
+
+Concurrent HTTP fixtures must observe every request whose count they later
+assert before triggering cancellation. A cover-arrival barrier does not prove
+a separately scheduled lyric request has arrived. Label timeout stages and keep
+the original deadlines; do not attribute a sporadic timeout to CPU contention
+without evidence.
+A raw TCP HTTP fixture should not race a server-side close with native response
+consumption. Hold the response connection through result verification and clean
+it up explicitly; still test client-side socket closure on cancellation. Preserve
+bounded request deadlines and verify changes against the original fixture.

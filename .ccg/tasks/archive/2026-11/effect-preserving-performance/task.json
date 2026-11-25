@@ -1,0 +1,36 @@
+{
+  "domain": "flutter-rust",
+  "nextAction": "Archived; no push. Device app frame/power profiling is documented separately.",
+  "branch": "main",
+  "complexity": "L+",
+  "title": "保持实际效果的跨模块性能优化",
+  "risk": "medium",
+  "createdAt": "2026-11-25T05:11:10.376931Z",
+  "currentPhase": "completed",
+  "status": "completed",
+  "id": "effect-preserving-performance",
+  "validation": {
+    "flutter": {
+      "passed": 2347,
+      "skipped": 12,
+      "failed": 0
+    },
+    "rust_libs": {
+      "passed": 441,
+      "ignored": 15
+    },
+    "dart_analysis": "no issues",
+    "android_pcm": "bit-equivalence and benchmark passed"
+  },
+  "commits": [
+    "fc9dfe3",
+    "452266a",
+    "0694c3c",
+    "2e54b15",
+    "3294ad2",
+    "c28cc67",
+    "b1920c3",
+    "6fd993b",
+    "e5a8795"
+  ]
+}

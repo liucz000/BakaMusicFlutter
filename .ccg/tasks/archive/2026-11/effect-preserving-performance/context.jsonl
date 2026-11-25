@@ -1,0 +1,9 @@
+{"path": "lib/lyric/native_lyric_timeline.dart", "commit": "fc9dfe3", "purpose": "equal native flag snapshots"}
+{"path": "lib/features/collections/collection_header_metrics.dart", "commit": "452266a", "purpose": "bounded layout metric cache"}
+{"path": "lib/features/local_music/local_record_shelf.dart", "commit": "0694c3c", "purpose": "constant candidate range"}
+{"path": "rust/crates/baka-ffi/src/hpx/pcm_input.rs", "commit": "2e54b15", "purpose": "bit-preserving block dispatch"}
+{"path": "rust/crates/baka-ffi/src/video_download.rs", "commit": "3294ad2", "purpose": "unused test helpers only"}
+{"path": "docs/HOST_TEST_REGRESSIONS.md", "commit": "c28cc67", "purpose": "seven baseline failure diagnoses and fixes"}
+{"path": "PERFORMANCE_REVIEW.md", "commit": null, "purpose": "measurement and validation record"}
+{"path": "test/workspace_download_postprocess_test.dart", "commit": "b1920c3", "purpose": "concurrent request-arrival barrier"}
+{"path": "test/playback_lyric_lifetime_test.dart", "commit": "6fd993b", "purpose": "retain raw fixture socket through response consumption"}
