@@ -1,0 +1,4 @@
+{"path": "rust/crates/baka-ffi/src/playback_queue.rs", "purpose": "队列顺序及 next/previous/insert 查询"}
+{"path": "rust/crates/baka-ffi/src/playback_queue_position_tests.rs", "purpose": "原线性查询与模式、编辑、克隆对照"}
+{"path": "rust/crates/baka-ffi/src/workspace_queues.rs", "purpose": "事务候选及工作区草稿保留语义，不修改"}
+{"path": "artifacts/performance-queue-position/", "purpose": "忽略的原始实现、命令对照、测量和验证日志"}

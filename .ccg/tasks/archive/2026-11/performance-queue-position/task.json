@@ -1,0 +1,31 @@
+{
+  "id": "performance-queue-position",
+  "title": "普通播放队列位置查询优化",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "native",
+  "currentPhase": "completed",
+  "nextAction": "Archive task; no push",
+  "createdAt": "2026-11-25T07:09:10.124928+00:00",
+  "branch": "main",
+  "completedAt": "2026-11-25T07:22:50.022783+00:00",
+  "commits": [
+    "4f1d4d5"
+  ],
+  "validation": {
+    "ffi_lib": {
+      "passed": 403,
+      "ignored": 16,
+      "failed": 0
+    },
+    "flutter": {
+      "passed": 2399,
+      "skipped": 12,
+      "failed": 0
+    },
+    "formatted_position_tests": 3,
+    "frozen_original_command_replay": 3000,
+    "analysis": "Dart analysis clean; rustfmt and diff checks pass; Clippy passes with pre-existing warnings"
+  }
+}
