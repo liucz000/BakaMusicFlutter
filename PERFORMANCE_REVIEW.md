@@ -260,3 +260,24 @@ pass. This demonstrates eliminated shaping work, not a device frame-time claim.
 Run `flutter test --no-pub test/collection_header_metrics_test.dart
  test/collection_header_layout_test.dart
  test/collection_orientation_regression_test.dart` with the shared SDK.
+
+## Bounded record-shelf visibility lookup (2026-11-25)
+
+`LocalRecordShelf` previously scanned all records on every PageController tick
+just to select indices within 2.5 pages. It now derives the inclusive integer
+range directly (at most six indices), then applies the exact original distance
+sort to the same ascending candidates. Transform, reflection, shadow, artwork,
+semantics, hit targets, reduced-motion behavior and queue ownership are unchanged.
+
+Frozen-original comparisons cover empty/small/50,000-record collections,
+integer/fractional/edge/nonfinite pages and 100 deterministic random positions
+per size. Real shelf tests cover drag depth, overlap, arrows, refresh identity,
+long labels, large type, orientation and light/dark themes; home album/artist
+navigation tests also pass.
+
+Final host measurement (120 frame lookups, median of seven after three warmups,
+alternating original/optimized order) was 125 -> 74 us for 200 records,
+565 -> 23 us for 2,000 and 14,016 -> 12 us for 50,000. Small timings fluctuate;
+the reliable structural change is O(records) -> at most six candidates per tick.
+Run `flutter test --no-pub --dart-define=BAKA_SHELF_BENCHMARK=true
+ test/local_record_visibility_test.dart`. No claim about device raster time.

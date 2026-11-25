@@ -7,6 +7,16 @@ import 'package:flutter_miuix/miuix.dart';
 import '../../l10n/app_locale.dart';
 import '../../widgets/reserved_line_text.dart';
 
+/// Only nearby sleeves are painted; preserve the original far-to-near order.
+@visibleForTesting
+List<int> localRecordVisibleIndices(int count, double page) {
+  if (count == 0 || !page.isFinite) return [];
+  final start = (page - 2.5).ceil().clamp(0, count);
+  final end = (page + 2.5).floor().clamp(-1, count - 1);
+  return [for (var index = start; index <= end; index++) index]
+    ..sort((a, b) => (b - page).abs().compareTo((a - page).abs()));
+}
+
 /// Native collection identities and shared detail actions come from the owner.
 /// Turning a sleeve only browses: it never changes the playback queue.
 class LocalRecord {
@@ -146,19 +156,10 @@ class _LocalRecordShelfState extends State<LocalRecordShelf> {
                                       _pages.position.hasContentDimensions
                                   ? (_pages.page ?? _selected.toDouble())
                                   : _selected.toDouble();
-                              final visible =
-                                  [
-                                    for (
-                                      int i = 0;
-                                      i < widget.records.length;
-                                      i++
-                                    )
-                                      if ((i - page).abs() <= 2.5) i,
-                                  ]..sort(
-                                    (a, b) => (b - page).abs().compareTo(
-                                      (a - page).abs(),
-                                    ),
-                                  );
+                              final visible = localRecordVisibleIndices(
+                                widget.records.length,
+                                page,
+                              );
                               return Stack(
                                 clipBehavior: Clip.none,
                                 children: [
