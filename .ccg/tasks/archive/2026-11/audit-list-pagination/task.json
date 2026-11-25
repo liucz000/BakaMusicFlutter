@@ -1,0 +1,1 @@
+{"id":"audit-list-pagination","title":"Audit pagination beyond latest chart fix, especially playlists","status":"completed","complexity":"M","risk":"low","domain":"frontend","currentPhase":"completed","nextAction":"Report confirmed omissions; fixes remain outside this audit","createdAt":"2026-11-25T15:00:00Z","branch":"main"}
