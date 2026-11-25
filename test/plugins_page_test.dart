@@ -110,8 +110,21 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
       await tester.pump(const Duration(milliseconds: 30));
-      if (find.text('3.4 · LX Author · 已启用').evaluate().isNotEmpty) break;
+      final toggle = tester.widget<Switch>(
+        find.byKey(ValueKey('plugin-switch-${lx.id}')),
+      );
+      // The label updates optimistically before native activation/persistence.
+      // Do not start teardown while the actual mutation still owns the bridge.
+      if (toggle.onChanged != null && !bridge.pluginMutationInProgress) break;
     }
+    expect(bridge.pluginMutationInProgress, isFalse);
+    expect(bridge.selectedLxId, lx.id);
+    expect(
+      tester
+          .widget<Switch>(find.byKey(ValueKey('plugin-switch-${lx.id}')))
+          .onChanged,
+      isNotNull,
+    );
     expect(tester.getTopLeft(find.text('3.4 · LX Author · 已启用')), titleBefore);
     expect(tester.takeException(), isNull);
   });

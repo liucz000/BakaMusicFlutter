@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:baka_music/rust/bridge.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('FFI: Cheerio document text used by Kugou album search', () async {
     SharedPreferences.setMockInitialValues({});
     final bridge = await RustBridge.ensure({});

@@ -330,7 +330,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(AndroidLocalMusicPage), findsNothing);
-      expect(find.text('继续听'), findsOneWidget);
+      expect(find.byKey(const ValueKey('local-record-shelf')), findsOneWidget);
       expect(find.text('Saved local song'), findsNWidgets(2));
       expect(audio.plays, plays);
       await tester.tap(find.byTooltip('播放队列'));
@@ -343,7 +343,7 @@ void main() {
       );
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
-      expect(find.text('继续听'), findsOneWidget);
+      expect(find.byKey(const ValueKey('local-record-shelf')), findsOneWidget);
       expect(audio.plays, plays);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
