@@ -41,7 +41,9 @@ class _Connection {
   Future<void> complete() async {
     socket.add(ascii.encode('{}'));
     await socket.flush();
-    await socket.close();
+    // Content-Length and Connection: close let the client finish the exchange.
+    // Keep observing its read side instead of racing a server-side close with
+    // the native client's receipt of the final bytes on Windows.
   }
 }
 

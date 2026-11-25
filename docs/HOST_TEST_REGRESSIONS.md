@@ -39,9 +39,12 @@ HTTP-fixture failures that had passed in the preceding full run. The native
 download-postprocess fixture cancelled as soon as its cover arrived while
 assuming the concurrent lyric request had also arrived. It now waits for both
 request arrivals before cancellation, preserving the exact two-request retry
-assertion. The playback lyric lifetime test timed out once without identifying
-its stage; it passed in serial and concurrent focused reruns. Its existing
+assertion. The playback lyric lifetime fixture also actively closed its socket
+immediately after flushing the successful response. Repeated comparisons of
+the original and corrected fixtures reproduced native send/body-decode errors
+with the original close, while the corrected fixture passed 30 repetitions.
+The corrected server keeps the connection observable until the result is read
+and fixture cleanup releases it. The cancellation test still asserts that the
+superseded client's socket closes within five seconds; the other existing
 five-second deadlines now identify the operation that times out. No timeout
-was extended, and no production cancellation behavior was changed. The final
-full rerun uses concurrency two to reduce host contention; this does not prove
-the unobserved HTTP timeout can never recur.
+was extended, and no production cancellation behavior was changed.
