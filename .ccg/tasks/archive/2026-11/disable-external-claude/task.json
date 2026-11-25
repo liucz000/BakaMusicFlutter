@@ -1,0 +1,13 @@
+{
+  "id": "disable-external-claude",
+  "title": "Persist machine-wide prohibition of external Claude analysis and review",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "configuration",
+  "currentPhase": "completed",
+  "nextAction": "Archived; applies to future sessions",
+  "createdAt": "2026-11-25T14:14:55.5138863Z",
+  "branch": "main",
+  "validation": "Read-back assertions passed for global AGENTS.md and memory; no application code changed"
+}
