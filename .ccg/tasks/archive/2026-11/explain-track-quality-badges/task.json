@@ -1,0 +1,12 @@
+{
+  "id": "explain-track-quality-badges",
+  "title": "Explain current song-list audio quality badge behavior",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived; answer with source references",
+  "createdAt": "2026-11-25T14:04:30.9008833Z",
+  "branch": "main"
+}
