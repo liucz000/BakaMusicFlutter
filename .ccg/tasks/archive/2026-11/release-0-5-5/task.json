@@ -1,0 +1,12 @@
+{
+  "id": "release-0-5-5",
+  "title": "Push version 0.5.5 and start GitHub mobile release build",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "devops",
+  "currentPhase": "completed",
+  "nextAction": "Push and build trigger confirmed; remote compilation/publication in progress",
+  "createdAt": "2026-11-25T15:00:12.208827Z",
+  "branch": "main"
+}
