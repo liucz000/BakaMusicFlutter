@@ -57,6 +57,7 @@ catch(e){await axios.get(t.backup);throw e;}}};
         final paths = <String>[];
         final held = <HttpResponse>[];
         final started = Completer<void>();
+        final lyricStarted = Completer<void>();
         final payload = await File(
           'rust/crates/baka-ffi/tests/tag_fixtures/tone.flac',
         ).readAsBytes();
@@ -80,6 +81,7 @@ catch(e){await axios.get(t.backup);throw e;}}};
               return;
             }
             if (request.uri.path == '/lyric') {
+              if (!lyricStarted.isCompleted) lyricStarted.complete();
               request.response.headers.contentType = ContentType.text;
               request.response.headers.contentType = ContentType.json;
               request.response.write(
@@ -154,7 +156,11 @@ catch(e){await axios.get(t.backup);throw e;}}};
           ),
           true,
         );
-        await started.future.timeout(const Duration(seconds: 5));
+        // Cover and lyric retrieval run concurrently. Observe both requests
+        // before cancellation so the later two-request lyric assertion does
+        // not depend on which native worker happened to start first.
+        await Future.wait([started.future, lyricStarted.future])
+            .timeout(const Duration(seconds: 5));
         expect(
           service.tasksNotifier.value.single.nativePhase,
           DownloadNativePhase.postprocessing,

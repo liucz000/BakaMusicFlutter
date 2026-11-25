@@ -33,3 +33,15 @@ D:/flutter/bin/flutter.bat test --no-pub --concurrency=1 --reporter expanded `
 The final full-suite result is recorded in the 2026-11-25 validation section of
 [PERFORMANCE_REVIEW.md](../PERFORMANCE_REVIEW.md). These are Windows host tests
 using Flutter 3.47.7 / Dart 3.13.5; they do not establish device UI validation.
+
+The first full rerun cleared all seven failures but exposed two intermittent
+HTTP-fixture failures that had passed in the preceding full run. The native
+download-postprocess fixture cancelled as soon as its cover arrived while
+assuming the concurrent lyric request had also arrived. It now waits for both
+request arrivals before cancellation, preserving the exact two-request retry
+assertion. The playback lyric lifetime test timed out once without identifying
+its stage; it passed in serial and concurrent focused reruns. Its existing
+five-second deadlines now identify the operation that times out. No timeout
+was extended, and no production cancellation behavior was changed. The final
+full rerun uses concurrency two to reduce host contention; this does not prove
+the unobserved HTTP timeout can never recur.

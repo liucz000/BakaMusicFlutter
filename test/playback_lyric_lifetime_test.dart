@@ -69,11 +69,13 @@ void main() {
         connection.observe(() => arrivals.add(connection));
       });
       final iterator = StreamIterator(arrivals.stream);
-      Future<_Connection> next() async {
-        expect(
-          await iterator.moveNext().timeout(const Duration(seconds: 5)),
-          isTrue,
-        );
+      Future<T> waitFor<T>(Future<T> operation, String stage) =>
+          operation.timeout(
+            const Duration(seconds: 5),
+            onTimeout: () => throw TimeoutException('Lyric lifetime: $stage'),
+          );
+      Future<_Connection> next(String stage) async {
+        expect(await waitFor(iterator.moveNext(), stage), isTrue);
         return iterator.current;
       }
 
@@ -101,16 +103,16 @@ void main() {
       final pending = bridge
           .getLyric(track, playbackToken: token)
           .then<Object>((value) => value, onError: (Object error) => error);
-      final first = await next();
+      final first = await next('first HTTP request headers');
       final current = bridge.beginPlaybackRequest();
-      final error = await pending.timeout(const Duration(seconds: 5));
+      final error = await waitFor(pending, 'superseded lyric result');
       expect(error, isA<RustBridgeException>());
       expect(error.toString(), contains('superseded'));
-      await first.closed.future.timeout(const Duration(seconds: 5));
+      await waitFor(first.closed.future, 'cancelled HTTP socket closure');
       expect(await bridge.callEntry('Lyric Lifetime', 'count', []), 1);
 
       final retry = bridge.getLyric(track, playbackToken: current);
-      final second = await next();
+      final second = await next('retry HTTP request headers');
       await second.complete();
       expect((await retry).parsedLines, isNotEmpty);
       expect((await bridge.getLyric(track)).parsedLines, isNotEmpty);
