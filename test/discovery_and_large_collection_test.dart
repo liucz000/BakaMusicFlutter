@@ -36,18 +36,29 @@ void main() {
       ['月光'],
     );
   });
-  test('quality badge is per-track, single badge, capped at HR', () {
+  test('quality badge uses per-track VN > DB > HR > SQ > HQ tiers', () {
     Track t(Map<String, dynamic> raw) =>
         Track(platform: 'p', id: 1, title: 'song', raw: raw);
     expect(trackQualityBadge(t({})), isNull);
-    for (final quality in ['atmos_pro']) {
+    for (final entry in <String, String?>{
+      'vinyl': 'VN',
+      'dolby': 'DB',
+      'hires': 'HR',
+      'flac24bit': 'HR',
+      'master': null,
+      'dts': null,
+      'atmos': null,
+      'atmos_plus': null,
+      'atmos_pro': null,
+    }.entries) {
+      final quality = entry.key;
       expect(
         trackQualityBadge(
           t({
             'qualities': {quality: {}},
           }),
         ),
-        'HR',
+        entry.value,
       );
       expect(
         trackQualityBadge(
@@ -55,9 +66,36 @@ void main() {
             'source': {quality: {}},
           }),
         ),
-        'HR',
+        entry.value,
       );
     }
+    expect(
+      trackQualityBadge(
+        t({
+          'qualities': {'dolby': {}, 'hires': {}, 'flac24bit': {}},
+          'source': {'vinyl': {}, 'flac': {}, '320k': {}},
+        }),
+      ),
+      'VN',
+    );
+    expect(
+      trackQualityBadge(
+        t({
+          'qualities': {'hires': {}, 'flac': {}},
+          'source': {'dolby': {}},
+        }),
+      ),
+      'DB',
+    );
+    expect(
+      trackQualityBadge(
+        t({
+          'qualities': {'master': {}, 'atmos_pro': {}, 'dts': {}},
+          'source': {'flac': {}},
+        }),
+      ),
+      'SQ',
+    );
     expect(
       trackQualityBadge(
         t({

@@ -1,0 +1,12 @@
+{
+  "id": "fix-track-quality-badges",
+  "title": "Correct song-list quality badges and add distinct VN/DB tiers",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived with atomic fix commit",
+  "createdAt": "2026-11-25T14:09:27.9463055Z",
+  "branch": "main"
+}

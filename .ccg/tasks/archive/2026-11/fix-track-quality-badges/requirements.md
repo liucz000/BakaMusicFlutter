@@ -1,0 +1,1 @@
+Only online song-list badge selection changes. HR recognizes hires/flac24bit only. Ignore master/dts/atmos/atmos_plus/atmos_pro. Vinyl displays VN, dolby DB, with VN above DB. Use VN > DB > HR > SQ > HQ, following separate premium tiers above hires/flac24bit. Preserve local file quality rules and list appearance.

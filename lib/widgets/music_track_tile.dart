@@ -7,8 +7,8 @@ import 'track_artwork.dart';
 import 'saved_track_artwork.dart';
 import 'music_track_row.dart';
 
-/// Show one factual badge, capped at HR; source-wide capabilities are not proof
-/// that an individual track is available at that quality.
+/// Show one per-track badge in VN > DB > HR > SQ > HQ order. Source-wide
+/// capabilities are not proof that a track is available at that quality.
 String? trackQualityBadge(Track track) {
   if (track.isLocal) {
     final value = track.raw['localQuality'];
@@ -20,19 +20,9 @@ String? trackQualityBadge(Track track) {
     if (q is Map) ...q.keys.map((k) => k.toString()),
     if (source is Map) ...source.keys.map((k) => k.toString()),
   };
-  if (keys.any(
-    const {
-      'hires',
-      'flac24bit',
-      'master',
-      'vinyl',
-      'dolby',
-      'dts',
-      'atmos',
-      'atmos_plus',
-      'atmos_pro',
-    }.contains,
-  )) {
+  if (keys.contains('vinyl')) return 'VN';
+  if (keys.contains('dolby')) return 'DB';
+  if (keys.contains('hires') || keys.contains('flac24bit')) {
     return 'HR';
   }
   if (keys.contains('flac')) return 'SQ';
