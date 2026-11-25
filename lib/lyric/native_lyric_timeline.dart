@@ -2,6 +2,7 @@ import 'dart:ffi';
 import 'dart:convert';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/physics.dart';
 
 import '../data/lyric/lyric_line.dart';
@@ -469,6 +470,10 @@ class NativeLyricFollowTimeline {
   List<NativeLyricGroup> groups = const [];
   bool isNonDynamic = true;
   Pointer<Double> _interludeOutput = nullptr;
+  Uint8List _flagView = Uint8List(0);
+  Uint8List _previousFlags = Uint8List(0);
+  Set<int> _active = const {};
+  Set<int> _hot = const {};
 
   void setLines(List<LyricLine> lines) {
     dispose();
@@ -494,6 +499,7 @@ class NativeLyricFollowTimeline {
       _handle = NativeLyricMath.followNew(input, _count, mapping);
       if (_handle == nullptr) throw StateError('Native lyric grouping failed');
       _flags = calloc<Uint8>(_count);
+      _flagView = _flags.asTypedList(_count);
       _output = calloc<Double>(3);
       _interludeOutput = calloc<Double>(4);
       final backgrounds = <int, List<NativeLyricBackground>>{};
@@ -546,6 +552,20 @@ class NativeLyricFollowTimeline {
       _count,
       _output,
     );
+    // Rust still updates flags on every call, including seeks and retained
+    // overlaps. Reuse only equal snapshots; time alone cannot identify them.
+    if (!listEquals(_flagView, _previousFlags)) {
+      final active = <int>{};
+      final hot = <int>{};
+      for (var index = 0; index < _count; index++) {
+        final flags = _flagView[index];
+        if (flags & 1 != 0) active.add(index);
+        if (flags & 2 != 0) hot.add(index);
+      }
+      _previousFlags = Uint8List.fromList(_flagView);
+      _active = Set.unmodifiable(active);
+      _hot = Set.unmodifiable(hot);
+    }
     return (
       anchor: anchor,
       currentLine: NativeLyricMath.followCurrentLine(_handle),
@@ -563,14 +583,8 @@ class NativeLyricFollowTimeline {
               _interludeOutput[3].toInt(),
             )
           : null,
-      active: {
-        for (var index = 0; index < _count; index++)
-          if (_flags[index] & 1 != 0) index,
-      },
-      hot: {
-        for (var index = 0; index < _count; index++)
-          if (_flags[index] & 2 != 0) index,
-      },
+      active: _active,
+      hot: _hot,
       spring: NativeLyricSpringParameters(
         stiffness: _output[1],
         damping: _output[2],
@@ -580,6 +594,10 @@ class NativeLyricFollowTimeline {
 
   void dispose() {
     if (_handle != nullptr) NativeLyricMath.followFree(_handle);
+    _flagView = Uint8List(0);
+    _previousFlags = Uint8List(0);
+    _active = const {};
+    _hot = const {};
     if (_flags != nullptr) calloc.free(_flags);
     if (_output != nullptr) calloc.free(_output);
     if (_interludeOutput != nullptr) calloc.free(_interludeOutput);

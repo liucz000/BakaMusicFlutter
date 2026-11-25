@@ -209,3 +209,34 @@ Validation in this commit (Windows, shared Flutter 3.47.7 / Dart 3.13.5):
 
 No device installation or frame-time comparison accompanies this build; Zhuo Yi
 Tong resume acceptance and a measured smoothness improvement remain unverified.
+
+## Lyric follow snapshot reuse (2026-11-25)
+
+Dart previously read every native flag twice and built two sets on every frame.
+The follow timeline now compares a typed flag view with an owned snapshot and
+reuses immutable active/hot sets while the bytes are equal. Changed flags rebuild
+both sets in one pass. Native frame, spring, preview and interlude queries still
+run on every sample; seeking, overlap retention and document reset remain native
+policy. Old frame snapshots cannot be changed by later frames or callers.
+
+This remains O(rows) per frame, with an extra bounded byte snapshot (at most
+20,000 bytes for a supported document). Changed-state frames also copy flags;
+this targets the many unchanged frames rather than claiming constant-time work.
+No FFI ABI or native lyric algorithm change is required.
+
+Windows optimized Flutter-test host measurement: median of seven samples after
+three warmups, each sample containing 120 continuous frames at roughly 120 Hz.
+The same test was run before and after the change with the existing native DLL:
+
+| Rows | Original | Cached (first run) | Cached (final run) |
+| ---: | ---: | ---: | ---: |
+| 200 | 175 us | 114 us | 116 us |
+| 2,000 | 417 us | 282 us | 263 us |
+| 20,000 | 3,101 us | 2,464 us | 2,171 us |
+
+These are host test-mode CPU timings, not release app/device FPS or GPU results.
+Reproduce with `D:/flutter/bin/flutter.bat test --no-pub
+--dart-define=BAKA_FOLLOW_BENCHMARK=true test/lyric_follow_allocation_test.dart`.
+Snapshot identity/immutability, changed hot flags, seek, document replacement,
+empty/reset state and existing native group-timeline tests pass. Existing
+60/120-Hz rendering tests retain zero release row rebuilds and two rasterizations.
