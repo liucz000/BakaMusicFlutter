@@ -36,7 +36,7 @@ void main() {
       ['月光'],
     );
   });
-  test('quality badge uses per-track VN > DB > HR > SQ > HQ tiers', () {
+  test('quality badge uses per-track DB > VN > HR > SQ > HQ tiers', () {
     Track t(Map<String, dynamic> raw) =>
         Track(platform: 'p', id: 1, title: 'song', raw: raw);
     expect(trackQualityBadge(t({})), isNull);
@@ -76,16 +76,16 @@ void main() {
           'source': {'vinyl': {}, 'flac': {}, '320k': {}},
         }),
       ),
-      'VN',
+      'DB',
     );
     expect(
       trackQualityBadge(
         t({
           'qualities': {'hires': {}, 'flac': {}},
-          'source': {'dolby': {}},
+          'source': {'vinyl': {}},
         }),
       ),
-      'DB',
+      'VN',
     );
     expect(
       trackQualityBadge(
