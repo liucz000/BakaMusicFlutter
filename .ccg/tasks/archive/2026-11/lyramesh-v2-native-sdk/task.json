@@ -1,0 +1,10 @@
+{
+  "title": "Native SDK support and actual lean-host validation for LyraMesh V2 providers",
+  "risk": "high",
+  "id": "lyramesh-v2-native-sdk",
+  "status": "completed",
+  "nextAction": "Archive with native SDK pilot commit",
+  "complexity": "L",
+  "createdAt": "2026-11-26T14:00:25.9554265Z",
+  "currentPhase": "completed"
+}

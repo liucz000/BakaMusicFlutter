@@ -1,0 +1,3 @@
+# Plan
+
+Support the authorized LyraMesh pilot through bounded native byte codecs, HTML decoding, SM3, Kuwo key-envelope decryption and Kuwo/Kugou rich lyric decoding, standard URL/timers and binary HTTP bodies. Extend capability names for existing similarity/suggestion features, retain legacy source routing, and validate real server-rendered providers with the actual lean QuickJS runtime. Root owns native implementation; lyra_qq_wy worker owns pilot SDK test and contract documentation. Existing runtime race revealed by native tests must be fixed, not hidden by sleeps or removing cancellation guards. Cross-repository task: LyraMesh .ccg/tasks/quickjs-v2-pilot.
