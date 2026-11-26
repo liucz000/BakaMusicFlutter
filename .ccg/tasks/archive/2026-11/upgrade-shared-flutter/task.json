@@ -1,0 +1,12 @@
+{
+  "id": "upgrade-shared-flutter",
+  "title": "Upgrade shared D:/flutter SDK to latest stable",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "medium",
+  "domain": "toolchain",
+  "currentPhase": "completed",
+  "nextAction": "Shared stable SDK verified; archive and commit minimal project lock update",
+  "createdAt": "2026-11-26",
+  "branch": "main"
+}
