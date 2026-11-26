@@ -67,3 +67,5 @@ imports validate cursor progress and supplied totals/revisions before committing
 Account transitions retire in-flight page results as well as cached cursor tokens.
 Test marked V2 sources in the lean runtime without npm globals, and keep legacy
 compatibility tests separate. Native host tests do not constitute device evidence.
+
+Provider-specific encrypted packet framing, lyric formatting and custom key-envelope rules remain in independently updatable plugin code. Native SDK additions should be reusable primitives (bytes, text, compression, hash/cipher), not mandatory platform business methods. Test provider protocol vectors in the actual lean host as well as Node fixtures.

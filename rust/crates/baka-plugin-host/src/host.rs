@@ -822,6 +822,18 @@ impl PluginHost {
                 Ok(Some(text))
             })
             .await?;
+        // A synchronous evaluation can resolve a promise owned by a parked
+        // entry. No native I/O wakes that entry when jobs were queued here.
+        let wakers: Vec<_> = self
+            .call_wakers
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .values()
+            .cloned()
+            .collect();
+        for waker in wakers {
+            waker.wake();
+        }
         match raw {
             None => Ok(serde_json::Value::Null),
             Some(text) => serde_json::from_str(&text).map_err(BakaError::from),

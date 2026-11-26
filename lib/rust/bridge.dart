@@ -1007,11 +1007,24 @@ class RustBridge {
     }
   }
 
+  /// Installation identity wins over provider names and compatibility aliases.
+  /// A shared old name cannot safely identify one of several active providers.
   PluginCatalogItem? pluginFor(String id) {
-    for (final p in pluginCatalog) {
-      if (p.id == id || p.platform == id) return p;
-    }
-    return null;
+    final matches = _pluginMatches(id);
+    return matches.length == 1 ? matches.single : null;
+  }
+
+  List<PluginCatalogItem> _pluginMatches(String id) {
+    if (id.isEmpty) return const [];
+    final exact = pluginCatalog.where((plugin) => plugin.id == id).toList();
+    if (exact.isNotEmpty) return exact;
+    return pluginCatalog.where((plugin) {
+      return plugin.platform == id ||
+          plugin.providerId == id ||
+          (plugin.apiVersion == 2 &&
+              (plugin.displayName == id ||
+                  plugin.legacyPlatforms.contains(id)));
+    }).toList();
   }
 
   /// Display metadata for an installed plugin, including disabled plugins.
@@ -1053,16 +1066,47 @@ class RustBridge {
   ];
 
   String? lxSourceFor(Track track) {
-    final name = (pluginFor(track.platform)?.platform ?? track.platform)
-        .trim()
-        .toLowerCase();
-    return const {
+    final matches = _pluginMatches(track.platform);
+    if (matches.length > 1) return null;
+    final plugin = matches.firstOrNull;
+    if (plugin?.kind == 'lx') return null;
+    // Stable provider identity remains valid after a display-name change.
+    if (plugin?.apiVersion == 2) {
+      final source = const {
+        'org.lyramesh.qq.l1': 'tx',
+        'org.lyramesh.qq.l2': 'tx',
+        'org.lyramesh.wy': 'wy',
+        'org.lyramesh.kg': 'kg',
+        'org.lyramesh.kw': 'kw',
+      }[plugin!.providerId];
+      if (source != null) return source;
+    }
+    const names = {
       'qq音乐': 'tx',
+      'qq音乐[t]': 'tx',
+      'qq音乐[h]': 'tx',
       '网易云音乐': 'wy',
+      '网易云音乐[t]': 'wy',
       '酷狗音乐': 'kg',
+      '酷狗音乐[t]': 'kg',
       '酷我音乐': 'kw',
+      '酷我音乐[t]': 'kw',
       '咪咕音乐': 'mg',
-    }[name];
+    };
+    final labels = plugin == null
+        ? [track.platform]
+        : [
+            plugin.platform,
+            if (plugin.apiVersion == 2) ...[
+              plugin.displayName,
+              ...plugin.legacyPlatforms,
+            ],
+          ];
+    final sources = labels
+        .map((name) => names[name.trim().toLowerCase()])
+        .whereType<String>()
+        .toSet();
+    return sources.length == 1 ? sources.single : null;
   }
 
   List<String> qualitiesFor(Track track) {
@@ -2091,6 +2135,18 @@ class PluginCatalogItem {
   final Map<String, dynamic> manifest;
   String get providerId => _providerId;
   String get displayName => _displayName;
+
+  /// Explicit V2 aliases only; tolerate malformed optional manifest metadata.
+  List<String> get legacyPlatforms {
+    final aliases = manifest['legacyPlatforms'];
+    if (apiVersion != 2 || aliases is! List) return const [];
+    return aliases
+        .whereType<String>()
+        .where((alias) => alias.trim().isNotEmpty)
+        .toSet()
+        .toList(growable: false);
+  }
+
   final String version;
   final String srcUrl;
   final String kind, author, description;

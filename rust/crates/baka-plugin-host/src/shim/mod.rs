@@ -48,6 +48,8 @@ pub(crate) mod qrc;
 pub(crate) mod storage;
 mod timers;
 mod web;
+mod v2_native;
+mod v2_sm3;
 
 use std::time::Duration;
 
@@ -79,6 +81,7 @@ pub(crate) fn install_scoped(
     install_crypto(ctx)
         .map_err(|e| BakaError::js("<shim>", format!("crypto install failed: {e}")))?;
     install_misc(ctx).map_err(|e| BakaError::js("<shim>", format!("misc install failed: {e}")))?;
+    v2_native::install(ctx).map_err(|e|BakaError::js("<v2-sdk>",e.to_string()))?;
     HttpShim::with_network(network.clone())
         .install_scoped(ctx, scopes.clone())
         .map_err(|e| BakaError::js("<shim>", format!("http install failed: {e}")))?;
@@ -106,7 +109,10 @@ pub(crate) fn install_v2_scoped(
         js::install_baka_namespace(ctx)?;
         install_crypto(ctx)?;
         install_misc(ctx)?;
-        HttpShim::with_network(network).install_scoped(ctx, scopes)?;
+        v2_native::install(ctx)?;
+        web::install(ctx)?;
+        HttpShim::with_network(network).install_scoped(ctx, scopes.clone())?;
+        timers::install(ctx,scopes)?;
         ctx.eval::<(), _>(include_str!("../v2_bridge.js"))?;
         Ok(())
     };

@@ -6,9 +6,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const capabilities = ['search', 'entities.get', 'collections.get', 'collections.members',
   'discovery.charts', 'discovery.chartTags', 'discovery.playlistTags', 'discovery.playlists',
-  'discovery.hotSearch', 'discovery.recommendations', 'discovery.daily', 'media.resolve',
+  'discovery.hotSearch', 'discovery.recommendations', 'discovery.daily',
+  'discovery.similar', 'discovery.searchSuggestions', 'media.resolve',
   'media.video', 'media.license', 'lyrics.get', 'comments.list', 'links.resolve', 'links.share',
   'recognition.identify', 'auth.login', 'auth.callback', 'auth.logout', 'auth.status'];
 const paged = new Set(['search', 'collections.members', 'comments.list',
@@ -84,6 +86,29 @@ function createSDK() {
       return { status: 200, headers: {}, body: { items: items.slice(offset, end),
         nextCursor: end < items.length ? String(end) : null, total: items.length } };
     } },
+    // Authoring helpers only; native limits/errors are verified in Rust tests.
+    bytes: {
+      encode(value, encoding = 'utf8') {
+        assert.ok(['utf8', 'utf-8', 'base64', 'hex'].includes(encoding), 'unsupported input encoding');
+        if (encoding === 'hex') assert.match(value, /^(?:[0-9a-fA-F]{2})*$/, 'invalid hex');
+        if (encoding === 'base64') assert.match(value, /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/, 'invalid base64');
+        return Buffer.from(value, encoding).toString('hex');
+      },
+      decode(hex, encoding = 'utf8') {
+        assert.match(hex, /^(?:[0-9a-fA-F]{2})*$/, 'invalid hex');
+        const bytes = Buffer.from(hex, 'hex');
+        return encoding === 'hex' || encoding === 'base64'
+          ? bytes.toString(encoding) : new TextDecoder(encoding).decode(bytes);
+      },
+      decompress(hex, format = 'zlib') {
+        assert.equal(format, 'zlib', 'unsupported compression');
+        assert.match(hex, /^(?:[0-9a-fA-F]{2})*$/, 'invalid hex');
+        return zlib.inflateSync(Buffer.from(hex, 'hex'), { maxOutputLength: 16 * 1024 * 1024 }).toString('hex');
+      },
+    },
+    text: {
+      decodeHtml() { throw new Error('HTML entities are tested by the native host, not this fixture'); },
+    },
     crypto: {
       hash: (algorithm, hex) => crypto.createHash(algorithm).update(Buffer.from(hex, 'hex')).digest('hex'),
       hmacSha256: (key, hex) => crypto.createHmac('sha256', Buffer.from(key, 'hex')).update(Buffer.from(hex, 'hex')).digest('hex'),
@@ -146,6 +171,13 @@ async function main() {
     for (const file of files) { const provider = load(path.resolve(file)); console.log(provider.manifest.id + ': manifest/handler structure valid'); }
     return;
   }
+  const sdk = createSDK();
+  assert.equal(sdk.bytes.encode('abc'), '616263');
+  assert.equal(sdk.bytes.decode('00ff80', 'base64'), 'AP+A');
+  assert.equal(sdk.bytes.encode('AP+A', 'base64'), '00ff80');
+  assert.equal(sdk.bytes.decode('c4e3bac3', 'gb18030'), '\u4f60\u597d');
+  assert.equal(sdk.bytes.decompress(zlib.deflateSync(Buffer.from([0, 255, 128])).toString('hex')), '00ff80');
+  assert.equal(sdk.crypto.hash('sm3', '616263'), '66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0');
   // Negative contract checks ensure the checker actually catches malformed pages.
   for (const value of [{ items: [] }, { items: [], nextCursor: '' }, { items: [], nextCursor: false },
     { items: [], nextCursor: 'no-progress' }, { items: [], nextCursor: null, total: -1 }]) assert.throws(() => validatePage(value));

@@ -74,7 +74,7 @@ The current compatibility adapter translates sequential old page-number calls in
 
 ## 4. Complete capability map
 
-Every discovery handler receives `{tag?,cursor,limit}`. Requests for other groups appear below. `kind` uses existing `music`, `album`, `artist`, `sheet`, `lyric` names.
+Most discovery handlers receive `{tag?,cursor,limit}`; similar-track and search-suggestion requests are specified separately below. Requests for other groups appear below. `kind` uses existing `music`, `album`, `artist`, `sheet`, `lyric` names.
 
 | Capability | Request | Result / responsibility | Previous API |
 |---|---|---|---|
@@ -89,6 +89,8 @@ Every discovery handler receives `{tag?,cursor,limit}`. Requests for other group
 | `discovery.hotSearch` | discovery request | page of search words/structured suggestions | `getHotSearch` and legacy aliases |
 | `discovery.recommendations` | discovery request | page of recommended collection entities | source recommendation feed |
 | `discovery.daily` | discovery request | page of account-dependent daily collection entities | `getDailyRecommendations` |
+| `discovery.similar` | `{entity,cursor,limit}` | page of similar track entities | `getSimilarMusic` |
+| `discovery.searchSuggestions` | `{query,cursor,limit}` | page of source-defined search suggestions | `getSearchSuggestions` |
 | `media.resolve` | `{entity,quality}` | existing compatible audio source object or `null` | `getMediaSource` |
 | `media.video` | `{entity,quality?}` | existing compatible video source object or `null` | `getMvSource` |
 | `media.license` | `{payload}` | unchanged native Apple key/decryption callback result envelope | `getAppleMusicKey`, `__amHlsKeyCallback` |
@@ -122,7 +124,7 @@ Apple HLS is a specialized existing native source path. `getAppleMusicKey` is **
 
 Return actual lyric text, for example `{rawLrc:'[00:00.00]...',translation:'...',romanization:'...'}`; preserve additional existing format fields required by current lyric readers. Translation and romanization are part of the lyric result, not separate capabilities. URL-only results need verification against current consumers and should be fetched using native HTTP when actual text is required.
 
-Format parsing, native decryption, Baka repairs, duet/background-vocal rules and timeline calculations remain Rust responsibilities. Flutter paints, lays out and animates lyrics. A handler returning LRC alone does not establish TTML, encrypted formats or vocal-layout parity.
+Source-specific lyric packet decoding, encryption protocols, translation/romanization extraction and service business rules belong in the independently replaceable provider source. For example, a provider owns its KRC/Kuwo packet rules and Kuwo ekey protocol, composing generic byte, compression and cryptographic primitives as needed. The host does not expose platform-specific lyric or ekey SDK methods. After the provider returns the lyric document, the application's Rust lyric pipeline retains shared format parsing, Baka repairs, duet/background-vocal rules and timeline calculations; Flutter paints, lays out and animates lyrics. A handler returning LRC alone does not establish TTML, encrypted formats or vocal-layout parity.
 
 ### Comments and recognition
 
@@ -141,9 +143,13 @@ The only authoring surface is the `sdk` argument. It does not expose the V1 npm 
 | Operation | Arguments / result |
 |---|---|
 | `sdk.http.request(request)` | Promise of `{status,headers,body}` |
-| HTTP request | `{url,method?,headers?,body?:string,timeoutMs?,responseType?,maxRedirects?}` |
+| HTTP request | `{url,method?,headers?,body?:string,bodyHex?:string,timeoutMs?,responseType?,maxRedirects?}`; `body` and `bodyHex` are mutually exclusive |
 | HTTP body | `responseType:'json'` returns parsed JSON; `'text'` returns string; `'bytes'` returns hex string |
-| `sdk.crypto.hash(algorithm,dataHex)` | hex digest; `md5`, `sha1`, `sha256` |
+| `sdk.bytes.encode(value,encoding?)` | hex bytes from `utf8`/`utf-8` (default), `base64` or `hex` input |
+| `sdk.bytes.decode(dataHex,encoding?)` | text using `utf8` (default) or a supported encoding label such as `gb18030`; `base64` returns base64 and `hex` returns normalized hex |
+| `sdk.bytes.decompress(dataHex,format?)` | decompressed hex bytes; `zlib` only (default); output capped at 16 MiB |
+| `sdk.text.decodeHtml(value)` | decoded HTML entities; does not parse a DOM |
+| `sdk.crypto.hash(algorithm,dataHex)` | hex digest; `md5`, `sha1`, `sha256`, `sm3` |
 | `sdk.crypto.hmacSha256(keyHex,dataHex)` | hex HMAC |
 | `sdk.crypto.randomBytes(size)` | hex encoded random bytes |
 | `sdk.crypto.aesEncrypt/aesDecrypt(options)` | hex bytes; `{mode,keyHex,ivHex?,dataHex,padding?}`; mode `cbc` or `ecb`, padding `pkcs7` (default) or `none` |
@@ -153,11 +159,13 @@ The only authoring surface is the `sdk` argument. It does not expose the V1 npm 
 | `sdk.settings` | frozen snapshot of the native-configured environment at provider load |
 | `sdk.log.debug/info/warn/error(...)` | host diagnostic logging |
 
+The lean runtime also supplies `URL`, `URLSearchParams`, `setTimeout` and `clearTimeout` for URL composition and cancellable timers. These are small runtime utilities, not a browser or Node environment. Byte encode/decode input is bounded to 16 MiB of decoded bytes; malformed hex/base64 and unsupported encodings fail. Text decoding replaces invalid sequences rather than promising strict validation. The checker uses Node implementations for authoring smoke checks; HTML entity behavior and native limits/errors require the Rust host tests.
+
 Use hex only where the SDK explicitly expects hex. `hash('sha256','616263')` hashes bytes `abc`, not the text `616263`. HTTP response bytes likewise use hex. An HTTP status response must be checked; do not turn a 401 into a successful empty page. Keep request headers distinct from the headers needed to play the resolved media URL.
 
 Storage is provider scoped through the existing host namespace. It is not a newly promised encrypted credential vault. Define schema/version and account-specific keys for your own stored state; await writes and removals. Avoid secrets in diagnostic logs, URLs, exception text and entities. The examples store only a nonsecret fixture flag.
 
-Rust provides HTTP, crypto and storage rather than making each plugin implement them in JS. This choice is not a measured performance result. SDK narrowing is also not a claim of new native domain permissions or network sandbox enforcement. Existing native limits, cancellation and execution isolation are the authority. No additional manifest permissions should be inferred from a capabilities list.
+Rust provides generic HTTP, byte/text conversion, compression, crypto and storage primitives. Source endpoints, signatures, encrypted packet framing, platform-specific protocols and business rules remain provider-owned JavaScript so a source update can repair them without rebuilding the app. No platform-specific SDK methods are promised. This choice is not a measured performance result. SDK narrowing is also not a claim of new native domain permissions or network sandbox enforcement. Existing native limits, cancellation and execution isolation are the authority. No additional manifest permissions should be inferred from a capabilities list.
 
 ## 6. Errors and validation
 

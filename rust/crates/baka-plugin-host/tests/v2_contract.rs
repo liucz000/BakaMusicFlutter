@@ -363,7 +363,7 @@ async fn page_started_before_auth_change_cannot_restore_old_cursors() {
         host.call_entry("login", &[]).await.unwrap();
         host.eval_json("Boolean(releasePage())").await.unwrap();
         assert!(
-            page.await
+            tokio::time::timeout(std::time::Duration::from_secs(2),page).await.unwrap()
                 .unwrap()
                 .unwrap_err()
                 .to_string()

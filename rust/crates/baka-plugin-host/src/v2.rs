@@ -90,6 +90,10 @@ impl V2State {
                 ("discovery.hotSearch", json!({}), None)
             }
             "getRecommendations" => ("discovery.recommendations", json!({}), Some(0)),
+            "getSimilarMusic" => ("discovery.similar", json!({"entity":arg(0)}), Some(1)),
+            "getSearchSuggestions" => {
+                ("discovery.searchSuggestions", json!({"query":arg(0)}), None)
+            }
             "getDailyRecommendations" => ("discovery.daily", json!({"payload":arg(0)}), None),
             "getMediaSource" => (
                 "media.resolve",
@@ -308,6 +312,8 @@ fn is_page(cap: &str) -> bool {
             | "discovery.hotSearch"
             | "discovery.recommendations"
             | "discovery.daily"
+            | "discovery.similar"
+            | "discovery.searchSuggestions"
             | "comments.list"
     )
 }

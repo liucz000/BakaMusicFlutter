@@ -1,4 +1,19 @@
 // Minimal entry bridge. No Buffer, axios, LX, DOM or compatibility packages.
+(function(){
+  let sequence=0;
+  const timers=new Set();
+  globalThis.setTimeout=(fn,ms,...args)=>{
+    if(typeof fn!=='function')throw new TypeError('Timer callback must be a function');
+    const id=++sequence;
+    timers.add(id);
+    __baka.timer_wait(id,Math.max(1,Math.min(60000,Number(ms)||1))).then(active=>{
+      const present=timers.delete(id);
+      if(active&&present)fn(...args);
+    });
+    return id;
+  };
+  globalThis.clearTimeout=id=>{if(timers.delete(Number(id)))__baka.timer_cancel(Number(id));};
+})();
 globalThis.__baka_call_entry = async function(name,args) {
   if (!name.startsWith('v2:')) throw new Error('lean V2 host requires V2 dispatch');
   const result = await __baka_v2_dispatch(name.slice(3),args[0] || {});

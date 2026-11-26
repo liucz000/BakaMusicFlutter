@@ -2,7 +2,8 @@
 export type Capability = 'search' | 'entities.get' | 'collections.get' | 'collections.members'
   | 'discovery.charts' | 'discovery.chartTags' | 'discovery.playlistTags'
   | 'discovery.playlists' | 'discovery.hotSearch' | 'discovery.recommendations'
-  | 'discovery.daily' | 'media.resolve' | 'media.video' | 'media.license' | 'lyrics.get'
+  | 'discovery.daily' | 'discovery.similar' | 'discovery.searchSuggestions'
+  | 'media.resolve' | 'media.video' | 'media.license' | 'lyrics.get'
   | 'comments.list' | 'links.resolve' | 'links.share' | 'recognition.identify'
   | 'auth.login' | 'auth.callback' | 'auth.logout' | 'auth.status';
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -55,6 +56,8 @@ export interface HttpRequest {
   method?: string;
   headers?: Record<string, string>;
   body?: string;
+  /** Hex-encoded binary body; mutually exclusive with body. */
+  bodyHex?: string;
   timeoutMs?: number;
   responseType?: 'text' | 'json' | 'bytes';
   maxRedirects?: number;
@@ -70,8 +73,17 @@ export interface SDK {
   /** Frozen host environment snapshot configured before loading this source. */
   settings: Readonly<Record<string, unknown>>;
   http: { request(request: HttpRequest): Promise<{ status: number; headers: Record<string, string>; body: Json }> };
+  bytes: {
+    /** Returns hex bytes from UTF-8 text, base64 or hex input. */
+    encode(value: string, encoding?: 'utf8' | 'utf-8' | 'base64' | 'hex'): string;
+    /** Decodes hex bytes to text (including gb18030), base64 or normalized hex. */
+    decode(dataHex: string, encoding?: string): string;
+    /** Returns decompressed hex bytes, capped at 16 MiB. */
+    decompress(dataHex: string, format?: 'zlib'): string;
+  };
+  text: { decodeHtml(value: string): string };
   crypto: {
-    hash(algorithm: 'md5' | 'sha1' | 'sha256', dataHex: string): string;
+    hash(algorithm: 'md5' | 'sha1' | 'sha256' | 'sm3', dataHex: string): string;
     hmacSha256(keyHex: string, dataHex: string): string;
     randomBytes(size: number): string;
     aesEncrypt(request: AesRequest): string;
@@ -120,6 +132,8 @@ export interface Handlers {
     hotSearch?: Handler<DiscoveryRequest, Page<Json>>;
     recommendations?: Handler<DiscoveryRequest, Page<Entity>>;
     daily?: Handler<DiscoveryRequest, DailyPage>;
+    similar?: Handler<PageRequest & { entity: Entity }, Page<Entity>>;
+    searchSuggestions?: Handler<PageRequest & { query: string }, Page<Json>>;
   };
   media?: {
     resolve?: Handler<{ entity: Entity; quality: string | null }, MediaSource | null>;

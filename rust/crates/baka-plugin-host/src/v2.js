@@ -19,6 +19,7 @@ globalThis.__baka_v2_install = function (plugin) {
     'lyrics.get': ['getLyric'], 'comments.list': ['getMusicComments'],
     'links.resolve': ['importMusicSheet','importMusicItem','importAlbum','importArtist'], 'links.share': ['getMusicDetailPageUrl'],
     'recognition.identify': ['recognize','recognizeMusic'],
+    'discovery.similar':['getSimilarMusic'],'discovery.searchSuggestions':['getSearchSuggestions'],
     'auth.login': ['login'], 'auth.callback': ['handleAuthCallback','onAuthCallback'], 'auth.logout': ['logout'], 'auth.status': ['getLoginStatus']
   };
   if (!Array.isArray(m.capabilities) || new Set(m.capabilities).size !== m.capabilities.length) throw new Error('invalid V2 capabilities');
@@ -41,13 +42,15 @@ globalThis.__baka_v2_install = function (plugin) {
   const sdk = Object.freeze({
     http: Object.freeze({async request(o) {
       if (!o || typeof o.url !== 'string') throw new Error('HTTP url required');
-      const r = JSON.parse(await __baka.http(JSON.stringify({url:o.url,method:o.method || 'GET',headers:o.headers || {},body:o.body,timeout_ms:o.timeoutMs,want_bytes:o.responseType === 'bytes',want_text:o.responseType === 'text',max_redirects:o.maxRedirects})));
+      const r = JSON.parse(await __baka.http(JSON.stringify({url:o.url,method:o.method || 'GET',headers:o.headers || {},body:o.body,body_hex:o.bodyHex,timeout_ms:o.timeoutMs,want_bytes:o.responseType === 'bytes',want_text:o.responseType === 'text',max_redirects:o.maxRedirects})));
       if (r.kind === 'error') throw new Error(r.message || r.data || 'HTTP request failed');
       let body = r.data;
       if ((o.responseType === 'json' || (!o.responseType && r.kind === 'json')) && typeof body === 'string') body = JSON.parse(body);
       return {status:r.status,headers:r.headers,body};
     }}),
-    crypto: Object.freeze({hash(algorithm,dataHex) { if (!['md5','sha1','sha256'].includes(algorithm)) throw new Error('unsupported hash'); return __baka[algorithm](dataHex); },hmacSha256:(keyHex,dataHex)=>__baka.hmac_sha256(keyHex,dataHex),randomBytes:n=>__baka.random_bytes(n),aesEncrypt:o=>aes('aes_encrypt',o),aesDecrypt:o=>aes('aes_decrypt',o)}),
+    bytes: Object.freeze({encode:(value,encoding='utf8')=>__baka.bytes_encode(value,encoding),decode:(hex,encoding='utf8')=>__baka.bytes_decode(hex,encoding),decompress:(hex,format='zlib')=>{if(format!=='zlib')throw new Error('unsupported compression');return __baka.inflate_zlib(hex,false);}}),
+    text: Object.freeze({decodeHtml:value=>__baka.html_decode(value)}),
+    crypto: Object.freeze({hash(algorithm,dataHex) { if (!['md5','sha1','sha256','sm3'].includes(algorithm)) throw new Error('unsupported hash'); return __baka[algorithm](dataHex); },hmacSha256:(keyHex,dataHex)=>__baka.hmac_sha256(keyHex,dataHex),randomBytes:n=>__baka.random_bytes(n),aesEncrypt:o=>aes('aes_encrypt',o),aesDecrypt:o=>aes('aes_decrypt',o)}),
     storage: Object.freeze({get:key=>storage('get',key),set:(key,value)=>{if(typeof value !== 'string') throw new Error('storage value must be a string');return storage('set',key,value);},remove:key=>storage('remove',key)}),
     settings: Object.freeze({...globalThis.env}),
     log: Object.freeze({debug:console.debug,info:console.info,warn:console.warn,error:console.error})
