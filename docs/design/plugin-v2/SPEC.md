@@ -15,6 +15,7 @@ module.exports = {
     apiVersion: 2,
     id: 'org.example.music',
     name: 'Example Music',
+    author: 'Original author / maintainer',
     version: '1.0.0',
     capabilities: ['search'],
   },
@@ -33,6 +34,8 @@ The downloadable artifact is source JavaScript, independently replaceable throug
 Do not use `require`, npm imports, native ESM syntax, Node filesystem/process APIs, browser DOM APIs or the V1 Axios/CryptoJS compatibility modules. TypeScript declarations are editor/development support; the app loads JavaScript. Bundle your own small dependency-free helpers into the source file when needed. Do not bundle a new application framework for parsing, lyric repair or rendering.
 
 Runnable examples, declarations and a dependency-free Node checker are in [plugins/v2](../../../plugins/v2/README.md). Both examples are authoring fixtures. Neither is a migrated or publicly usable music service.
+
+Published providers must include a nonempty `manifest.author`; preserve original authors and contribution attribution during migration. `description`, `homepage`, `license`, `hints`, complete `userVariables` (including their help text), search/quality declarations and primary keys belong in the manifest when applicable. Do not invent missing provenance or drop metadata when changing the execution contract. The authoring types and publication checker enforce author attribution; the runtime remains able to load earlier V2 files without it for backward compatibility. Legacy `appVersion`/`cacheControl` metadata may be retained during migration, but this does not add new runtime semantics for those fields.
 
 ## 2. Invocation and shared entities
 

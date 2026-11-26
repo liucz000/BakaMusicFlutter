@@ -13,6 +13,17 @@ export interface Manifest {
   /** Stable installation identity; independent of display name. */
   id: string;
   name: string;
+  /** Preserve the original author/attribution when migrating an existing provider. */
+  author: string;
+  description?: string;
+  homepage?: string;
+  license?: string;
+  hints?: Record<string, string[]>;
+  userVariables?: Array<{ key: string; name: string; hint?: string; [key: string]: unknown }>;
+  supportedSearchType?: Kind[];
+  supportedQualities?: string[];
+  supportedVideoQualities?: string[];
+  primaryKey?: string[];
   version: string;
   capabilities: Capability[];
   [key: string]: unknown;

@@ -26,6 +26,8 @@ function validate(provider) {
   assert.equal(typeof m.name, 'string');
   assert.ok(m.name.trim(), 'nonempty display name');
   assert.ok(m.name.length <= 128, 'name length');
+  assert.equal(typeof m.author, 'string', 'published manifest.author is required');
+  assert.ok(m.author.trim() && m.author.length <= 256, 'nonempty author attribution (max 256 characters)');
   assert.match(m.version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/, 'semver');
   const prerelease = m.version.split('+')[0].split('-').slice(1).join('-');
   assert.ok(!prerelease.split('.').some(part => /^\d+$/.test(part) && part.length > 1 && part[0] === '0'),
@@ -183,6 +185,11 @@ async function main() {
     { items: [], nextCursor: 'no-progress' }, { items: [], nextCursor: null, total: -1 }]) assert.throws(() => validatePage(value));
   await smoke(path.join(__dirname, 'minimal-provider.js'));
   await smoke(path.join(__dirname, 'full-provider.js'));
+  for (const author of [undefined, '', '   ', 42]) {
+    const unattributed = load(path.join(__dirname, 'minimal-provider.js'));
+    unattributed.manifest.author = author;
+    assert.throws(() => validate(unattributed), /author/);
+  }
   const bad = load(path.join(__dirname, 'minimal-provider.js'));
   bad.manifest.capabilities.push('unsupported.method');
   assert.throws(() => validate(bad));

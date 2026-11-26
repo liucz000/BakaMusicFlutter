@@ -24,7 +24,7 @@ function page(items, request) {
 /** @type {import('./types').Provider} */
 module.exports = {
   manifest: {
-    apiVersion: 2, id: 'example.v2.full', name: 'V2 complete authoring fixture', version: '1.0.0',
+    apiVersion: 2, id: 'example.v2.full', name: 'V2 complete authoring fixture', author: 'Example author', version: '1.0.0',
     capabilities: ['search', 'entities.get', 'collections.get', 'collections.members',
       'discovery.charts', 'discovery.chartTags', 'discovery.playlistTags', 'discovery.playlists',
       'discovery.hotSearch', 'discovery.recommendations', 'discovery.daily',

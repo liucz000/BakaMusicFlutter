@@ -8,6 +8,7 @@ module.exports = {
     apiVersion: 2,
     id: 'example.v2.minimal',
     name: 'V2 HTTP authoring example',
+    author: 'Example author',
     version: '1.0.0',
     capabilities: ['search', 'media.resolve'],
   },
