@@ -1,0 +1,12 @@
+{
+  "id": "compare-plugin-v2-options",
+  "title": "Compare all practical plugin execution architectures without preset language",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "low",
+  "domain": "architecture",
+  "currentPhase": "completed",
+  "nextAction": "Deliver comparative decision; independent-update requirement is mandatory; runtime unselected pending measurements",
+  "createdAt": "2026-11-26",
+  "branch": "main"
+}

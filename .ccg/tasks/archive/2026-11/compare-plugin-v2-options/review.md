@@ -1,0 +1,7 @@
+# Review
+
+Updated comparison with mandatory independent install/update/rollback after release. Static bundled Rust/Dart/other AOT and native-first dual-artifact default explicitly excluded. Ten execution families considered: native dynamic, processes, Wasm, Lua/Luau, QuickJS V2, other lightweight scripting, declarative, managed runtime, remote, WebView. Language maps to execution format; no language preset. Wasm, Luau and QuickJS V2 are finalists under one contract, not ten production backends.
+
+Verified primary sources: Rust ABI reference, Lua about, Luau performance/sandbox, mlua async, QuickJS, Wasmtime platforms, Wasmi, Extism and Rhai. No cross-project benchmark numbers used as product evidence. Differentiates native compilation vs interpretation, async host calls, trust/bytecode, full capability coverage, runtime vs cold/network/copy costs. Existing proposal amended to point to latest comparison, preserving original capability matrix.
+
+Validation passed: UTF-8, balanced fences, all local links, all ten execution families, all 18 desktop public methods and mobile hot aliases/daily/Apple callback+LX in linked proposal, git diff --check. No runtime tests or implementation required/claimed for documentation-only design. Prior agent inventories reused; no further agents run after their workspace-credit errors. External Claude calls disabled. No stable implementation convention to add to spec.
