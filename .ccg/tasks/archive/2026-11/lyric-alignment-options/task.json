@@ -1,0 +1,12 @@
+{
+  "id": "lyric-alignment-options",
+  "title": "分析歌词对齐无法取消与自动对唱布局交互方案",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "等待用户选择交互方案后实施",
+  "createdAt": "2026-11-26T04:00:44.1767460Z",
+  "branch": "main"
+}
