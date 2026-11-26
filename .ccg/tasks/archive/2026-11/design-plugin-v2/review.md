@@ -1,0 +1,5 @@
+# Review
+
+Proposal only, no runtime changes or benchmark claim. Crosschecked all desktop 18 methods, mobile hot aliases/daily/Apple callback and LX against the prior completed inventories. Preserves Rust-first architecture, Flutter lyric rendering, workspace/network/cancellation and original typed legacy identities. Explicit gates for Dart WasmGC, async host I/O, runtime memory/CPU interruption and iOS execution. Native Dart AOT/deferred loading is distinguished from arbitrary source hot-loading. Official Dart 3.14 standalone support was verified rather than relying on older assumptions.
+
+Local checks passed: UTF-8, code-fence balance, all local links, full existing capability-family coverage, git diff --check. No new product tests needed for proposal-only documentation; no device/runtime prototype claimed. No external Claude calls. Prior specialist inventories reused; no further multi-agent run because previous agents reported exhausted workspace credits. No new stable implementation convention to add to spec.

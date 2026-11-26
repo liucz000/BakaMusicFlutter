@@ -1,0 +1,12 @@
+{
+  "id": "design-plugin-v2",
+  "title": "Design simpler high-performance plugin V2 architecture centered on Flutter/Rust",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "low",
+  "domain": "architecture",
+  "currentPhase": "completed",
+  "nextAction": "Deliver proposed architecture; runtime selection and implementation remain gated",
+  "createdAt": "2026-11-26",
+  "branch": "main"
+}

@@ -1,0 +1,3 @@
+# Requirements
+
+Design a replacement plugin specification and planned complete provider migration centered on BakaMusicFlutter. Assess .dart authoring/execution versus stronger performance alternatives; retain old JS compatibility. Planning only: no runtime rollout, dependency/SDK upgrades or provider rewrites in this task. Preserve Rust-first product architecture and existing lyric rendering decisions. All new capability families must map from audited desktop/mobile API inventory. No unsupported benchmark claims. External Claude disabled; prior completed multi-agent capability inventories available in sibling desktop task archive. Agent credit exhaustion in prior task makes further agent execution unavailable; lead performs local planning/review.
