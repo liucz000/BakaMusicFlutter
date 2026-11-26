@@ -1,0 +1,3 @@
+# Requirements
+
+Use the existing isolated QuickJS runtime and native Rust services. New V2 providers are independently installable/updatable JS source modules with a manifest (apiVersion: 2, stable id, name, semver version), grouped capability handlers, explicit cursor pages and normalized entities. Retain legacy MusicFree/LX compatibility and existing atomic activation/rollback/cancellation. All existing feature families must have a defined contract, including MV, recognition, hot search, daily recommendations and account callbacks. Do not claim performance improvements without measurement or sandbox permissions without native enforcement. Claude calls are disabled.

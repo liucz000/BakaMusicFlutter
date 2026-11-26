@@ -1,0 +1,13 @@
+{
+  "complexity": "L",
+  "nextAction": "Production-provider migration and device verification remain separate tracked scope in SPEC",
+  "title": "Implement independently updatable QuickJS V2 provider contract, host adapters and authoring kit",
+  "risk": "high",
+  "status": "completed",
+  "createdAt": "2026-11-26T13:21:02.2132829Z",
+  "currentPhase": "completed",
+  "branch": "main",
+  "id": "quickjs-v2-implementation",
+  "domain": "plugin",
+  "implementationCommit": "6083d21"
+}
