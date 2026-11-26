@@ -1,0 +1,12 @@
+{
+  "id": "lyric-alignment-auto-ui",
+  "title": "四模式歌词对齐选择框与自动布局恢复",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "已完成；真机视觉验收待后续手动测试",
+  "createdAt": "2026-11-26T04:03:32.7798002Z",
+  "branch": "main"
+}
