@@ -491,7 +491,7 @@ class _PluginsPageState extends State<PluginsPage> {
         context: context,
         builder: (context) => AlertDialog(
           scrollable: true,
-          title: Text(tr("{0} · 配置", [plugin.platform])),
+          title: Text(tr("{0} · 配置", [plugin.displayName])),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -781,7 +781,7 @@ class _PluginsPageState extends State<PluginsPage> {
     final p = _bridge.installedPluginInfo(id);
     final enabled = _optimisticEnabled[id] ?? (item['enabled'] != 'false');
     final isLx = item['kind'] == 'lx';
-    final name = p?.platform ?? item['name']!;
+    final name = p?.displayName ?? item['name']!;
     return Container(
       margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
       padding: const EdgeInsets.fromLTRB(16, 16, 12, 14),
@@ -1130,7 +1130,7 @@ class _PluginsPageState extends State<PluginsPage> {
                                   style: TextStyle(fontSize: 13),
                                 ),
                                 subtitle: Text(
-                                  active?.platform ?? tr("使用普通插件"),
+                                  active?.displayName ?? tr("使用普通插件"),
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w600,
                                   ),

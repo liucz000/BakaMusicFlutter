@@ -738,19 +738,20 @@ globalThis.Buffer = Buffer;
 // real JS array (the Rust side embeds a JSON array literal, which is valid
 // JS). Undefined results stringify to null so Rust always gets valid JSON.
 globalThis.__baka_call_entry = async function (name, args) {
-  const fn = module.exports[name];
-  if (typeof fn !== "function") {
+  const v2 = name.startsWith('v2:');
+  const fn = v2 ? null : module.exports[name];
+  if (!v2 && typeof fn !== "function") {
     throw new Error('entry "' + name + '" is not exported by this plugin');
   }
-  const result = await fn.apply(module.exports, args);
-  if (name === "getLyric" && result && typeof result === "object") {
+  const result = v2 ? await __baka_v2_dispatch(name.slice(3), args[0] || {}) : await fn.apply(module.exports, args);
+  if ((name === "getLyric" || name === 'v2:lyrics.get') && result && typeof result === "object") {
     for (const key of ["rawLrc", "translation", "romanization"]) {
       if (typeof result[key] === "string") {
         result[key] = __baka.lyric_decode(result[key]);
       }
     }
     try {
-      Object.assign(result, JSON.parse(__baka.lyric_parse(result.rawLrc || "", result.translation || null, result.romanization || null, args[0]?.artist || null)));
+      Object.assign(result, JSON.parse(__baka.lyric_parse(result.rawLrc || "", result.translation || null, result.romanization || null, (v2 ? args[0]?.entity?.artist : args[0]?.artist) || null)));
       result.parserBackend = "rust";
       result.decryptBackend = "rust";
     } catch (error) {

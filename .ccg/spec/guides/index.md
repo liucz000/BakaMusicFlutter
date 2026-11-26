@@ -56,3 +56,14 @@ Exploit dense sequential playback order without adding a second mutable index.
 Verify permutation/selection invariants across every structural edit and retained
 candidate; compare shuffled results using the same generated order. Separate
 position-lookup timings from compact commands, serialization and actual playback.
+
+## Provider pagination and independent updates
+
+V2 provider IDs remain stable across filename, URL and display-name changes.
+Validate replacement identity before publication, including disabled metadata and
+lazy snapshots. Keep legacy ID coercion inside its adapter; V2 full imports retain
+JSON ID types and source identity. Browsing fetches one bounded page; explicit
+imports validate cursor progress and supplied totals/revisions before committing.
+Account transitions retire in-flight page results as well as cached cursor tokens.
+Test marked V2 sources in the lean runtime without npm globals, and keep legacy
+compatibility tests separate. Native host tests do not constitute device evidence.

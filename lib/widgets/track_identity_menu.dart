@@ -54,7 +54,9 @@ class TrackIdentityMenu {
         'platform': track.platform,
         // Registry IDs route requests; catalog names label public identity.
         // Disabled plugins retain display metadata without executing scripts.
-        'platformName': bridge.installedPluginInfo(track.platform)?.platform,
+        'platformName':
+            bridge.installedPluginInfo(track.platform)?.displayName ??
+            track.platform,
       },
     ]);
     return TrackIdentityMenu(

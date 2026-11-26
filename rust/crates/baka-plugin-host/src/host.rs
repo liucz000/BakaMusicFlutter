@@ -112,6 +112,7 @@ impl Drop for CallRegistration {
 /// plugins cannot see or clobber each other's globals. That is the whole point
 /// of this design: see the crate docs for the four MusicFree bugs it removes.
 pub struct PluginHost {
+    v2: crate::v2::V2State,
     call_scopes: crate::call_scope::CallScopes,
     lifecycle: Arc<Lifecycle>,
     lx_network: crate::lx_network::LxNetwork,
@@ -139,8 +140,23 @@ impl PluginHost {
         id: impl Into<ScriptId>,
         network: crate::lx_network::LxNetwork,
     ) -> Result<Self> {
-        let id = id.into();
+        Self::new_profile(id.into(), network, false).await
+    }
 
+    /// Native SDK profile for explicitly marked V2 sources. Manifest validation
+    /// remains authoritative; a marked source never falls back to legacy shims.
+    pub async fn new_v2_with_network(
+        id: impl Into<ScriptId>,
+        network: crate::lx_network::LxNetwork,
+    ) -> Result<Self> {
+        Self::new_profile(id.into(), network, true).await
+    }
+
+    async fn new_profile(
+        id: ScriptId,
+        network: crate::lx_network::LxNetwork,
+        lean: bool,
+    ) -> Result<Self> {
         let runtime = AsyncRuntime::new().map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
         runtime.set_memory_limit(MEMORY_LIMIT).await;
         runtime.set_max_stack_size(STACK_SIZE).await;
@@ -176,7 +192,14 @@ impl PluginHost {
             context
                 .with(move |ctx| {
                     install_console(&ctx, &id, logs)?;
-                    shim::install_scoped(&ctx, network.clone(), scopes)?;
+                    if lean {
+                        shim::install_v2_scoped(&ctx, network.clone(), scopes)?;
+                    } else {
+                        shim::install_scoped(&ctx, network.clone(), scopes)?;
+                    }
+                    ctx.eval::<(), _>(include_str!("v2.js"))
+                        .catch(&ctx)
+                        .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
                     let baka: Object = ctx
                         .globals()
                         .get("__baka")
@@ -198,6 +221,7 @@ impl PluginHost {
         install?;
 
         Ok(Self {
+            v2: Default::default(),
             call_scopes,
             lifecycle,
             lx_network: network,
@@ -464,6 +488,8 @@ impl PluginHost {
                 initialized();
                 pluginModule.loaded = true;
                 if (!instance || typeof instance !== 'object') throw new Error('Plugin did not export an object');
+                if (instance.manifest && typeof instance.manifest === 'object'
+                    && Object.prototype.hasOwnProperty.call(instance.manifest, 'apiVersion')) {{ instance = __baka_v2_install(instance); }}
                 if (typeof instance.platform !== 'string' || !instance.platform.trim()
                     || instance.platform.length > 128
                     || ['__proto__', 'prototype', 'constructor'].includes(instance.platform)) {{
@@ -472,7 +498,56 @@ impl PluginHost {
                 pluginModule.exports = instance;
             }})()"#,
         );
-        self.load_script(&wrapped).await
+        self.load_script(&wrapped).await?;
+        let manifest = self
+            .eval_json("module.exports.manifest?.apiVersion === 2 ? module.exports.manifest : null")
+            .await?;
+        *self
+            .v2
+            .capabilities
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = manifest["capabilities"]
+            .as_array()
+            .map(|caps| {
+                caps.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.v2
+            .enabled
+            .store(!manifest.is_null(), Ordering::Release);
+        Ok(())
+    }
+
+    /// Load a V2 CommonJS export in the native SDK profile. Source authors
+    /// declare exports synchronously; async work belongs inside handlers.
+    pub async fn load_v2_script(&self, source: &str) -> Result<()> {
+        let wrapped = format!(
+            r#"(() => {{
+            (function(module,exports) {{ 'use strict'; {source}
+            }})(module,module.exports);
+            const plugin=module.exports.default || module.exports;
+            module.exports=__baka_v2_install(plugin);
+            module.loaded=true;
+        }})()"#
+        );
+        self.load_script(&wrapped).await?;
+        let manifest = self.eval_json("module.exports.manifest").await?;
+        *self
+            .v2
+            .capabilities
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = manifest["capabilities"]
+            .as_array()
+            .map(|caps| {
+                caps.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.v2.enabled.store(true, Ordering::Release);
+        Ok(())
     }
 
     /// Load a script following the baka-plugins loader convention.
@@ -566,6 +641,38 @@ impl PluginHost {
         name: &str,
         args: &[serde_json::Value],
     ) -> Result<serde_json::Value> {
+        if self.v2.enabled.load(Ordering::Acquire) {
+            let call = self.v2.prepare(name, args, self.id.as_str())?;
+            let mut result = self
+                .run(self.call_entry_inner(
+                    &format!("v2:{}", call.capability),
+                    std::slice::from_ref(&call.request),
+                ))
+                .await?;
+            if call.capability == "collections.members"
+                && call.needs_legacy_metadata()
+                && call.request["cursor"].is_null()
+                && result.get("entity").is_none()
+                && self
+                    .v2
+                    .capabilities
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .iter()
+                    .any(|cap| cap == "collections.get")
+            {
+                let entity = self
+                    .run(self.call_entry_inner(
+                        "v2:collections.get",
+                        &[serde_json::json!({"entity":call.request["entity"]})],
+                    ))
+                    .await?;
+                if result.is_object() && !entity.is_null() {
+                    result["entity"] = entity;
+                }
+            }
+            return self.v2.finish(call, result, self.id.as_str());
+        }
         // Lyric providers may index traditional and simplified titles separately.
         // Preserve the caller's exact keyword for explicit lyric searches.
         if name == "search"

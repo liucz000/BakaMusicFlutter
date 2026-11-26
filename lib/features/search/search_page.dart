@@ -81,6 +81,9 @@ class _SearchPageState extends State<SearchPage> {
 
   List<String> get _searchablePlatforms =>
       _discovery.searchablePlatforms(_kind, forLyrics: widget.selectLyric);
+
+  String _platformLabel(String platform) =>
+      _bridge.pluginFor(platform)?.displayName ?? platform;
   @override
   void initState() {
     super.initState();
@@ -493,7 +496,7 @@ class _SearchPageState extends State<SearchPage> {
               Padding(
                 padding: const EdgeInsets.only(left: 4, bottom: 10),
                 child: Text(
-                  tr("来自 {0}", [_platform]),
+                  tr("来自 {0}", [_platformLabel(_platform)]),
                   style: TextStyle(
                     fontSize: 12,
                     color: colors.onSurfaceVariant,
@@ -735,7 +738,7 @@ class _SearchPageState extends State<SearchPage> {
             for (final kind in SearchKind.values)
               BakaMenuItem('kind:${kind.key}', kind.label),
           for (final platform in platforms)
-            BakaMenuItem('platform:$platform', platform),
+            BakaMenuItem('platform:$platform', _platformLabel(platform)),
         ],
         onSelected: (value) {
           if (value.startsWith('kind:')) {
@@ -927,7 +930,10 @@ class _SearchPageState extends State<SearchPage> {
                                   ),
                                   secondary: true,
                                   controller: _platformScroll,
-                                  labels: {for (final p in platforms) p: p},
+                                  labels: {
+                                    for (final p in platforms)
+                                      p: _platformLabel(p),
+                                  },
                                   selected: _platform,
                                   onSelected: (p) {
                                     if (p != _platform) _select(platform: p);
@@ -957,7 +963,7 @@ class _SearchPageState extends State<SearchPage> {
                               children: [
                                 Expanded(
                                   child: Text(
-                                    '${tr('“{0}” · {1} 个结果', [_submitted, _items.length])}${compact && _platform.isNotEmpty ? ' · $_platform' : ''}',
+                                    '${tr('“{0}” · {1} 个结果', [_submitted, _items.length])}${compact && _platform.isNotEmpty ? ' · ${_platformLabel(_platform)}' : ''}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(

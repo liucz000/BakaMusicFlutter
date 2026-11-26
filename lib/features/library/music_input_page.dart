@@ -183,7 +183,7 @@ class _MusicInputPageState extends State<MusicInputPage> {
                     maxHeight: (AdaptiveLayout.of(context).visibleHeight - 16)
                         .clamp(0, 600),
                     title: tr("来源插件"),
-                    items: [for (final plugin in plugins) plugin.platform],
+                    items: [for (final plugin in plugins) plugin.displayName],
                     selectedIndex: plugins
                         .indexWhere((p) => p.id == _selected)
                         .clamp(0, plugins.length - 1),

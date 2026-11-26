@@ -43,13 +43,12 @@ fn input(args: &[Value], limit: usize) -> Result<String, String> {
 
 pub async fn import(host: &PluginHost, platform: &str, args: &[Value]) -> Result<Value, String> {
     let input = input(args, 1000)?;
-    let result = tokio::time::timeout(
+    let (result, v2) = tokio::time::timeout(
         std::time::Duration::from_secs(120),
-        host.call_entry("importMusicSheet", &[json!(input)]),
+        import_result(host, &input),
     )
     .await
-    .map_err(|_| "Playlist import timed out".to_owned())?
-    .map_err(|e| e.to_string())?;
+    .map_err(|_| "Playlist import timed out".to_owned())??;
     let syncing = args.get(1).is_some_and(|options| options["sync"] == true);
     if syncing {
         let tracks = result
@@ -68,12 +67,121 @@ pub async fn import(host: &PluginHost, platform: &str, args: &[Value]) -> Result
             return Err("Incomplete or invalid playlist snapshot".into());
         }
     }
-    normalize_sheet_impl(result, platform, &input, syncing)
+    normalize_sheet_impl(result, platform, &input, syncing, v2)
+}
+
+async fn import_result(host: &PluginHost, input: &str) -> Result<(Value, bool), String> {
+    let v2 = host
+        .eval_json("module.exports.manifest?.apiVersion === 2")
+        .await
+        .map_err(|e| e.to_string())?;
+    if v2 != true {
+        return host
+            .call_entry("importMusicSheet", &[json!(input)])
+            .await
+            .map(|value| (value, false))
+            .map_err(|e| e.to_string());
+    }
+    let mut entity = host
+        .call_entry("v2:links.resolve", &[json!({"url":input})])
+        .await
+        .map_err(|e| e.to_string())?;
+    if !entity.is_object()
+        || text(&entity["id"]).is_none()
+        || matches!(entity["type"].as_str(), Some("music" | "track"))
+    {
+        return Err("V2 link did not resolve to a collection".into());
+    }
+    // Only an explicit import/refresh enumerates a collection. Ordinary
+    // collection browsing retains the provider's lazy cursor pages.
+    let mut cursor = Value::Null;
+    let mut cursors = std::collections::HashSet::new();
+    let mut identities = std::collections::HashSet::new();
+    let mut tracks = Vec::new();
+    let mut received = 0usize;
+    let mut total = None;
+    let mut revisions = serde_json::Map::new();
+    for field in ["revision", "accountRevision", "sourceRevision"] {
+        if let Some(value) = entity.get(field) {
+            revisions.insert(field.into(), value.clone());
+        }
+    }
+    for _ in 0..1000 {
+        let page = host
+            .call_entry(
+                "v2:collections.members",
+                &[json!({
+                    "entity":entity,"kind":"music","cursor":cursor,"limit":100
+                })],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Some(value) = page.get("total").and_then(Value::as_u64) {
+            if total.is_some_and(|previous| previous != value) {
+                return Err("V2 collection total changed during import".into());
+            }
+            total = Some(value);
+        }
+        for field in ["revision", "accountRevision", "sourceRevision"] {
+            if let Some(value) = page.get(field) {
+                if revisions
+                    .get(field)
+                    .is_some_and(|previous| previous != value)
+                {
+                    return Err("V2 collection revision changed during import".into());
+                }
+                revisions.insert(field.into(), value.clone());
+            }
+        }
+        let items = page["items"]
+            .as_array()
+            .ok_or("Invalid V2 collection page")?;
+        received = received.saturating_add(items.len());
+        if received > 100_000 {
+            return Err("V2 playlist import exceeds 100000 items".into());
+        }
+        let before = identities.len();
+        for item in items {
+            let id = track_identity(item, true).ok_or("Invalid V2 collection member")?;
+            if identities.insert(id) {
+                tracks.push(item.clone());
+            }
+        }
+        match page.get("nextCursor") {
+            Some(Value::Null) => {
+                if total.is_some_and(|expected| expected != tracks.len() as u64) {
+                    return Err("Incomplete V2 collection snapshot".into());
+                }
+                entity["musicList"] = json!(tracks);
+                entity["isEnd"] = json!(true);
+                return Ok((entity, true));
+            }
+            Some(Value::String(next)) if !next.is_empty() => {
+                if identities.len() == before || !cursors.insert(next.clone()) {
+                    return Err("V2 collection pagination made no progress".into());
+                }
+                cursor = json!(next);
+            }
+            _ => return Err("Invalid V2 collection cursor".into()),
+        }
+    }
+    Err("V2 playlist import exceeds 1000 pages".into())
 }
 
 #[cfg(test)]
 fn normalize_sheet(result: Value, platform: &str, input: &str) -> Result<Value, String> {
-    normalize_sheet_impl(result, platform, input, false)
+    normalize_sheet_impl(result, platform, input, false, false)
+}
+
+fn track_identity(item: &Value, typed: bool) -> Option<String> {
+    if !item.is_object() || text(&item["id"]).is_none() {
+        return None;
+    }
+    if typed {
+        Some(json!([item.get("source"), item["id"]]).to_string())
+    } else {
+        text(&item["id"])
+    }
 }
 
 fn normalize_sheet_impl(
@@ -81,6 +189,7 @@ fn normalize_sheet_impl(
     platform: &str,
     input: &str,
     allow_empty: bool,
+    typed_ids: bool,
 ) -> Result<Value, String> {
     let mut sheet = result.as_object().cloned().unwrap_or_default();
     let list = result
@@ -90,7 +199,7 @@ fn normalize_sheet_impl(
     let mut seen = std::collections::HashSet::new();
     let mut tracks = Vec::new();
     for item in list {
-        let Some(id) = text(&item["id"]) else {
+        let Some(id) = track_identity(item, typed_ids) else {
             continue;
         };
         if !item.is_object() || !seen.insert(id) {

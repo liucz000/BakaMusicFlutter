@@ -82,6 +82,8 @@ mod plugin_call;
 mod plugin_call_tests;
 mod plugin_lifecycle;
 mod plugin_source_request;
+#[cfg(test)]
+mod plugin_v2_tests;
 mod quality_request;
 mod realtime_pv;
 mod realtime_pv_audio;
@@ -235,6 +237,10 @@ fn source_looks_like_lx(source: &str) -> bool {
     .any(|signal| source.contains(signal))
 }
 
+fn source_is_v2(source: &str) -> bool {
+    source.trim_start_matches('\u{feff}').lines().next() == Some("// @baka-provider 2")
+}
+
 fn load_host_as_kind(
     rt: &tokio::runtime::Runtime,
     id: &str,
@@ -245,23 +251,48 @@ fn load_host_as_kind(
     network: baka_plugin_host::lx_network::LxNetwork,
     lease: &plugin_lifecycle::Lease,
 ) -> Result<Arc<PluginHost>, String> {
+    let lean_v2 = source_is_v2(source);
+    if lean_v2 && kind != PluginKind::Native {
+        return Err("V2 provider cannot be loaded as LX".into());
+    }
     let host = Arc::new(
-        rt.block_on(PluginHost::new_with_network(id, network))
-            .map_err(|e| format!("host for {id}: {e}"))?,
+        rt.block_on(async {
+            if lean_v2 {
+                PluginHost::new_v2_with_network(id, network).await
+            } else {
+                PluginHost::new_with_network(id, network).await
+            }
+        })
+        .map_err(|e| format!("host for {id}: {e}"))?,
     );
     lease.observe(&host)?;
     let vars: serde_json::Value = serde_json::from_str(variables).map_err(|e| e.to_string())?;
     if !vars.is_object() {
         return Err("Plugin variables must be an object".into());
     }
-    let environment = format!(
-        "globalThis.env = {{userVariables:{}, getUserVariables() {{ return this.userVariables; }}, os:{}, appVersion:'0.1.0', lang:'zh-CN'}}; globalThis.process={{env:globalThis.env,platform:env.os,version:env.appVersion}}; globalThis.__musicfree_require=globalThis.require;",
-        vars,
-        serde_json::json!(std::env::consts::OS)
-    );
+    let environment = if lean_v2 {
+        format!(
+            "globalThis.env = {{userVariables:{},os:{},appVersion:'0.1.0',lang:'zh-CN'}};",
+            vars,
+            serde_json::json!(std::env::consts::OS)
+        )
+    } else {
+        format!(
+            "globalThis.env = {{userVariables:{}, getUserVariables() {{ return this.userVariables; }}, os:{}, appVersion:'0.1.0', lang:'zh-CN'}}; globalThis.process={{env:globalThis.env,platform:env.os,version:env.appVersion}}; globalThis.__musicfree_require=globalThis.require;",
+            vars,
+            serde_json::json!(std::env::consts::OS)
+        )
+    };
     rt.block_on(host.eval(&environment))
         .map_err(|e| e.to_string())?;
-    if kind == PluginKind::Lx {
+    if lean_v2 {
+        rt.block_on(host.load_v2_script(source))
+            .map_err(|e| format!("load V2 {id}: {e}"))?;
+        // The SDK captured settings during installation. Keep compatibility
+        // globals out of the provider's subsequent handler execution.
+        rt.block_on(host.eval("delete globalThis.env"))
+            .map_err(|e| e.to_string())?;
+    } else if kind == PluginKind::Lx {
         rt.block_on(host.load_lx_script(source, id))
             .map_err(|e| format!("load LX {id}: {e}"))?;
     } else {
@@ -316,6 +347,13 @@ fn load_host(
         )
         .map(|host| (host, kind))
     };
+    if source_is_v2(source) {
+        return match requested_kind {
+            "auto" | "native" => load(PluginKind::Native),
+            "lx" => Err("V2 provider cannot be loaded as LX".into()),
+            other => Err(format!("Unsupported plugin kind: {other}")),
+        };
+    }
     match requested_kind {
         "native" => load(PluginKind::Native),
         "lx" => load(PluginKind::Lx),
@@ -657,7 +695,7 @@ fn host_metadata(
     src_url: &str,
 ) -> Result<serde_json::Value, String> {
     let mut metadata = rt.block_on(host.eval_json(
-        "(() => { const p = module.exports; if (!p || (typeof p !== 'object' && typeof p !== 'function')) throw new Error('Plugin exports are missing'); return { platform:p.platform, version:p.version || '', author:p.author || '', description:p.description || '', hints:p.hints || {}, kind:p.kind || 'native', sources:p.sources || {}, supportedSearchType:p.supportedSearchType ?? null, supportedQualities:p.supportedQualities || [], userVariables:p.userVariables || [], methods:Object.keys(p).filter(k => typeof p[k] === 'function') }; })()"
+        "(() => { const p = module.exports; if (!p || (typeof p !== 'object' && typeof p !== 'function')) throw new Error('Plugin exports are missing'); const m = p.manifest && p.manifest.apiVersion === 2 ? p.manifest : null; return { apiVersion:m ? 2 : 1, providerId:m ? m.id : p.platform, displayName:m ? m.name : (p.name || p.platform), manifest:m, capabilities:m ? m.capabilities : [], platform:p.platform, version:p.version || '', author:p.author || '', description:p.description || '', hints:p.hints || {}, kind:p.kind || 'native', sources:p.sources || {}, supportedSearchType:p.supportedSearchType ?? null, supportedQualities:p.supportedQualities || [], userVariables:p.userVariables || [], methods:Object.keys(p).filter(k => typeof p[k] === 'function') }; })()"
     )).map_err(|e| format!("catalog for {id}: {e}"))?;
     metadata["id"] = serde_json::json!(id);
     metadata["hints"] = music_input::normalize_hints(&metadata["hints"]);
@@ -777,6 +815,13 @@ unsafe fn reload_plugins_impl(
         .map_err(|e| format!("bad plugins_json: {e}"))?;
     let lease = plugin_registry_lease(engine, &plugins)?;
     let _operation = engine.operation.lock().unwrap_or_else(|p| p.into_inner());
+    let installed: HashMap<_, _> = engine
+        .hosts
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .iter()
+        .map(|(id, slot)| (id.clone(), slot.metadata.clone()))
+        .collect();
     // Array input retains the enabled-registry ABI. Production sends the full
     // persisted registry plus an activation intent; Rust owns LX exclusivity.
     let mut update = if plugins.is_object() {
@@ -871,6 +916,9 @@ unsafe fn reload_plugins_impl(
     // Preserve input-order error precedence, including duplicate platforms.
     for outcome in stage.results {
         let plugin = outcome?;
+        if let Some(previous) = installed.get(&plugin.id) {
+            plugin_activation::validate_provider_identity(previous, &plugin.metadata)?;
+        }
         if let Some(update) = &mut update {
             update.validate_metadata(&plugin.id, &plugin.metadata)?;
             update.remember_metadata(&plugin.id, &plugin.metadata);

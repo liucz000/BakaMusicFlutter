@@ -49,11 +49,35 @@ pub(super) fn cached_metadata(source: &PendingPlugin) -> Option<Value> {
             .as_str()
             .is_none_or(|s| s.trim().is_empty())
         || !metadata["methods"].is_array()
+        || !valid_v2_metadata(metadata)
         || cached["digest"].as_str()? != fingerprint(source, metadata)
     {
         return None;
     }
     Some(metadata.clone())
+}
+
+fn valid_v2_metadata(metadata: &Value) -> bool {
+    if metadata["apiVersion"] != 2 {
+        return metadata["manifest"]["apiVersion"] != 2;
+    }
+    let manifest = &metadata["manifest"];
+    metadata["kind"] == "native"
+        && manifest["apiVersion"] == 2
+        && manifest["id"]
+            .as_str()
+            .is_some_and(|id| !id.trim().is_empty())
+        && manifest["name"]
+            .as_str()
+            .is_some_and(|name| !name.trim().is_empty())
+        && metadata["platform"] == manifest["id"]
+        && metadata["providerId"] == manifest["id"]
+        && metadata["displayName"] == manifest["name"]
+        && metadata["version"] == manifest["version"]
+        && metadata["capabilities"] == manifest["capabilities"]
+        && manifest["capabilities"]
+            .as_array()
+            .is_some_and(|items| items.iter().all(Value::is_string))
 }
 
 impl RegisteredPlugin {
@@ -331,5 +355,36 @@ mod tests {
             load_pending(&rt, &stale, true).unwrap().host.state()["state"],
             "ready"
         );
+    }
+
+    #[test]
+    fn v2_snapshot_rejects_inconsistent_manifest_even_with_matching_digest() {
+        let mut p = source();
+        let metadata = json!({
+            "id":"test", "srcUrl":"", "kind":"native", "methods":["search"],
+            "apiVersion":2, "platform":"example.provider", "providerId":"example.provider",
+            "displayName":"Example", "version":"1.0.0", "capabilities":["search"],
+            "manifest":{"apiVersion":2,"id":"example.provider","name":"Example","version":"1.0.0","capabilities":["search"]}
+        });
+        p.snapshot = Some(snapshot(&p, &metadata));
+        assert!(cached_metadata(&p).is_some());
+        for field in [
+            "apiVersion",
+            "platform",
+            "providerId",
+            "displayName",
+            "version",
+            "capabilities",
+            "kind",
+        ] {
+            let mut invalid = metadata.clone();
+            invalid[field] = Value::Null;
+            p.snapshot = Some(snapshot(&p, &invalid));
+            assert!(cached_metadata(&p).is_none(), "{field}");
+        }
+        let mut invalid = metadata;
+        invalid["manifest"]["id"] = json!("other.provider");
+        p.snapshot = Some(snapshot(&p, &invalid));
+        assert!(cached_metadata(&p).is_none());
     }
 }

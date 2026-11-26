@@ -7,6 +7,7 @@ pub(super) struct RegistryUpdate {
     pub plugins: Vec<Value>,
     imported: Option<(String, bool)>,
     expected_lx_name: Option<String>,
+    expected_provider_id: Option<String>,
     toggled_on: Option<String>,
     // None keeps the first enabled LX. Some(None) explicitly selects none.
     preferred_lx: Option<Option<String>>,
@@ -51,6 +52,9 @@ impl RegistryUpdate {
             plugins,
             imported,
             expected_lx_name: activation["import"]["expectedLxName"]
+                .as_str()
+                .map(str::to_owned),
+            expected_provider_id: activation["import"]["expectedProviderId"]
                 .as_str()
                 .map(str::to_owned),
             toggled_on: None,
@@ -104,6 +108,23 @@ impl RegistryUpdate {
     }
 
     pub fn validate_metadata(&self, id: &str, metadata: &Value) -> Result<(), String> {
+        // Persisted metadata also protects disabled providers, which have no
+        // running slot. A display-name change is allowed; identity is stable.
+        if let Some(plugin) = self.plugins.iter().find(|p| p["platform"] == id)
+            && let Some(raw) = plugin["metadata"].as_str()
+            && let Ok(previous) = serde_json::from_str::<Value>(raw)
+        {
+            validate_provider_identity(&previous, metadata)?;
+        }
+        if self
+            .imported
+            .as_ref()
+            .is_some_and(|(imported, _)| imported == id)
+            && let Some(expected) = &self.expected_provider_id
+            && (metadata["apiVersion"] != 2 || metadata["providerId"] != *expected)
+        {
+            return Err("V2 update provider id does not match installed plugin".into());
+        }
         if self
             .imported
             .as_ref()
@@ -159,6 +180,18 @@ impl RegistryUpdate {
             .iter()
             .any(|p| p["platform"] == id && enabled(p))
     }
+}
+
+pub(super) fn validate_provider_identity(
+    previous: &Value,
+    candidate: &Value,
+) -> Result<(), String> {
+    if previous["apiVersion"] == 2
+        && (candidate["apiVersion"] != 2 || candidate["providerId"] != previous["providerId"])
+    {
+        return Err("V2 update provider id does not match installed plugin".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

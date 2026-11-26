@@ -96,6 +96,23 @@ pub(crate) fn install_scoped(
     Ok(())
 }
 
+/// Native services only: no npm/CommonJS compatibility packages or LX runtime.
+pub(crate) fn install_v2_scoped(
+    ctx: &Ctx<'_>,
+    network: crate::lx_network::LxNetwork,
+    scopes: crate::call_scope::CallScopes,
+) -> Result<()> {
+    let install = || -> rquickjs::Result<()> {
+        js::install_baka_namespace(ctx)?;
+        install_crypto(ctx)?;
+        install_misc(ctx)?;
+        HttpShim::with_network(network).install_scoped(ctx, scopes)?;
+        ctx.eval::<(), _>(include_str!("../v2_bridge.js"))?;
+        Ok(())
+    };
+    install().map_err(|e| BakaError::js("<v2-sdk>", e.to_string()))
+}
+
 /// Map a host-side error to a raised JS exception with the message intact.
 fn raise(ctx: &Ctx<'_>, err: BakaError) -> rquickjs::Error {
     Exception::throw_message(ctx, &err.to_string())

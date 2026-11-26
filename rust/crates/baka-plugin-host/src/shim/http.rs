@@ -52,6 +52,8 @@ struct HttpConfig {
     #[serde(default)]
     want_bytes: bool,
     #[serde(default)]
+    want_text: bool,
+    #[serde(default)]
     max_redirects: Option<usize>,
 }
 
@@ -252,7 +254,7 @@ impl HttpShim {
         if config.want_bytes {
             kind = "bytes";
             data = hex::encode(&bytes).into();
-        } else if content_type.contains("json") || looks_like_json(&bytes) {
+        } else if !config.want_text && (content_type.contains("json") || looks_like_json(&bytes)) {
             // Content-type json is axios behavior. The lookalike fallback is
             // needed because several real endpoints (netease weapi, at least)
             // ship a JSON body as text/plain — the scripts index straight

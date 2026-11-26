@@ -786,9 +786,18 @@ class RustBridge {
         : {identityId(kind)};
     // Reuse IDs created by the former Dart-side detector when an existing
     // import is updated in automatic mode.
-    var old = _installed
-        .where((plugin) => candidateIds.contains(plugin['platform']))
-        .firstOrNull;
+    var old = _installed.where((plugin) {
+      if (candidateIds.contains(plugin['platform'])) return true;
+      // Stable V2 IDs survive an import from a renamed file or new URL. Match
+      // the latest locator too, so its next update retains identity checks.
+      if (installedPluginInfo(plugin['platform']!)?.apiVersion != 2) {
+        return false;
+      }
+      return (kind == 'auto' || kind == plugin['kind']) &&
+          (srcUrl.isNotEmpty
+              ? plugin['srcUrl'] == srcUrl
+              : (plugin['srcUrl'] ?? '').isEmpty && plugin['name'] == name);
+    }).firstOrNull;
     final lxName = _lxPluginName(source, name, kind);
     old ??= lxName == null
         ? null
@@ -827,6 +836,8 @@ class RustBridge {
             'isNew': existing == null,
             if (previousInfo?.kind == 'lx')
               'expectedLxName': previousInfo!.platform,
+            if (previousInfo?.apiVersion == 2)
+              'expectedProviderId': previousInfo!.providerId,
           },
         },
       );
@@ -1797,7 +1808,24 @@ class RustBridge {
     return const LyricText(rawLrc: '');
   }
 
-  /// 通用入口调用（歌词等后续功能走这里）。
+  /// Invoke a declared V2 capability using its canonical named request.
+  Future<Object?> callProviderCapability(
+    String platform,
+    String capability,
+    Map<String, Object?> request, {
+    Map<String, dynamic>? workspacePermit,
+  }) {
+    final provider = pluginFor(platform);
+    if (provider?.apiVersion != 2 ||
+        !provider!.capabilities.contains(capability)) {
+      throw UnsupportedError('Provider does not declare $capability');
+    }
+    return callEntry(platform, 'v2:$capability', [
+      request,
+    ], workspacePermit: workspacePermit);
+  }
+
+  /// Positional compatibility entry; V2 callers use [callProviderCapability].
   Future<Object?> callEntry(
     String platform,
     String entry,
@@ -2047,10 +2075,22 @@ class PluginCatalogItem {
     this.userVariables = const [],
     this.supportedSearchTypes = const [],
     this.searchTypesDeclared = false,
-  });
+    this.apiVersion = 1,
+    String? providerId,
+    String? displayName,
+    this.capabilities = const [],
+    this.manifest = const {},
+  }) : _providerId = providerId ?? platform,
+       _displayName = displayName ?? platform;
 
   final String id;
   final String platform;
+  final int apiVersion;
+  final String _providerId, _displayName;
+  final List<String> capabilities;
+  final Map<String, dynamic> manifest;
+  String get providerId => _providerId;
+  String get displayName => _displayName;
   final String version;
   final String srcUrl;
   final String kind, author, description;
@@ -2061,39 +2101,50 @@ class PluginCatalogItem {
   final bool searchTypesDeclared;
   final List<Map<String, dynamic>> userVariables;
 
-  factory PluginCatalogItem.fromJson(Map<String, dynamic> json) =>
-      PluginCatalogItem(
-        id: json['id'].toString(),
-        platform: json['platform'].toString(),
-        version: json['version'].toString(),
-        srcUrl: json['srcUrl']?.toString() ?? '',
-        kind: json['kind']?.toString() ?? 'native',
-        author: json['author']?.toString() ?? '',
-        description: json['description']?.toString() ?? '',
-        hints:
-            (json['hints'] as Map?)?.map(
-              (key, value) =>
-                  MapEntry(key.toString(), (value as List).cast<String>()),
-            ) ??
-            const {},
-        sources: (json['sources'] as Map?)?.cast<String, dynamic>() ?? {},
-        methods: (json['methods'] as List?)?.cast<String>() ?? [],
-        supportedSearchTypes:
-            (json['supportedSearchType'] as List?)?.cast<String>() ?? const [],
-        searchTypesDeclared: json['supportedSearchType'] is List,
-        userVariables:
-            (json['userVariables'] as List?)
-                ?.whereType<Map>()
-                .map((v) => v.cast<String, dynamic>())
-                .toList() ??
-            [],
-        supportedQualities:
-            (json['supportedQualities'] as List?)?.cast<String>() ?? [],
-      );
+  factory PluginCatalogItem.fromJson(
+    Map<String, dynamic> json,
+  ) => PluginCatalogItem(
+    id: json['id'].toString(),
+    platform: json['platform'].toString(),
+    apiVersion: json['apiVersion'] is int ? json['apiVersion'] as int : 1,
+    providerId: json['providerId'] as String?,
+    displayName: json['displayName'] as String?,
+    capabilities: (json['capabilities'] as List?)?.cast<String>() ?? const [],
+    manifest: (json['manifest'] as Map?)?.cast<String, dynamic>() ?? const {},
+    version: json['version'].toString(),
+    srcUrl: json['srcUrl']?.toString() ?? '',
+    kind: json['kind']?.toString() ?? 'native',
+    author: json['author']?.toString() ?? '',
+    description: json['description']?.toString() ?? '',
+    hints:
+        (json['hints'] as Map?)?.map(
+          (key, value) =>
+              MapEntry(key.toString(), (value as List).cast<String>()),
+        ) ??
+        const {},
+    sources: (json['sources'] as Map?)?.cast<String, dynamic>() ?? {},
+    methods: (json['methods'] as List?)?.cast<String>() ?? [],
+    supportedSearchTypes:
+        (json['supportedSearchType'] as List?)?.cast<String>() ?? const [],
+    searchTypesDeclared: json['supportedSearchType'] is List,
+    userVariables:
+        (json['userVariables'] as List?)
+            ?.whereType<Map>()
+            .map((v) => v.cast<String, dynamic>())
+            .toList() ??
+        [],
+    supportedQualities:
+        (json['supportedQualities'] as List?)?.cast<String>() ?? [],
+  );
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'platform': platform,
+    'apiVersion': apiVersion,
+    'providerId': providerId,
+    'displayName': displayName,
+    'capabilities': capabilities,
+    'manifest': manifest,
     'version': version,
     'srcUrl': srcUrl,
     'kind': kind,

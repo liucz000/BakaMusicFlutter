@@ -10,6 +10,7 @@ mod http_client;
 mod lifecycle;
 pub mod lx_network;
 pub mod shim;
+mod v2;
 pub mod workspace_transport;
 
 pub use host::{PluginHost, ScriptId};
