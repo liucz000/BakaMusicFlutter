@@ -1,0 +1,12 @@
+{
+  "id": "restore-v2-authoring-metadata",
+  "title": "Make author attribution explicit in V2 templates, types and publication checker",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "plugins",
+  "currentPhase": "completed",
+  "nextAction": "Archived with publication metadata correction",
+  "createdAt": "2026-11-26T14:48:55.134216+00:00",
+  "branch": "main"
+}
