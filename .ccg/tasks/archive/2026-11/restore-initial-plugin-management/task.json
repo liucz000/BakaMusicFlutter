@@ -1,0 +1,12 @@
+{
+  "id": "restore-initial-plugin-management",
+  "title": "Restore plugin management page to first redesign",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived",
+  "createdAt": "2026-11-27T18:10:23.2328489Z",
+  "branch": "main"
+}

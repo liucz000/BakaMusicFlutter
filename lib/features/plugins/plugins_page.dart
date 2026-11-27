@@ -406,7 +406,7 @@ class _PluginsPageState extends State<PluginsPage> {
   }
 
   Widget _batchControls() => Padding(
-    padding: const EdgeInsets.only(top: 8),
+    padding: const EdgeInsets.only(top: 12),
     child: Row(
       children: [
         Expanded(
@@ -741,7 +741,7 @@ class _PluginsPageState extends State<PluginsPage> {
     }
   }
 
-  Widget _pluginItem(Map<String, String> item, int index) {
+  Widget _pluginCard(Map<String, String> item, int index) {
     final colors = Theme.of(context).colorScheme;
     final id = item['id']!;
     final legacy = item['requiresUpgrade'] == 'true';
@@ -750,17 +750,13 @@ class _PluginsPageState extends State<PluginsPage> {
         !legacy && (_optimisticEnabled[id] ?? (item['enabled'] != 'false'));
     final isResolver = item['kind'] == 'resolver';
     final name = p?.displayName ?? item['name'] ?? id;
-    final selected = _selected.contains(id);
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 24),
-      padding: const EdgeInsets.fromLTRB(0, 12, 0, 8),
+      padding: const EdgeInsets.fromLTRB(0, 20, 0, 10),
       decoration: BoxDecoration(
-        color: selected
-            ? colors.primary.withValues(alpha: .07)
-            : Colors.transparent,
         border: Border(
           bottom: BorderSide(
-            color: colors.outlineVariant.withValues(alpha: .35),
+            color: colors.outlineVariant.withValues(alpha: .5),
           ),
         ),
       ),
@@ -803,7 +799,7 @@ class _PluginsPageState extends State<PluginsPage> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 16,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -843,8 +839,7 @@ class _PluginsPageState extends State<PluginsPage> {
               child: TextButton.icon(
                 key: ValueKey('plugin-resolver-${p!.id}'),
                 style: TextButton.styleFrom(
-                  foregroundColor: colors.primary,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  padding: EdgeInsets.zero,
                   minimumSize: const Size(44, 44),
                 ),
                 onPressed: _busy || _selecting
@@ -860,7 +855,7 @@ class _PluginsPageState extends State<PluginsPage> {
             ),
           if (p?.description.isNotEmpty ?? false)
             Padding(
-              padding: const EdgeInsets.only(top: 4),
+              padding: const EdgeInsets.only(top: 12),
               child: Text(
                 p!.description,
                 maxLines: 2,
@@ -874,7 +869,7 @@ class _PluginsPageState extends State<PluginsPage> {
             ),
           if (legacy)
             Padding(
-              padding: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.only(top: 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -904,7 +899,7 @@ class _PluginsPageState extends State<PluginsPage> {
             ),
           if (!legacy && (item['error']?.isNotEmpty ?? false))
             Padding(
-              padding: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.only(top: 10),
               child: Text(
                 item['error']!,
                 maxLines: 2,
@@ -1223,14 +1218,39 @@ class _PluginsPageState extends State<PluginsPage> {
                                   child: Padding(
                                     padding: EdgeInsets.fromLTRB(
                                       24,
-                                      compact ? 4 : 12,
+                                      compact ? 4 : 24,
                                       24,
-                                      8,
+                                      16,
                                     ),
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
+                                        if (!compact && !_selecting) ...[
+                                          Text(
+                                            (_sectionKind == 'resolver'
+                                                ? tr('LX解析')
+                                                : tr('你的音乐来源')),
+                                            style: const TextStyle(
+                                              fontSize: 30,
+                                              height: 1.2,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: -1,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                          Text(
+                                            (_sectionKind == 'resolver'
+                                                ? tr('为已有的音乐来源添加播放解析')
+                                                : tr('添加音乐来源，选择喜欢的播放解析。')),
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              height: 1.5,
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 28),
+                                        ],
                                         SizedBox(
                                           width: double.infinity,
                                           child: SegmentedButton<String>(
@@ -1269,6 +1289,17 @@ class _PluginsPageState extends State<PluginsPage> {
                                             onSelectionChanged: (v) => setState(
                                               () => _sectionKind = v.first,
                                             ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 14),
+                                        Text(
+                                          _sectionKind == 'resolver'
+                                              ? tr('为已有音乐来源提供播放解析，可在音乐插件中选择。')
+                                              : tr('搜索歌曲、浏览歌单，从这里开始。'),
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            height: 1.5,
+                                            color: colors.onSurfaceVariant,
                                           ),
                                         ),
                                       ],
@@ -1341,13 +1372,7 @@ class _PluginsPageState extends State<PluginsPage> {
                                   itemCount: visible.length,
                                   proxyDecorator: (child, index, animation) =>
                                       Material(
-                                        color: colors.surface,
-                                        elevation: 2,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                        ),
+                                        color: colors.surfaceContainerLow,
                                         child: child,
                                       ),
                                   onReorderItem: (oldIndex, newIndex) =>
@@ -1362,7 +1387,7 @@ class _PluginsPageState extends State<PluginsPage> {
                                     key: visible[i]['requiresUpgrade'] == 'true'
                                         ? ValueKey(('legacy', visible[i]['id']))
                                         : ValueKey(visible[i]['id']),
-                                    child: _pluginItem(visible[i], i),
+                                    child: _pluginCard(visible[i], i),
                                   ),
                                 ),
                                 SliverToBoxAdapter(
