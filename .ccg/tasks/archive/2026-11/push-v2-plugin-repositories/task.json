@@ -1,0 +1,27 @@
+{
+  "id": "push-v2-plugin-repositories",
+  "title": "推送 V2 插件开发任务涉及的全部仓库并更新远程引用",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "documentation-delivery",
+  "currentPhase": "completed",
+  "nextAction": "完成；本归档提交最后推送并核对",
+  "createdAt": "2026-11-28T04:00:00Z",
+  "branch": "main",
+  "authorization": "User explicitly requested 全部推送 after reviewing the three repository commits.",
+  "externalReview": "Skipped under the machine-wide prohibition on external Claude calls.",
+  "completedAt": "2026-11-27T19:35:10.453292+00:00",
+  "skillRepository": "https://github.com/Zencok/baka-plugin-dev",
+  "skillVisibility": "public",
+  "commits": {
+    "baka-plugin-dev": "e00841f",
+    "BakaMusic": "2b0f1a2",
+    "BakaMusicFlutterBeforeArchive": "92c6841"
+  },
+  "ci": {
+    "run": 46057519379,
+    "conclusion": "success",
+    "jobs": 6
+  }
+}
