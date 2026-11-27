@@ -1,0 +1,13 @@
+{
+  "id": "fix-v2-discovery-platform-categories",
+  "title": "Fix V2 discovery platform labels and restore complete playlist categories",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "plugins",
+  "currentPhase": "completed",
+  "nextAction": "Archived after app 9b6ae6a and public provider ca80b8b; no push requested",
+  "createdAt": "2026-11-28T00:00:00Z",
+  "branch": "main",
+  "completedAt": "2026-11-27T20:24:44.5509840+00:00"
+}
