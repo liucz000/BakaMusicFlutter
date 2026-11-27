@@ -95,3 +95,7 @@ A new standalone FFI lookup must regenerate the Apple production header and
 RunnerTests inventory with `python scripts/ios_ffi.py generate`; verify the
 packaged Android shared library exports it. A successful host inventory check
 does not establish Apple linking, XCTest or device behavior.
+
+## Independent public and internal plugin families
+
+Public cc.baka.* and internal lyra.mesh.* providers may share sourceId catalog protocols while using different upstream request/import algorithms. Never migrate one family by copying the other. Application LX binding admission uses exact public package/source pairs and media.prepare; the generic V2 contract remains reusable. Validate generated adapters through the real SDK: strict JSON transport rejects HTML before a later parser can recover, and transformed byte-helper names must not shadow provider variables. Explicit link imports must provide a bounded snapshot/reference that collections.members can enumerate without changing imported command IDs or losing share authorization.

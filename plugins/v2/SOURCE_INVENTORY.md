@@ -2,11 +2,15 @@
 
 ## Current primary repository status (2026-11-27)
 
-The user-authorized rewrite of all seven standard providers in `D:/Github/Music/baka-plugins` is committed as `49cf879`. Packages declare `org.bakamusic.am/wy/qq/kg/kw/mg/bilibili`, kind `provider` and their `{platform}.v1` source protocol. Original authors, settings, source services and provider-specific lyric/key logic are retained. No old execution adapter is distributed. The separate untracked `apple/` source remains outside this rewrite.
+The earlier `49cf879` migration incorrectly mixed internal LyraMesh and public provider implementations. That migration was discarded: the public repository was reset to its latest V1 baseline `20bfcc9`, with a local recovery reference retained. V1 templates and source routes remain unchanged. A separate public V2 family now lives in `baka-plugins/plugins/v2`, uses `cc.baka.{am,wy,qq,kg,kw,mg,bilibili}` and starts uniformly at `1.0.0`.
 
-Validation: 104 npm tests pass, 22 optional sibling-source tests skip; all seven packages pass the canonical authoring checker and execute `media.prepare` in the actual lean QuickJS host. Local native HTTP also verifies generated Apple search authorization and page metadata. This is not production deployment, source uptime, actual account authorization or device playback evidence. See that repository's archived `v2-only-provider-system/review.md` for the capability matrix.
+Public V2 uses its own public upstream logic, including QQ uniform playlist requests and Kugou command/gcid APIs. It never imports LyraMesh internal business implementations. Distribution uses `/api/v2/subscription` and `/v2/plugins/{platform}` with optional `.json`/`.js` route aliases. Manifests retain original authors and settings; runtime HTTP/crypto/byte operations use the generic SDK. Provider import snapshots preserve source IDs and authenticated share details during native cursor enumeration. Exact public package/source pairs are the application's only external LX binding targets.
 
-The following inventory is the pre-rewrite baseline, retained to explain module coverage and attribution. Its candidate/gate language describes that inspection date; the primary code rewrite above has now occurred, while service/device validation remains separate.
+LyraMesh remains independent: `lyra.mesh.{qq,wy,kg,kw,joox,soda,soda-k}`, QQ rendered variants `.l1/.l2`, all `1.0.0`, with original internal upstream behavior. Both families use consistent multiline manifests and LF formatting. Internal providers resolve their own media.
+
+Local evidence: all seven public packages load in actual lean QuickJS; a 250-song QQ journey respects 30-item requests without gaps/duplicates, and the real FFI import enumerator preserves all 250 tracks with one upstream fixture fetch. Internal validation passes 227 Node tests including actual-host preparation and local HTTP. The public repository contains separate original-provider, source-distribution and native regression suites. These results establish local behavior, not remote service availability, authorization or device playback.
+
+The inventory below describes the preserved public baseline and feature coverage. Historical candidate/gate language is retained as source context, not a claim that public and internal providers share an implementation.
 
 Inspected locally on 2026-11-26. This is a source inventory, not evidence of running these providers or authorization to redistribute them. No provider code, credential, endpoint token or private key has been copied into this kit.
 
