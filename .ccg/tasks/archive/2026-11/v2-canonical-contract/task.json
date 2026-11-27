@@ -1,0 +1,13 @@
+{
+  "id": "v2-canonical-contract",
+  "title": "Executable V2-only identity, manifest and explicit resolver-binding contract",
+  "parent": "v2-only-plugin-system",
+  "status": "completed",
+  "complexity": "L+",
+  "risk": "high",
+  "domain": "plugins",
+  "currentPhase": "completed",
+  "nextAction": "Archived verified contract slice f9446e6; continue parent runtime/registry cutover",
+  "createdAt": "2026-11-27T05:29:58.8045531Z",
+  "branch": "main"
+}
