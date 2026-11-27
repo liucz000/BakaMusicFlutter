@@ -1454,6 +1454,10 @@ const english = <String, String>{
   "为已有的音乐来源添加播放解析": "Add playback resolvers for your music sources",
   "已移除 {0} 个插件": "Removed {0} plugins",
   "更新：成功 {0}，失败 {1}，跳过 {2}": "Update: {0} succeeded, {1} failed, {2} skipped",
+  "下拉刷新": "Pull down to refresh",
+  "松开刷新": "Release to refresh",
+  "正在刷新": "Refreshing...",
+  "刷新结束": "Refresh finished",
 };
 const traditionalChinese = <String, String>{
   "来源暂不可用，请检查插件后重试": "來源暫時無法使用，請檢查插件後重試",
@@ -2846,4 +2850,8 @@ const traditionalChinese = <String, String>{
   "为已有的音乐来源添加播放解析": "為現有的音樂來源加入播放解析",
   "已移除 {0} 个插件": "已移除 {0} 個外掛",
   "更新：成功 {0}，失败 {1}，跳过 {2}": "更新：成功 {0}，失敗 {1}，略過 {2}",
+  "下拉刷新": "下拉重新整理",
+  "松开刷新": "放開重新整理",
+  "正在刷新": "正在重新整理",
+  "刷新结束": "重新整理結束",
 };

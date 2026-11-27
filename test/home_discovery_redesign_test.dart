@@ -11,6 +11,8 @@ import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/services/plugin_discovery.dart';
 import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
+import 'package:baka_music/ui/shell/workspace_page_scaffold.dart';
+import 'package:baka_music/ui/shell/workspace_top_app_bar.dart';
 import 'package:baka_music/ui/wallpaper/wallpaper_settings.dart';
 import 'package:baka_music/ui/wallpaper/theme_wallpaper.dart';
 import 'package:flutter/material.dart';
@@ -190,6 +192,93 @@ playlists:async({tag,cursor},sdk)=>{
     expect(groups.map((group) => group.title), ['官方榜', '特色榜']);
     expect(groups.last.items.single['id'], '007');
   });
+
+  for (final dark in [false, true]) {
+    for (final size in [const Size(390, 844), const Size(844, 390)]) {
+      testWidgets('Miuix home refresh clears the header at $size dark=$dark', (
+        tester,
+      ) async {
+        await mount(
+          tester,
+          dark: dark,
+          size: size,
+          page: WorkspacePageScaffold(
+            title: 'Home',
+            subtitle: 'Discover',
+            content: (padding) => HomePage(padding: padding),
+          ),
+        );
+        final refresh = find.byType(MiuixPullToRefresh);
+        final feed = find.byKey(const PageStorageKey('discovery-home'));
+        Future<int> requestCount() async {
+          final result = await tester.runAsync(
+            () => bridge.callProviderCapability(platform, 'search', {
+              'query': 'stats',
+              'kind': 'music',
+              'cursor': null,
+              'limit': 100,
+            }),
+          ) as Map;
+          return (result['items'] as List).length;
+        }
+
+        final before = await requestCount();
+        expect(find.byType(RefreshIndicator), findsNothing);
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        // Releasing below the threshold must not issue a request.
+        await tester.dragFrom(
+          tester.getTopLeft(feed) + Offset(10, tester.getSize(feed).height / 2),
+          const Offset(0, 20),
+        );
+        await tester.pumpAndSettle();
+        expect(await requestCount(), before);
+        await tester.runAsync(
+          () => bridge.callProviderCapability(platform, 'search', {
+            'query': 'slow',
+            'kind': 'music',
+            'cursor': null,
+            'limit': 100,
+          }),
+        );
+        await tester.dragFrom(
+          tester.getTopLeft(feed) + Offset(10, tester.getSize(feed).height / 2),
+          const Offset(0, 230),
+        );
+        for (var frame = 0; frame < 120; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          if (tester.widget<MiuixPullToRefresh>(refresh).isRefreshing) break;
+        }
+        expect(tester.widget<MiuixPullToRefresh>(refresh).isRefreshing, isTrue);
+        expect(find.text('正在刷新'), findsOneWidget);
+        final circle = find.byWidgetPredicate(
+          (widget) =>
+              widget is CustomPaint &&
+              widget.painter.runtimeType.toString() ==
+                  '_RefreshIndicatorPainter',
+        );
+        final header = find.byType(WorkspaceTopAppBar);
+        if (header.evaluate().isNotEmpty) {
+          expect(
+            tester.getTopLeft(circle).dy,
+            greaterThanOrEqualTo(tester.getBottomLeft(header).dy),
+          );
+        }
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 450)),
+        );
+        await settle(tester);
+        expect(await requestCount(), before + 1);
+        expect(
+          tester.widget<MiuixPullToRefresh>(refresh).isRefreshing,
+          isFalse,
+        );
+        expect(find.text('正在刷新'), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+  }
 
   testWidgets(
     'home category picker, more page pagination and return share selection',

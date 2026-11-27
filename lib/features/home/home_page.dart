@@ -569,8 +569,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final artworkSize = compact ? 112.0 : 164.0;
     final titleGap = compact ? 8.0 : 10.0;
     _resizeCarousel(artworkSize + 14);
-    return RefreshIndicator(
-      onRefresh: _load,
+    return MiuixPullToRefresh(
+      isRefreshing: _loading,
+      onRefresh: () => unawaited(_load()),
+      // The shell already owns app-bar scrolling; only share its content inset.
+      contentPadding: widget.padding,
+      refreshTexts: [tr('下拉刷新'), tr('松开刷新'), tr('正在刷新'), tr('刷新结束')],
       child: ListView(
         key: const PageStorageKey('discovery-home'),
         physics: const AlwaysScrollableScrollPhysics(),
@@ -606,8 +610,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               ),
             ),
           ] else ...[
-            if (_loading || _categoryLoading)
-              const LinearProgressIndicator(minHeight: 2),
             if (_daily?.state == 'ready' ||
                 (!compact &&
                     (_sheets.isNotEmpty ||

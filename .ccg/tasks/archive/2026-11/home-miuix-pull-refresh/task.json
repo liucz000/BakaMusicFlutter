@@ -1,0 +1,12 @@
+{
+  "id": "home-miuix-pull-refresh",
+  "title": "Align home refresh with official Miuix and remove refresh banner",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Device visual verification when available",
+  "createdAt": "2026-11-27T17:43:30.3451781Z",
+  "branch": "main"
+}
