@@ -273,9 +273,9 @@ class MainActivity : AudioServiceActivity() {
                         Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                     type = if (call.method == "pickPlugin") "*/*" else "application/json"
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, call.method == "pickPlugin")
-                    putExtra(
+                    if (call.method != "pickPlugin") putExtra(
                         Intent.EXTRA_MIME_TYPES,
-                        if (call.method == "pickPlugin") arrayOf("application/javascript", "text/javascript", "text/plain", "application/octet-stream") else arrayOf("application/json", "text/json", "text/plain"),
+                        arrayOf("application/json", "text/json", "text/plain"),
                     )
                 }
                 try {

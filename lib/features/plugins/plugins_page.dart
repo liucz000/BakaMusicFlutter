@@ -16,6 +16,7 @@ import '../../ui/adaptive/adaptive_layout.dart';
 import 'local_plugin_import.dart';
 import 'plugin_network_dialog.dart';
 import '../../services/external_document_inbox.dart';
+import '../../plugins/plugin_import_content.dart';
 
 class PluginsPage extends StatefulWidget {
   const PluginsPage({super.key});
@@ -60,15 +61,26 @@ class _PluginsPageState extends State<PluginsPage> {
 
   Future<void> _drainExternalPlugins() async {
     if (!mounted || _externalImportBusy || _busy || _reordering) return;
-    final documents = ExternalDocumentInbox.instance.takeWhere(
-      (document) =>
-          document.extension == 'js' ||
-          document.extension == 'mjs' ||
-          document.extension == 'ts',
-    );
-    if (documents.isEmpty) return;
     _externalImportBusy = true;
     try {
+      final candidates = <ExternalDocument>{};
+      for (final document in ExternalDocumentInbox.instance.pending) {
+        if (!document.isReadable) continue;
+        final file = File(document.path);
+        try {
+          if (await file.length() <= 5 * 1024 * 1024 &&
+              isPluginImportContent(await file.readAsString())) {
+            candidates.add(document);
+          }
+        } on FileSystemException {
+          continue;
+        } on FormatException {
+          continue;
+        }
+      }
+      final documents = ExternalDocumentInbox.instance.takeWhere(
+        candidates.contains,
+      );
       for (final document in documents) {
         if (!mounted) {
           ExternalDocumentInbox.instance.requeue([document]);
@@ -103,7 +115,7 @@ class _PluginsPageState extends State<PluginsPage> {
         }
         try {
           final source = await File(document.path).readAsString();
-          await _bridge.importPlugin(document.name, source);
+          await _bridge.importPluginContent(document.name, source);
           await document.delete();
           if (mounted) {
             ScaffoldMessenger.of(context)
@@ -148,7 +160,7 @@ class _PluginsPageState extends State<PluginsPage> {
     // to File.length(), which produces a misleading PathNotFoundException.
     final input = _input.text.replaceFirst('\uFEFF', '').trim();
     if (_code.text.trim().isNotEmpty) {
-      await _bridge.importPlugin(
+      await _bridge.importPluginContent(
         input.isEmpty ? 'plugin.js' : input,
         _code.text,
       );
@@ -163,7 +175,7 @@ class _PluginsPageState extends State<PluginsPage> {
       if (await file.length() > 5 * 1024 * 1024) {
         throw FormatException(tr("插件超过 5 MB"));
       }
-      await _bridge.importPlugin(
+      await _bridge.importPluginContent(
         file.uri.pathSegments.last,
         await file.readAsString(),
       );
@@ -189,7 +201,7 @@ class _PluginsPageState extends State<PluginsPage> {
     }
     await importLocalPlugins(
       channel: channel,
-      importPlugin: (name, source) => _bridge.importPlugin(name, source),
+      importPlugin: (name, source) => _bridge.importPluginContent(name, source),
     );
   });
 
@@ -599,7 +611,7 @@ class _PluginsPageState extends State<PluginsPage> {
                             if (_message == '操作完成') Navigator.pop(sheetContext);
                           },
                     icon: const Icon(Icons.folder_open_rounded),
-                    label: Text(tr('从设备选择 JS 文件（可多选）')),
+                    label: Text(tr('从设备选择插件或订阅（可多选）')),
                   ),
                 if (_message != null && _message != '操作完成')
                   Padding(

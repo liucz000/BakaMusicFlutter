@@ -33,6 +33,7 @@ import 'native_library.dart';
 import '../plugins/plugin_contract.dart' as contract;
 import '../plugins/plugin_identity_migration.dart';
 import '../plugins/plugin_binding_policy.dart';
+import '../plugins/plugin_import_content.dart';
 
 Future<String?> _pluginStorageRoot() async {
   try {
@@ -664,6 +665,32 @@ class RustBridge {
       // the durable value so a later restore cannot apply the failed switch.
       await prefs.reload();
       rethrow;
+    }
+  }
+
+  /// Import a selected/pasted document by content, including subscriptions.
+  Future<void> importPluginContent(String name, String source) async {
+    final entries = pluginSubscriptionEntries(source);
+    if (entries == null) {
+      await importPlugin(name, source.replaceFirst('\uFEFF', ''));
+      return;
+    }
+    final urls = <String>[];
+    for (final entry in entries) {
+      final child = entry is Map ? entry['url'] ?? entry['srcUrl'] : entry;
+      final uri = child is String ? Uri.tryParse(child) : null;
+      if (uri == null ||
+          !['http', 'https'].contains(uri.scheme) ||
+          uri.host.isEmpty) {
+        throw const FormatException(
+          'Local subscriptions require absolute HTTP(S) plugin URLs',
+        );
+      }
+      urls.add(uri.toString());
+    }
+    final result = await reloadPluginsFromUrls(urls);
+    if (result.failures.isNotEmpty) {
+      throw StateError(result.failures.join('\n'));
     }
   }
 
@@ -1625,38 +1652,36 @@ class RustBridge {
         final source = download.payload!['source']!;
         // Keep the original task permit across relative subscription children
         // and script registration. Re-entry cannot refresh this old job.
-        if (source.trimLeft().startsWith('{')) {
-          final subscription = jsonDecode(source);
-          if (subscription is Map && subscription['plugins'] is List) {
-            for (final item in subscription['plugins'] as List) {
-              final child = item is Map ? item['url'] ?? item['srcUrl'] : item;
-              if (child is! String) continue;
-              _requirePluginPermit(permit);
-              final childUrl = uri.resolve(child).toString();
-              final script = await _downloadPlugin(
-                _engineAddress,
-                childUrl,
-                '',
-                permit,
-              );
-              if (script.error != null) {
-                failures.add(script.error!);
-                continue;
-              }
-              await importPlugin(
-                Uri.parse(childUrl).pathSegments.last,
-                script.payload!['source']!,
-                srcUrl: childUrl,
-                expectedId: _installed
-                    .where((row) => row['srcUrl'] == childUrl)
-                    .firstOrNull?['id'],
-                workspacePermit: permit,
-                acquirePermit: false,
-              );
-              restored.add(childUrl);
+        final subscription = pluginSubscriptionEntries(source);
+        if (subscription != null) {
+          for (final item in subscription) {
+            final child = item is Map ? item['url'] ?? item['srcUrl'] : item;
+            if (child is! String) continue;
+            _requirePluginPermit(permit);
+            final childUrl = uri.resolve(child).toString();
+            final script = await _downloadPlugin(
+              _engineAddress,
+              childUrl,
+              '',
+              permit,
+            );
+            if (script.error != null) {
+              failures.add(script.error!);
+              continue;
             }
-            continue;
+            await importPlugin(
+              Uri.parse(childUrl).pathSegments.lastOrNull ?? 'plugin',
+              script.payload!['source']!,
+              srcUrl: childUrl,
+              expectedId: _installed
+                  .where((row) => row['srcUrl'] == childUrl)
+                  .firstOrNull?['id'],
+              workspacePermit: permit,
+              acquirePermit: false,
+            );
+            restored.add(childUrl);
           }
+          continue;
         }
         await importPlugin(
           uri.pathSegments.isEmpty ? 'plugin.js' : uri.pathSegments.last,

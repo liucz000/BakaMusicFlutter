@@ -45,6 +45,8 @@ class ExternalDocumentInbox {
     return result;
   }
 
+  List<ExternalDocument> get pending => List.unmodifiable(_pending);
+
   List<ExternalDocument> takeWhere(bool Function(ExternalDocument) test) {
     final result = <ExternalDocument>[];
     _pending.removeWhere((document) {

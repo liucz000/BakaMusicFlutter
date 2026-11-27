@@ -9,3 +9,5 @@ The separate application policy in `plugin_binding_policy.dart` permits external
 Use `PluginManifest.fromJson`, `EntityRef.fromJson` and `ResolverBinding.fromJson`, then validate bindings against the current enabled `PluginPackage` registry. Parse errors are `FormatException`. See [DESIGN.md](DESIGN.md) and the [canonical specification](../../docs/design/plugin-v2/CANONICAL_CONTRACT.md).
 
 Run `flutter test test/plugins/plugin_contract_test.dart` and analyze `lib/plugins/plugin_contract.dart`. This module depends only on Dart libraries. It has no network, storage, playback or UI side effects.
+
+Plugin/subscription imports identify content instead of file suffix or MIME. URL imports resolve relative subscription entries against the subscription URL; local/pasted subscriptions use absolute HTTP(S) entries. Android selection accepts all readable document types. Shared open-in documents are identified by the V2 marker or subscription structure. Existing byte limits and native V2 validation still apply.
