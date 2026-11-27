@@ -20,13 +20,13 @@ pub(super) struct Input {
 
 #[derive(Deserialize)]
 struct Key {
-    platform: String,
+    provider_id: String,
     track_key: String,
 }
 
 #[derive(Deserialize)]
 struct Row {
-    platform: String,
+    provider_id: String,
     track_key: String,
     track_json: String,
     position: i64,
@@ -58,7 +58,7 @@ pub(super) fn commit(
     let version: i64 = db
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|e| e.to_string())?;
-    if version != 6 {
+    if version != 7 {
         return Err("playlist_sync_incompatible_database".into());
     }
     let tx = db
@@ -78,11 +78,11 @@ pub(super) fn commit(
         return Err("Import sources changed; retry sync".into());
     }
     let existing = {
-        let mut statement = tx.prepare("SELECT platform,track_key,track_json,position,manual,source_keys FROM playlist_tracks WHERE playlist_id=?1 ORDER BY position,rowid_index").map_err(|e| e.to_string())?;
+        let mut statement = tx.prepare("SELECT provider_id,track_key,track_json,position,manual,source_keys FROM playlist_tracks WHERE playlist_id=?1 ORDER BY position,rowid_index").map_err(|e| e.to_string())?;
         statement
             .query_map([&input.playlist], |row| {
                 Ok(json!({
-                    "platform":row.get::<_,String>(0)?,"track_key":row.get::<_,String>(1)?,
+                    "provider_id":row.get::<_,String>(0)?,"track_key":row.get::<_,String>(1)?,
                     "track_json":row.get::<_,String>(2)?,"position":row.get::<_,i64>(3)?,
                     "manual":row.get::<_,i64>(4)?,"source_keys":row.get::<_,String>(5)?
                 }))
@@ -103,20 +103,20 @@ pub(super) fn apply(tx: &Transaction<'_>, playlist: &str, plan: &Value) -> Resul
     for row in plan["deleted"].as_array().ok_or("invalid delete plan")? {
         let row: Key = serde_json::from_value(row.clone()).map_err(|e| e.to_string())?;
         tx.execute(
-            "DELETE FROM playlist_tracks WHERE playlist_id=?1 AND platform=?2 AND track_key=?3",
-            params![playlist, row.platform, row.track_key],
+            "DELETE FROM playlist_tracks WHERE playlist_id=?1 AND provider_id=?2 AND track_key=?3",
+            params![playlist, row.provider_id, row.track_key],
         )
         .map_err(|e| e.to_string())?;
     }
     for row in plan["inserted"].as_array().ok_or("invalid insert plan")? {
         let row: Row = serde_json::from_value(row.clone()).map_err(|e| e.to_string())?;
-        tx.execute("INSERT INTO playlist_tracks (playlist_id,platform,track_key,track_json,position,manual,source_keys) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-            params![playlist,row.platform,row.track_key,row.track_json,row.position,row.manual,row.source_keys]).map_err(|e| e.to_string())?;
+        tx.execute("INSERT INTO playlist_tracks (playlist_id,provider_id,track_key,track_json,position,manual,source_keys) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![playlist,row.provider_id,row.track_key,row.track_json,row.position,row.manual,row.source_keys]).map_err(|e| e.to_string())?;
     }
     for row in plan["updated"].as_array().ok_or("invalid update plan")? {
         let row: Row = serde_json::from_value(row.clone()).map_err(|e| e.to_string())?;
-        tx.execute("UPDATE playlist_tracks SET track_json=?4,position=?5,manual=?6,source_keys=?7 WHERE playlist_id=?1 AND platform=?2 AND track_key=?3",
-            params![playlist,row.platform,row.track_key,row.track_json,row.position,row.manual,row.source_keys]).map_err(|e| e.to_string())?;
+        tx.execute("UPDATE playlist_tracks SET track_json=?4,position=?5,manual=?6,source_keys=?7 WHERE playlist_id=?1 AND provider_id=?2 AND track_key=?3",
+            params![playlist,row.provider_id,row.track_key,row.track_json,row.position,row.manual,row.source_keys]).map_err(|e| e.to_string())?;
     }
     Ok(())
 }

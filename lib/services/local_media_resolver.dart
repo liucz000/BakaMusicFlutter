@@ -16,7 +16,7 @@ class LocalMediaResolver {
 
   /// Queue identity is trackId; assetId remains a reference, never a saved URI.
   static Track track(LocalAsset asset, {required String title}) => Track(
-    platform: Track.localPlatform,
+    providerId: Track.localProviderId,
     id: asset.trackId,
     title: title,
     raw: {'assetId': asset.id},
@@ -62,7 +62,7 @@ class LocalMediaResolver {
     final metadata = resolved.metadata;
     return LocalPlaybackMedia(
       track: Track(
-        platform: Track.localPlatform,
+        providerId: Track.localProviderId,
         id: resolved.trackId,
         title: metadata.title ?? track.title,
         artists: metadata.artists,

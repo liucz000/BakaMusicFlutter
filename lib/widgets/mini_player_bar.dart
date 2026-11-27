@@ -47,7 +47,7 @@ class MiniPlayerBar extends StatelessWidget {
               enabled: current != null,
               contentKey: current == null
                   ? null
-                  : (current.platform, current.id),
+                  : (current.providerId, current.id),
               onPrevious: player.previous,
               onNext: player.next,
               builder: (context, offset, swipeTransition) => InkWell(
@@ -83,7 +83,7 @@ class MiniPlayerBar extends StatelessWidget {
                               child: MiniPlayerTrackTransition(
                                 contentKey: current == null
                                     ? null
-                                    : (current.platform, current.id),
+                                    : (current.providerId, current.id),
                                 animate: !swipeTransition,
                                 child: Row(
                                   children: [

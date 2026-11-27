@@ -28,8 +28,8 @@ void main() {
     });
   });
 
-  Track song(String id, {String platform = 'test'}) =>
-      Track.fromJson({'id': id, 'title': id}, platform: platform);
+  Track song(String id, {String providerId = 'test'}) =>
+      Track.fromJson({'id': id, 'title': id}, providerId: providerId);
   Future<List<String>> ids(String playlist) async =>
       (await library.playlistTracks(playlist))
           .map((t) => t.id.toString())
@@ -43,13 +43,13 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       final key = collectionSortKey(
         local: true,
-        platform: 'baka',
+        ownerId: 'baka',
         kind: SearchKind.sheet,
         id: LibraryService.favoritePlaylistId,
       );
-      expect(key, 'collection.sort.v1.["local","baka","sheet","favorite"]');
+      expect(key, 'collection.sort.v2.["local","baka","sheet","favorite"]');
       await prefs.setStringList('$key.custom', [
-        jsonEncode(['test', 'first']),
+        jsonEncode(['test', 'music', 'first']),
       ]);
       await prefs.setString(key, 'default');
       Future<List<Object?>> exportedIds() async =>
@@ -84,13 +84,13 @@ void main() {
         for (final title in ['source-first', 'source-second'])
           {
             'id': title,
-            'platform': 'baka',
+            'ownerId': 'baka',
             'title': title,
             'sortType': 'None',
             'musicList': [
               for (final id in ['new', 'old', 'middle', 'new'])
-                {'id': id, 'platform': 'test'},
-              {'id': 'new', 'platform': 'other'},
+                {'id': id, 'providerId': 'test', 'kind': 'music'},
+              {'id': 'new', 'providerId': 'other', 'kind': 'music'},
             ],
           },
       ]);
@@ -108,14 +108,14 @@ void main() {
       final preferences = await SharedPreferences.getInstance();
       final key = collectionSortKey(
         local: true,
-        platform: target.platform,
+        ownerId: target.ownerId,
         kind: SearchKind.sheet,
         id: target.id,
       );
       await preferences.setString(key, 'custom');
       await preferences.setStringList('$key.custom', [
         for (final id in ['middle', 'missing', 'old', 'new'])
-          jsonEncode(['test', id]),
+          jsonEncode(['test', 'music', id]),
       ]);
       // A desktop sort flag retained on import must not re-sort the exported array.
       final db = await LibraryDb.open();
@@ -136,7 +136,7 @@ void main() {
         'new',
         'new',
       ]);
-      expect((sheet['musicList'] as List).last['platform'], 'other');
+      expect((sheet['musicList'] as List).last['providerId'], 'other');
       for (final p in playlists) {
         await library.deletePlaylist(p.id);
       }
@@ -176,11 +176,11 @@ void main() {
     await library.addTracksToPlaylist(id, []);
     expect(await ids(id), ['a', 'b', 'new', 'old']);
     expect(
-      await library.addToPlaylist(id, song('a', platform: 'other')),
+      await library.addToPlaylist(id, song('a', providerId: 'other')),
       isTrue,
     );
     final tracks = await library.playlistTracks(id);
-    expect(tracks.first.platform, 'other');
+    expect(tracks.first.providerId, 'other');
     expect(tracks, hasLength(5));
     await library.deletePlaylist(id);
   });
@@ -207,10 +207,10 @@ void main() {
       {
         'id': LibraryService.favoritePlaylistId,
         'title': 'Favorites',
-        'platform': 'baka',
+        'ownerId': 'baka',
         'musicList': [
           for (final id in ['first', 'existing', 'second', 'first'])
-            {'id': id, 'platform': 'test'},
+            {'id': id, 'providerId': 'test', 'kind': 'music'},
         ],
       },
     ]);

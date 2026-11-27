@@ -63,7 +63,7 @@ void main() {
             addTearDown(tester.view.reset);
             final current = PlayerService.instance.currentTrack;
             current.value = Track(
-              platform: Track.localPlatform,
+              providerId: Track.localProviderId,
               id: kind == 'playlist'
                   ? 'track-a'
                   : kind == 'artist'
@@ -138,7 +138,7 @@ void main() {
             );
             expect(view.showDownload, isFalse);
             expect(view.currentTrack, same(current));
-            expect(view.tracks.first.platform, Track.localPlatform);
+            expect(view.tracks.first.providerId, Track.localProviderId);
             expect(view.tracks.first.raw['assetId'], isNotNull);
             final scroll = view.controller!;
             scroll.jumpTo(scroll.position.maxScrollExtent.clamp(0, 700));

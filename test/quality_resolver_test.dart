@@ -36,7 +36,7 @@ void main() {
         ),
       );
       final track = Track(
-        platform: 'fixture.playbacktest',
+        providerId: 'fixture.playbacktest',
         id: 1,
         title: 'Song',
       );
@@ -48,13 +48,13 @@ void main() {
       expect(first.diagnostics['cacheHit'], false);
       final second = await resolver.resolveDetailed(track);
       expect(second.diagnostics['cacheHit'], true);
-      expect(await bridge.callEntry(track.platform, 'auth.status', [{}]), 5);
+      expect(await bridge.callEntry(track.providerId, 'auth.status', [{}]), 5);
       await resolver.resolveDetailed(track, fresh: true);
-      expect(await bridge.callEntry(track.platform, 'auth.status', [{}]), 10);
+      expect(await bridge.callEntry(track.providerId, 'auth.status', [{}]), 10);
 
       final oldToken = bridge.beginPlaybackRequest();
       final slow = resolver.resolveDetailed(
-        Track(platform: track.platform, id: 2, title: 'Slow'),
+        Track(providerId: track.providerId, id: 2, title: 'Slow'),
         token: oldToken,
       );
       final cancelled = expectLater(slow, throwsA(isA<RustBridgeException>()));
@@ -97,7 +97,7 @@ void main() {
         ),
       );
       final original = Track(
-        platform: 'fixture.unavailable',
+        providerId: 'fixture.unavailable',
         id: 77,
         title: 'Song',
         durationMs: 240000,
@@ -109,7 +109,7 @@ void main() {
         ).resolveDetailed(original),
         throwsA(isA<RustBridgeException>()),
       );
-      expect(original.platform, 'fixture.unavailable');
+      expect(original.providerId, 'fixture.unavailable');
       expect(original.id, 77);
     },
   );

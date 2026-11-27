@@ -143,7 +143,7 @@ class BluetoothLyricService {
     return current != null &&
         installed != null &&
         current.id == installed.id &&
-        current.platform == installed.platform;
+        current.providerId == installed.providerId;
   }
 
   void _load() async {

@@ -24,6 +24,8 @@ const _count = 6000;
 const _benchmark = bool.fromEnvironment('BAKA_LARGE_PLAYLIST_BENCHMARK');
 
 Map<String, dynamic> _song(int i) => {
+  'providerId': 'fixture',
+  'kind': 'music',
   'id': i.isEven ? i : '$i',
   'title': 'Song ${i.toString().padLeft(5, '0')} 愛與樂',
   'artist': '歌手 ${i % 40}',
@@ -80,13 +82,13 @@ void main() {
       batch.insert('playlist_tracks', {
         'playlist_id': playlist,
         'position': i ~/ 3 - 100,
-        'platform': 'fixture',
-        'track_key': '$i',
+        'provider_id': 'fixture',
+        'track_key': jsonEncode(['music', _song(i)['id']]),
         'track_json': raw,
       });
       batch.insert('favorites', {
-        'platform': 'fixture',
-        'track_key': '$i',
+        'provider_id': 'fixture',
+        'track_key': jsonEncode(['music', _song(i)['id']]),
         'track_json': raw,
         'added_at': i ~/ 3,
       });
@@ -102,7 +104,7 @@ links:{resolve:async()=>({id:'large-import',type:'sheet',title:'Imported 6000'})
 }};
 ''');
     remote = MusicEntity(
-      platform: bridge.pluginCatalog.last.id,
+      providerId: bridge.pluginCatalog.last.id,
       kind: SearchKind.sheet,
       raw: const {'id': 1},
     );
@@ -112,7 +114,7 @@ links:{resolve:async()=>({id:'large-import',type:'sheet',title:'Imported 6000'})
     final tracks = await LibraryService.instance.playlistTracks(playlist);
     expect(tracks, hasLength(_count));
     for (var i = 0; i < _count; i++) {
-      expect(tracks[i].raw, _song(i));
+      expect(tracks[i].raw['providerData'], _song(i)['providerData']);
       expect(tracks[i].id, i.isEven ? i : '$i');
     }
     final favorites = await LibraryService.instance.favorites();
@@ -126,14 +128,17 @@ links:{resolve:async()=>({id:'large-import',type:'sheet',title:'Imported 6000'})
     addTearDown(port.close);
     final items = List.generate(_count, _song);
     final tracks = await decodeImportedPlaylistTracks({
-      'platform': 'fixture',
+      'ownerId': 'fixture',
       'musicList': items,
       'unrelatedState': port,
     });
     expect(tracks, hasLength(_count));
     for (var i = 0; i < tracks.length; i++) {
-      expect(tracks[i].raw, items[i]);
-      expect(tracks[i].platform, 'fixture');
+      expect(
+        tracks[i].toPluginJson()['providerData'],
+        items[i]['providerData'],
+      );
+      expect(tracks[i].providerId, 'fixture');
       expect(tracks[i].durationMs, 222000);
     }
   });
@@ -231,7 +236,7 @@ links:{resolve:async()=>({id:'large-import',type:'sheet',title:'Imported 6000'})
       addTearDown(tester.view.reset);
       final key = collectionSortKey(
         local: true,
-        platform: 'fixture',
+        ownerId: 'fixture',
         kind: SearchKind.sheet,
         id: playlist,
       );
@@ -239,7 +244,7 @@ links:{resolve:async()=>({id:'large-import',type:'sheet',title:'Imported 6000'})
       await prefs.setString(key, sort);
       final saved = List.generate(
         _count,
-        (i) => jsonEncode(['fixture', _song(_count - i - 1)['id']]),
+        (i) => jsonEncode(['fixture', 'music', _song(_count - i - 1)['id']]),
       );
       await prefs.setStringList('$key.custom', saved);
       await tester.pumpWidget(
@@ -247,7 +252,7 @@ links:{resolve:async()=>({id:'large-import',type:'sheet',title:'Imported 6000'})
           child: MaterialApp(
             home: CollectionPage(
               entity: MusicEntity(
-                platform: 'fixture',
+                providerId: 'fixture',
                 kind: SearchKind.sheet,
                 raw: {
                   'id': playlist,
@@ -345,12 +350,12 @@ links:{resolve:async()=>({id:'large-import',type:'sheet',title:'Imported 6000'})
     final bridge = RustBridge.instance;
     final tracks = List.generate(
       _count,
-      (i) => Track.fromJson(_song(i), platform: 'fixture'),
+      (i) => Track.fromJson(_song(i), providerId: 'fixture'),
     );
     final saved = tracks.reversed.map(NativeCollectionOrder.identity).toList();
     final imported = <String, dynamic>{
-      'platform': 'fixture',
-      'musicList': tracks.map((t) => t.raw).toList(),
+      'ownerId': 'fixture',
+      'musicList': tracks.map((t) => t.toPluginJson()).toList(),
     };
     for (var run = 0; run < 5; run++) {
       await _measure(
@@ -376,8 +381,7 @@ links:{resolve:async()=>({id:'large-import',type:'sheet',title:'Imported 6000'})
       await _measure(
         'import sync 6000 run $run',
         () async => [
-          for (final track in tracks)
-            Track.fromJson(track.raw, platform: track.platform),
+          for (final track in tracks) Track.fromSnapshot(track.toPluginJson()),
         ],
       );
       await _measure(

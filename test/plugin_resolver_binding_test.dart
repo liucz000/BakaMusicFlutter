@@ -117,7 +117,7 @@ void main() {
       throwsA(isA<RustBridgeException>()),
     );
     final (tracks, cursor) = await bridge.search('cc.baka.qq', 'owned', null);
-    expect(tracks.single.platform, 'cc.baka.qq');
+    expect(tracks.single.providerId, 'cc.baka.qq');
     expect(cursor, isNull);
     await bridge.setPluginEnabled('test.first', false);
     expect(bridge.resolverBindings, isEmpty);

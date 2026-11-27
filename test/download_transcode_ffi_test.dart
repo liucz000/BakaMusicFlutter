@@ -137,7 +137,7 @@ void main() {
         );
         await service.enqueue(
           Track(
-            platform: 'test.fixture',
+            providerId: 'test.fixture',
             id: 'converted',
             title: 'Converted tone',
             artists: const ['Test artist'],

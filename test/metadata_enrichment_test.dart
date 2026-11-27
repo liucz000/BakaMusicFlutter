@@ -26,7 +26,7 @@ void main() {
             qualitys: {flac: {size: 42, hash: null}},
             source: {flac: {size: 84, url: null}}}),
           },media:{resolve: async ({entity:t}) => {
-            if (t.id !== 42 || t.platform !== 'fixture.enrichment' || t.token !== 'keep'
+            if (t.id !== 42 || t.providerId !== 'fixture.enrichment' || t.token !== 'keep'
                 || t.qualities.flac.hash !== 'HASH'
                 || t.source.flac.url !== 'https://example.test/original') {
               throw Error('source metadata erased');
@@ -46,12 +46,13 @@ void main() {
         'source': {
           'flac': {'url': 'https://example.test/original'},
         },
-      }, platform: 'fixture.enrichment');
+      }, providerId: 'fixture.enrichment');
       for (final token in [null, bridge.beginPlaybackRequest()]) {
         final track = await bridge.getMusicInfo(original, playbackToken: token);
         expect(track.id, 42);
         expect(track.title, 'Updated');
-        expect(track.raw['platform'], 'fixture.enrichment');
+        expect(track.providerId, 'fixture.enrichment');
+        expect(track.raw.containsKey('platform'), isFalse);
         expect(track.raw['token'], 'keep');
         expect(track.raw['qualities']['flac'], {'hash': 'HASH', 'size': 42});
         expect(track.raw['source']['flac'], {

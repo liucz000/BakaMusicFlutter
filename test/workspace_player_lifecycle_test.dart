@@ -154,9 +154,9 @@ void main() {
       policy.dispose();
       await directory.delete(recursive: true);
     });
-    final remote = Track(platform: 'test', id: 1, title: 'Remote');
+    final remote = Track(providerId: 'test', id: 1, title: 'Remote');
     final local = Track(
-      platform: Track.localPlatform,
+      providerId: Track.localProviderId,
       id: 'local-track',
       title: 'Local',
       raw: {'assetId': 'local-asset'},

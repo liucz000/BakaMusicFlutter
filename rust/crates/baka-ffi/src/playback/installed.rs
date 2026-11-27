@@ -51,7 +51,7 @@ impl Playback {
         }
         let candidate = Candidate {
             token,
-            track: json!({"platform":input["platform"],"id":input["track"]["id"]}),
+            track: json!({"providerId":input["providerId"],"kind":"music","id":input["track"]["id"]}),
             sources,
         };
         let _selection = self.selection.lock().unwrap_or_else(|p| p.into_inner());

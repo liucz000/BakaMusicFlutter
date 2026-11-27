@@ -130,7 +130,20 @@ void main() {
       final sourceKey = jsonEncode(['old-owner', 'link']);
       final data = {
         'tracks': [
-          {'platform': 'old-owner', 'id': 42, 'title': 'old-owner'},
+          {
+            'platform': 'old-owner',
+            'id': 42,
+            'title': 'old-owner',
+            'metadata': {
+              'platform': 'old-owner',
+              'providerId': 'old-owner',
+              'raw': {'providerId': 'old-owner'},
+              'tracks': [
+                {'platform': 'old-owner', 'id': 1},
+              ],
+              'source': {'providerId': 'old-owner', 'id': 2},
+            },
+          },
           {'platform': 'old-owner', 'id': '42', 'url': 'old-owner'},
           {'platform': 'unknown', 'id': 42},
         ],
@@ -148,6 +161,15 @@ void main() {
         'platform': 'org.example.catalog',
         'id': 42,
         'title': 'old-owner',
+        'metadata': {
+          'platform': 'old-owner',
+          'providerId': 'old-owner',
+          'raw': {'providerId': 'old-owner'},
+          'tracks': [
+            {'platform': 'old-owner', 'id': 1},
+          ],
+          'source': {'providerId': 'old-owner', 'id': 2},
+        },
       });
       expect(tracks[1], {
         'platform': 'org.example.catalog',
@@ -159,10 +181,10 @@ void main() {
         'providerId': 'org.example.catalog',
         'input': 'link',
       });
-      expect(
-        (rewritten['importSources'] as List)[1],
-        (data['importSources'] as List)[1],
-      );
+      expect((rewritten['importSources'] as List)[1], {
+        'providerId': 'unknown',
+        'input': 'other',
+      });
       expect(
         rewritten['source_keys'],
         jsonEncode([

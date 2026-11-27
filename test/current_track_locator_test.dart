@@ -32,7 +32,7 @@ void main() {
   final current = ValueNotifier<Track?>(null);
   final tracks = List.generate(
     3000,
-    (i) => Track(platform: 'test', id: i, title: 'Song $i'),
+    (i) => Track(providerId: 'test', id: i, title: 'Song $i'),
   );
   final button = find.byTooltip('定位当前播放歌曲');
 
@@ -78,7 +78,7 @@ void main() {
     final items = _CountingTracks(
       List.generate(
         50000,
-        (index) => Track(platform: 'test', id: index, title: 'Song $index'),
+        (index) => Track(providerId: 'test', id: index, title: 'Song $index'),
       ),
     );
     current.value = items.last;
@@ -145,7 +145,7 @@ void main() {
   testWidgets('does not offer a track absent from the visible source', (
     tester,
   ) async {
-    current.value = Track(platform: 'other', id: 10, title: 'Other');
+    current.value = Track(providerId: 'other', id: 10, title: 'Other');
     await mount(tester, tracks);
     await tester.drag(find.byType(ListView), const Offset(0, -200));
     await tester.pumpAndSettle();

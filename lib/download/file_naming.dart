@@ -63,7 +63,7 @@ String formatDownloadFileName({
     'artist': track.artists.where((value) => value.trim().isNotEmpty).join('、'),
     'album': track.album?.trim() ?? '',
     'quality': quality.trim(),
-    'platform': track.platform.trim(),
+    'platform': track.providerId.trim(),
     'id': track.id?.toString() ?? '',
   };
   if (values['artist']!.isEmpty) values['artist'] = 'Unknown';
@@ -108,7 +108,7 @@ String previewDownloadFileName(String template) {
     template: template,
     quality: '320k',
     track: Track(
-      platform: 'qq',
+      providerId: 'qq',
       id: '204422126',
       title: '烟火里的尘埃',
       artists: const ['郁欢'],

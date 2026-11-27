@@ -68,6 +68,7 @@ mod download_source_tests;
 mod download_state;
 mod download_store;
 mod download_tags;
+mod entity_storage;
 mod hpx;
 mod lx_v2_migration;
 mod lyric_render;
@@ -1006,6 +1007,13 @@ unsafe fn call_impl(
         return to_c_string(result.to_string());
     }
 
+    if entry == "__entityStorage" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("entity_storage_invalid_envelope".into());
+        }
+        return to_c_string(entity_storage::command(args[0].clone())?.to_string());
+    }
+
     // Policy and native plugin transports share engine-scoped admission.
     // Other media/Dart transports still require independent integration.
     if entry == "__workspace" {
@@ -1623,7 +1631,7 @@ mod tests {
             e,
             "test.active",
             "__playbackResolve",
-            json!([{"platform":"test.active","track":{"id":"1","title":"One"},"preferred":"128k","fallback":false}]),
+            json!([{"providerId":"test.active","track":{"providerId":"test.active","kind":"music","id":"1","title":"One"},"preferred":"128k","fallback":false}]),
         );
         assert_eq!(resolved["source"]["url"], "https://example.test/audio.mp3");
         let profile = call(e, "", "__startupProfile", json!([]));
@@ -2289,5 +2297,51 @@ pub unsafe extern "C" fn baka_diagnostics(input: *const c_char) -> *mut c_char {
     match result {
         Ok(Ok(value)) => value,
         _ => std::ptr::null_mut(),
+    }
+}
+
+/// Canonical storage normalization without a plugin engine or SQLite writer.
+/// # Safety
+/// `input` must point to a null-terminated UTF-8 JSON command.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_entity_storage_codec(input: *const c_char) -> *mut c_char {
+    let result = std::panic::catch_unwind(|| {
+        let input = unsafe { read_str(input, "entity storage") }?;
+        let value = serde_json::from_str(&input).map_err(|e| e.to_string())?;
+        to_c_string(entity_storage::command(value)?.to_string())
+    });
+    match result {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => {
+            set_last_error(error);
+            std::ptr::null_mut()
+        }
+        Err(_) => {
+            set_last_error("Entity storage normalization panicked".into());
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// Versioned backup serialization, independent of plugin/workspace lifetime.
+/// # Safety
+/// `input` must point to a null-terminated UTF-8 JSON command.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_backup_codec(input: *const c_char) -> *mut c_char {
+    let result = std::panic::catch_unwind(|| {
+        let input = unsafe { read_str(input, "backup codec") }?;
+        let value = serde_json::from_str(&input).map_err(|e| e.to_string())?;
+        to_c_string(baka_core::backup::command(&value)?.to_string())
+    });
+    match result {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => {
+            set_last_error(error);
+            std::ptr::null_mut()
+        }
+        Err(_) => {
+            set_last_error("Backup codec panicked".into());
+            std::ptr::null_mut()
+        }
     }
 }

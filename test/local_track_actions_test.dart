@@ -364,7 +364,7 @@ void main() {
       await openMenu(
         tester,
         track: Track(
-          platform: Track.localPlatform,
+          providerId: Track.localProviderId,
           id: song.id,
           title: song.title,
           raw: {'assetId': 'wrong-asset'},
@@ -541,7 +541,7 @@ void main() {
         jsonEncode({
           'queue': populated
               ? [
-                  {'platform': song.platform, 'raw': song.toPluginJson()},
+                  {'platform': song.providerId, 'raw': song.toPluginJson()},
                 ]
               : [],
           'index': 0,
@@ -672,7 +672,7 @@ void main() {
   ) async {
     await openMenu(
       tester,
-      track: Track(platform: 'remote-fixture', id: 7, title: 'Online song'),
+      track: Track(providerId: 'remote-fixture', id: 7, title: 'Online song'),
     );
     for (final label in ['下载', '搜索歌词', '搜索封面', '分享歌曲']) {
       for (var i = 0; i < 8 && find.text(label).evaluate().isEmpty; i++) {

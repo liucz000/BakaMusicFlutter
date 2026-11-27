@@ -38,7 +38,7 @@ void main() {
         queueKey: jsonEncode({
           'queue': [
             {
-              'platform': Track.localPlatform,
+              'platform': Track.localProviderId,
               'raw': {'id': 'song', 'assetId': 'asset', 'title': 'Song'},
             },
           ],

@@ -102,516 +102,618 @@ class _DelayedResolver extends LocalMediaResolver {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test(
-    'local queue resolves files without online routing and fails closed',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(
-            const MethodChannel('com.ryanheise.audio_session'),
-            (_) async => null,
-          );
-      sqfliteFfiInit();
-      databaseFactory = databaseFactoryFfi;
-      final temp = await Directory.systemTemp.createTemp('baka-local-play-');
-      await databaseFactory.setDatabasesPath(temp.path);
-      await LibraryService.open();
-      final db = await LibraryDb.open();
-      final media = await Directory('${temp.path}/media').create();
-      await File('${media.path}/first.wav').writeAsBytes(_wave('First title'));
-      await File('${media.path}/second.wav')
-          .writeAsBytes(_wave('Second title'));
-      final bridge = await RustBridge.ensureCore();
-      var library = await LocalLibraryService.open(
-        bridge: bridge,
-        directory: temp.path,
-      );
-      final audio = _Audio();
-      final handler = BakaAudioHandler(audioPlayer: audio);
-      Future<void> Function()? prepare;
-      var preparations = 0;
-      PlayerService.init(handler, bridge, localOnlyRestore: true, prepareLocalPlayback: () async {
+  test('local queue resolves files without online routing and fails closed', () async {
+    SharedPreferences.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('com.ryanheise.audio_session'),
+          (_) async => null,
+        );
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    final temp = await Directory.systemTemp.createTemp('baka-local-play-');
+    await databaseFactory.setDatabasesPath(temp.path);
+    await LibraryService.open();
+    final db = await LibraryDb.open();
+    final media = await Directory('${temp.path}/media').create();
+    await File('${media.path}/first.wav').writeAsBytes(_wave('First title'));
+    await File('${media.path}/second.wav').writeAsBytes(_wave('Second title'));
+    final bridge = await RustBridge.ensureCore();
+    var library = await LocalLibraryService.open(
+      bridge: bridge,
+      directory: temp.path,
+    );
+    final audio = _Audio();
+    final handler = BakaAudioHandler(audioPlayer: audio);
+    Future<void> Function()? prepare;
+    var preparations = 0;
+    PlayerService.init(
+      handler,
+      bridge,
+      localOnlyRestore: true,
+      prepareLocalPlayback: () async {
         preparations++;
         await prepare?.call();
-      });
-      final player = PlayerService.instance;
-      await player.restoreFromPrefs();
-      addTearDown(() async {
-        await player.clearQueue();
-        player.setLocalMediaResolver(null);
-        await library.close();
-        await audio.dispose();
-        await db.database.close();
-        await temp.delete(recursive: true);
-      });
-      var source = await library.registerSource(
-        label: 'Music',
-        kind: LocalSourceKind.directory,
-        grantRef: 'fixture',
+      },
+    );
+    final player = PlayerService.instance;
+    await player.restoreFromPrefs();
+    addTearDown(() async {
+      await player.clearQueue();
+      player.setLocalMediaResolver(null);
+      await library.close();
+      await audio.dispose();
+      await db.database.close();
+      await temp.delete(recursive: true);
+    });
+    var source = await library.registerSource(
+      label: 'Music',
+      kind: LocalSourceKind.directory,
+      grantRef: 'fixture',
+    );
+    source = await library.setSourceAvailability(
+      source: source.id,
+      generation: source.generation,
+      availability: LocalSourceAvailability.available,
+    );
+    final root = await library.bindDirectoryImport(
+      source: source.id,
+      generation: source.generation,
+      grantRef: 'fixture',
+      directory: media.path,
+    );
+    final session = await library.startDirectoryImport(
+      source: source.id,
+      directory: root,
+    );
+    var sequence = '0';
+    while (true) {
+      final step = await library.stepDirectoryImport(
+        session,
+        sequence: sequence,
       );
-      source = await library.setSourceAvailability(
-        source: source.id,
-        generation: source.generation,
-        availability: LocalSourceAvailability.available,
+      sequence = step.nextSequence;
+      if (step.complete) break;
+    }
+    await library.releaseDirectoryImport(session);
+    final assets = await library.page(source.id);
+    final tracks = assets
+        .map((a) => LocalMediaResolver.track(a, title: 'Local ${a.id}'))
+        .toList();
+    expect(tracks, hasLength(2));
+    expect(tracks.first.id, assets.first.trackId);
+    final local = LocalMediaResolver(library);
+    final resolver = QualityResolver(bridge, localResolver: local);
+    final detailed = await resolver.resolveDetailed(
+      tracks.first,
+      fallback: true,
+      fresh: true,
+    );
+    expect(detailed.quality, 'local');
+    final persisted = (await library.metadataPage(source.id, limit: 1)).single;
+    expect(persisted.asset.id, assets.first.id);
+    expect(persisted.asset.metadataRevision, 1);
+    expect(persisted.stale, isFalse);
+    expect(persisted.metadata?.status, 'parsed');
+    final groups = await library.albumGroupsPage(source.id, limit: 1);
+    // Import enriches both songs before playback; shared directory/album
+    // evidence must already produce the full album and artist projections.
+    expect(groups.single.trackCount, 2);
+    final albumSnapshot = await library.albumPlayback(
+      source.id,
+      groups.single.key,
+    );
+    expect(
+      albumSnapshot.tracks.map((entry) => entry.asset.id),
+      assets.map((asset) => asset.id),
+    );
+    expect(albumSnapshot.skipped, 0);
+    expect(
+      (await library.albumPlayback(source.id, 'missing-key')).tracks,
+      isEmpty,
+    );
+    expect(groups.single.candidate.sourceId, source.id);
+    final members = await library.albumGroupTracks(
+      source.id,
+      groups.single.key,
+      limit: 1,
+    );
+    expect(members.single.asset.id, assets.first.id);
+    expect(
+      (await library.albumGroupTracks(
+        source.id,
+        groups.single.key,
+        afterId: members.single.asset.id,
+      )).single.asset.id,
+      assets.last.id,
+    );
+    expect(await library.albumGroupTracks('other', groups.single.key), isEmpty);
+    expect(
+      await library.albumGroupsPage(source.id, afterKey: groups.single.key),
+      isEmpty,
+    );
+    await expectLater(
+      library.albumGroupsPage(source.id, limit: 0),
+      throwsA(isA<RustBridgeException>()),
+    );
+    await expectLater(
+      library.albumGroupTracks(source.id, '', limit: 1),
+      throwsA(isA<RustBridgeException>()),
+    );
+    final folders = await library.foldersPage(source.id, limit: 1);
+    expect(folders.single.relativeDirectory, '');
+    expect(folders.single.trackCount, 2);
+    final folderSnapshot = await library.folderPlayback(
+      source.id,
+      folders.single.directoryId,
+    );
+    expect(
+      folderSnapshot.tracks.map((entry) => entry.asset.id),
+      assets.map((asset) => asset.id),
+    );
+    expect(folderSnapshot.skipped, 0);
+    expect(
+      (await library.folderPlayback(source.id, 'missing-directory')).tracks,
+      isEmpty,
+    );
+    expect(
+      await library.foldersPage(source.id, afterId: folders.single.directoryId),
+      isEmpty,
+    );
+    final folderMembers = await library.folderTracks(
+      source.id,
+      folders.single.directoryId,
+      limit: 1,
+    );
+    expect(folderMembers.single.asset.id, persisted.asset.id);
+    expect(
+      (await library.folderTracks(
+        source.id,
+        folders.single.directoryId,
+        afterId: persisted.asset.id,
+      )).length,
+      1,
+    );
+    expect(
+      await library.folderTracks('other', folders.single.directoryId),
+      isEmpty,
+    );
+    await expectLater(
+      library.foldersPage(source.id, limit: 0),
+      throwsA(isA<RustBridgeException>()),
+    );
+    final candidatePage = await library.albumCandidatesPage(
+      source.id,
+      limit: 1,
+    );
+    expect(candidatePage.single.entry.asset.trackId, persisted.asset.trackId);
+    expect(candidatePage.single.candidate.kind, 'directory');
+    expect(
+      candidatePage.single.candidate.directoryId,
+      folders.single.directoryId,
+    );
+    expect(candidatePage.single.candidate.sourceId, source.id);
+    expect(
+      (await library.albumCandidatesPage(
+        source.id,
+        afterId: persisted.asset.id,
+      )).length,
+      1,
+    );
+    await expectLater(
+      library.albumCandidatesPage(source.id, limit: 0),
+      throwsA(isA<RustBridgeException>()),
+    );
+    expect(
+      (await library.metadataPage(
+        source.id,
+        afterId: persisted.asset.id,
+        limit: 1,
+      )).single.metadata?.status,
+      'parsed',
+    );
+    final expectedTitle = assets.first.observation.locator.endsWith('first.wav')
+        ? 'First title'
+        : 'Second title';
+    expect(detailed.resolvedTrack.title, expectedTitle);
+    expect(detailed.resolvedTrack.artists, ['Artist / Duo']);
+    final artists = await library.artistsPage(source.id, limit: 1);
+    expect(artists.single.name, 'Artist / Duo');
+    expect(artists.single.trackCount, 2);
+    expect(
+      await library.artistsPage(source.id, afterName: artists.single.name),
+      isEmpty,
+    );
+    final byArtist = await library.artistTracks(source.id, artists.single.name);
+    expect(
+      byArtist.map((entry) => entry.asset.id),
+      assets.map((asset) => asset.id),
+    );
+    final artistSnapshot = await library.artistPlayback(
+      source.id,
+      artists.single.name,
+    );
+    expect(
+      artistSnapshot.tracks.map((entry) => entry.asset.id),
+      assets.map((asset) => asset.id),
+    );
+    expect(artistSnapshot.skipped, 0);
+    expect((await library.artistPlayback(source.id, 'Artist')).tracks, isEmpty);
+    expect(await library.artistTracks(source.id, 'Artist'), isEmpty);
+    expect(
+      (await library.artistTracks(
+        source.id,
+        artists.single.name,
+        afterId: persisted.asset.id,
+      )).single.asset.id,
+      assets.last.id,
+    );
+    await expectLater(
+      library.artistsPage(source.id, limit: 0),
+      throwsA(isA<RustBridgeException>()),
+    );
+
+    expect(detailed.resolvedTrack.album, 'Local album');
+    expect(detailed.resolvedTrack.durationMs, 1000);
+    expect(detailed.resolvedTrack.toPluginJson()['duration'], 1);
+    expect(detailed.source.audioInfo['sampleRate'], 8000);
+    expect(detailed.source.audioInfo['metadataStatus'], 'parsed');
+    expect(detailed.source.headers, isEmpty);
+    expect(detailed.source.compatibilitySource, isNull);
+    expect(
+      (await resolver.resolveOnce(tracks.first, 'master')).url,
+      detailed.source.url,
+    );
+    expect((await bridge.getLyric(tracks.first)).rawLrc, isEmpty);
+    expect(await bridge.getMusicInfo(tracks.first), same(tracks.first));
+    await expectLater(bridge.getMediaSource(tracks.first), throwsStateError);
+    await expectLater(
+      bridge.resolvePlayback(tracks.first, preferred: 'master'),
+      throwsA(isA<RustBridgeException>()),
+    );
+    await expectLater(
+      local.resolve(
+        Track(
+          providerId: Track.localProviderId,
+          id: 'wrong',
+          title: 'Wrong',
+          raw: tracks.first.raw,
+        ),
+      ),
+      throwsStateError,
+    );
+
+    final delayed = _DelayedResolver(library);
+    final changing = QualityResolver(bridge, localResolver: delayed);
+    final pending = changing.resolveDetailed(tracks.first);
+    final rejected = expectLater(pending, throwsStateError);
+    changing.localResolver = null;
+    delayed.result.complete(
+      LocalPlaybackMedia(
+        track: detailed.resolvedTrack,
+        source: detailed.source,
+      ),
+    );
+    await rejected;
+
+    // No owner bound: selecting local must not install an online replacement.
+    await player.playQueue(tracks);
+    expect(
+      player.playbackError.value,
+      contains('local_playback_library_not_open'),
+    );
+    expect(audio.installed, isEmpty);
+    player.setLocalMediaResolver(local);
+    final lyricFile = File(
+      assets.first.observation.locator.replaceFirst(
+        RegExp(r'\.[^.]+$'),
+        '.lrc',
+      ),
+    );
+    await lyricFile.writeAsString('[00:02.00]Local lyric');
+    final localLyric = await bridge.getLyric(tracks.first);
+    expect(localLyric.rawLrc, '[00:02.00]Local lyric');
+    expect(localLyric.parsedLines, hasLength(1));
+    expect(localLyric.systemLrc, contains('[00:02.00]Local lyric'));
+    await lyricFile.writeAsString('[00:03.00]Changed lyric');
+    expect(
+      (await bridge.getLyric(tracks.first)).rawLrc,
+      '[00:03.00]Changed lyric',
+    );
+    final stem = lyricFile.path.substring(0, lyricFile.path.length - 4);
+    await File('$stem.yrc')
+        .writeAsString('[1000,2000](1000,800,0)そ(1800,1200,0)ら');
+    await File('$stem.translation.lrc').writeAsString('[00:01.00]天空');
+    await File('$stem.romanization.yrc')
+        .writeAsString('[1000,2000](1000,800,0)so (1800,1200,0)ra');
+    final rich = await bridge.getLyric(tracks.first);
+    final line = rich.parsedLines!.single;
+    expect(line.text, 'そら');
+    expect(line.hasWordByWord, isTrue);
+    expect(line.words!.first.startTime, const Duration(seconds: 1));
+    expect(line.words!.first.endTime, const Duration(milliseconds: 1800));
+    expect(line.translation, '天空');
+    expect(line.romanization, 'so ra');
+    expect(line.romanizationWords, hasLength(2));
+    expect(line.romanizationWords.last.endTime, const Duration(seconds: 3));
+    expect(rich.translation, '[00:01.00]天空');
+    expect(rich.romanization, contains('so '));
+    expect(rich.downloadLrc, contains('天空'));
+    await expectLater(
+      local.resolveLyrics(
+        Track(
+          providerId: Track.localProviderId,
+          id: 'wrong',
+          title: 'Wrong',
+          raw: tracks.first.raw,
+        ),
+      ),
+      throwsStateError,
+    );
+    final lyricPending = Completer<LyricText>();
+    bridge.localLyricLoader = (_) => lyricPending.future;
+    final lateLyric = bridge.getLyric(tracks.first);
+    final lateRejected = expectLater(lateLyric, throwsStateError);
+    player.setLocalMediaResolver(local);
+    lyricPending.complete(localLyric);
+    await lateRejected;
+    final playlist = await library.createPlaylist('Queue fixture');
+    for (final asset in assets) {
+      await library.setPlaylistTrack(
+        playlist.id,
+        trackId: asset.trackId,
+        assetId: asset.id,
+        present: true,
       );
-      final root = await library.bindDirectoryImport(
-        source: source.id,
-        generation: source.generation,
+    }
+    final snapshot = await library.playlistPlayback(playlist.id);
+    await player.playQueue(
+      snapshot.tracks
+          .map(
+            (entry) => Track(
+              providerId: Track.localProviderId,
+              id: entry.asset.trackId,
+              title: entry.metadata?.title ?? 'Unknown',
+              artists: entry.metadata?.artists ?? const [],
+              raw: {'assetId': entry.asset.id},
+            ),
+          )
+          .toList(),
+    );
+    expect(player.playbackError.value, isNull);
+    expect(player.currentTrack.value?.id, assets.first.trackId);
+    expect(player.activeQualityNotifier.value, 'local');
+    expect(player.currentTrack.value?.title, expectedTitle);
+    expect(handler.mediaItem.value?.title, expectedTitle);
+    expect(handler.mediaItem.value?.artist, 'Artist / Duo');
+    expect(handler.mediaItem.value?.duration, const Duration(seconds: 1));
+    expect(audio.plays, 1);
+    final queueBeforeReorder = bridge.playbackQueue({'command': 'snapshot'});
+    final firstEntry = (await library.playlistPage(playlist.id)).first;
+    await library.movePlaylistTrack(
+      playlist.id,
+      trackId: firstEntry.track.asset.trackId,
+      assetId: firstEntry.track.asset.id,
+      expectedPosition: firstEntry.position,
+      up: false,
+    );
+    expect(
+      (await library.playlistPage(playlist.id)).first.track.asset.id,
+      assets.last.id,
+    );
+    expect(bridge.playbackQueue({'command': 'snapshot'}), queueBeforeReorder);
+    expect(audio.installed, hasLength(1));
+    await library.deletePlaylist(playlist.id);
+    // Adopt only valid legacy local identities; online/orphaned/corrupt rows
+    // remain untouched. Playback and notification actions share native state.
+    final legacyFavorite = tracks.first;
+    for (final row in [
+      {
+        'provider_id': Track.localProviderId,
+        'track_key': jsonEncode(['music', legacyFavorite.id]),
+        'track_json': jsonEncode(legacyFavorite.toPluginJson()),
+        'added_at': 1,
+      },
+      {
+        'provider_id': Track.localProviderId,
+        'track_key': 'orphan',
+        'track_json': jsonEncode({'assetId': 'unknown'}),
+        'added_at': 2,
+      },
+      {
+        'provider_id': Track.localProviderId,
+        'track_key': 'broken',
+        'track_json': '{',
+        'added_at': 3,
+      },
+      {
+        'provider_id': 'online-fixture',
+        'track_key': jsonEncode(['music', 7]),
+        'track_json': jsonEncode({
+          'providerId': 'online-fixture',
+          'kind': 'music',
+          'id': 7,
+          'title': 'Online',
+        }),
+        'added_at': 4,
+      },
+    ]) {
+      await db.database.insert('favorites', row);
+    }
+    final shared = LibraryService.instance;
+    await shared.adoptLocalFavorites(library);
+    await shared.adoptLocalFavorites(library);
+    expect(await library.isFavorite(assets.first.trackId), isTrue);
+    expect(await shared.isFavorite(legacyFavorite), isTrue);
+    expect(await db.database.query('favorites'), hasLength(3));
+    expect(
+      await shared.isFavorite(
+        Track(providerId: 'online-fixture', id: 7, title: 'Online'),
+      ),
+      isTrue,
+    );
+    await handler.customAction('toggleFavorite');
+    expect(await library.isFavorite(assets.first.trackId), isFalse);
+    expect(await shared.toggleFavorite(legacyFavorite), isTrue);
+    expect(await shared.isFavorite(legacyFavorite), isTrue);
+    expect(audio.plays, 1);
+    expect(audio.installed, hasLength(1));
+    await player.switchQuality('128k');
+    expect(audio.installed, hasLength(1));
+    await player.next();
+    expect(player.currentTrack.value?.id, assets.last.trackId);
+    expect(audio.installed, hasLength(2));
+    expect(audio.plays, 2);
+    final restored = Track.fromJson(
+      tracks.first.toPluginJson(),
+      providerId: Track.localProviderId,
+    );
+    expect((await local.resolve(restored)).url, detailed.source.url);
+    await File.fromUri(Uri.parse(detailed.source.url)).delete();
+    await expectLater(
+      bridge.getLyric(tracks.first),
+      throwsA(isA<RustBridgeException>()),
+    );
+    await player.playAt(0);
+    expect(
+      player.playbackError.value,
+      contains('local_library_asset_file_missing'),
+    );
+    expect(audio.installed, hasLength(2));
+    expect(audio.audible, isFalse);
+    expect(player.currentTrack.value?.id, assets.first.trackId);
+    player.setLocalMediaResolver(null);
+    await library.close();
+    library = await LocalLibraryService.open(
+      bridge: bridge,
+      directory: temp.path,
+    );
+    final reopened = await library.metadataPage(source.id);
+    expect(await library.isFavorite(assets.first.trackId), isTrue);
+    expect(reopened, hasLength(2));
+    expect(reopened.first.metadata?.title, expectedTitle);
+    expect(
+      reopened.every((entry) => entry.asset.metadataRevision == 1),
+      isTrue,
+    );
+    // Listing saved tags needs no root binding; playback still does.
+    await expectLater(
+      library.resolveAsset(assets.last.id),
+      throwsA(isA<RustBridgeException>()),
+    );
+    // Recreate cold state from durable queue, without opening a local page.
+    final prefs = await SharedPreferences.getInstance();
+    final saved = jsonDecode(
+      prefs.getString(PlaybackStatePersistence.prefsKey)!,
+    ) as Map<String, dynamic>;
+    saved['index'] = 1;
+    saved['positionMs'] = 42000;
+    await prefs.setString(PlaybackStatePersistence.prefsKey, jsonEncode(saved));
+    await prefs.setBool(PlayerService.autoPlayOnStartupKey, false);
+    final attemptsBefore = preparations;
+    await player.restoreFromPrefs();
+    expect(player.currentTrack.value?.id, assets.last.trackId);
+    expect(player.currentTrack.value?.raw['assetId'], assets.last.id);
+    expect(player.queueNotifier.value.tracks, hasLength(2));
+    expect(player.position, Duration.zero);
+    expect(preparations, attemptsBefore);
+    expect(audio.plays, 2);
+    prepare = () async {
+      throw StateError('local_rebind_failed');
+    };
+    await handler.play();
+    expect(player.playbackError.value, contains('local_rebind_failed'));
+    expect(audio.installed, hasLength(2));
+    expect(player.queueNotifier.value.tracks, hasLength(2));
+    prepare = () async {
+      final latest = await library.source(source.id);
+      await library.bindDirectoryImport(
+        source: latest.id,
+        generation: latest.generation,
         grantRef: 'fixture',
         directory: media.path,
       );
-      final session = await library.startDirectoryImport(
-        source: source.id,
-        directory: root,
-      );
-      var sequence = '0';
-      while (true) {
-        final step = await library.stepDirectoryImport(
-          session,
-          sequence: sequence,
-        );
-        sequence = step.nextSequence;
-        if (step.complete) break;
-      }
-      await library.releaseDirectoryImport(session);
-      final assets = await library.page(source.id);
-      final tracks = assets
-          .map((a) => LocalMediaResolver.track(a, title: 'Local ${a.id}'))
-          .toList();
-      expect(tracks, hasLength(2));
-      expect(tracks.first.id, assets.first.trackId);
-      final local = LocalMediaResolver(library);
-      final resolver = QualityResolver(bridge, localResolver: local);
-      final detailed = await resolver.resolveDetailed(
-        tracks.first,
-        fallback: true,
-        fresh: true,
-      );
-      expect(detailed.quality, 'local');
-      final persisted = (await library.metadataPage(
-        source.id,
-        limit: 1,
-      )).single;
-      expect(persisted.asset.id, assets.first.id);
-      expect(persisted.asset.metadataRevision, 1);
-      expect(persisted.stale, isFalse);
-      expect(persisted.metadata?.status, 'parsed');
-      final groups = await library.albumGroupsPage(source.id, limit: 1);
-      // Import enriches both songs before playback; shared directory/album
-      // evidence must already produce the full album and artist projections.
-      expect(groups.single.trackCount, 2);
-      final albumSnapshot = await library.albumPlayback(source.id, groups.single.key);
-      expect(albumSnapshot.tracks.map((entry) => entry.asset.id),
-          assets.map((asset) => asset.id));
-      expect(albumSnapshot.skipped, 0);
-      expect((await library.albumPlayback(source.id, 'missing-key')).tracks, isEmpty);
-      expect(groups.single.candidate.sourceId, source.id);
-      final members = await library.albumGroupTracks(source.id, groups.single.key, limit: 1);
-      expect(members.single.asset.id, assets.first.id);
-      expect((await library.albumGroupTracks(source.id, groups.single.key, afterId: members.single.asset.id)).single.asset.id, assets.last.id);
-      expect(await library.albumGroupTracks('other', groups.single.key), isEmpty);
-      expect(await library.albumGroupsPage(source.id, afterKey: groups.single.key), isEmpty);
-      await expectLater(library.albumGroupsPage(source.id, limit: 0), throwsA(isA<RustBridgeException>()));
-      await expectLater(library.albumGroupTracks(source.id, '', limit: 1), throwsA(isA<RustBridgeException>()));
-      final folders = await library.foldersPage(source.id, limit: 1);
-      expect(folders.single.relativeDirectory, '');
-      expect(folders.single.trackCount, 2);
-      final folderSnapshot = await library.folderPlayback(source.id, folders.single.directoryId);
-      expect(folderSnapshot.tracks.map((entry) => entry.asset.id), assets.map((asset) => asset.id));
-      expect(folderSnapshot.skipped, 0);
-      expect((await library.folderPlayback(source.id, 'missing-directory')).tracks, isEmpty);
-      expect(await library.foldersPage(source.id, afterId: folders.single.directoryId), isEmpty);
-      final folderMembers = await library.folderTracks(source.id, folders.single.directoryId, limit: 1);
-      expect(folderMembers.single.asset.id, persisted.asset.id);
-      expect((await library.folderTracks(source.id, folders.single.directoryId, afterId: persisted.asset.id)).length, 1);
-      expect(await library.folderTracks('other', folders.single.directoryId), isEmpty);
-      await expectLater(library.foldersPage(source.id, limit: 0), throwsA(isA<RustBridgeException>()));
-      final candidatePage = await library.albumCandidatesPage(source.id, limit: 1);
-      expect(candidatePage.single.entry.asset.trackId, persisted.asset.trackId);
-      expect(candidatePage.single.candidate.kind, 'directory');
-      expect(candidatePage.single.candidate.directoryId, folders.single.directoryId);
-      expect(candidatePage.single.candidate.sourceId, source.id);
-      expect((await library.albumCandidatesPage(source.id, afterId: persisted.asset.id)).length, 1);
-      await expectLater(library.albumCandidatesPage(source.id, limit: 0), throwsA(isA<RustBridgeException>()));
-      expect(
-        (await library.metadataPage(
-          source.id,
-          afterId: persisted.asset.id,
-          limit: 1,
-        )).single.metadata?.status,
-        'parsed',
-      );
-      final expectedTitle =
-          assets.first.observation.locator.endsWith('first.wav')
-          ? 'First title'
-          : 'Second title';
-      expect(detailed.resolvedTrack.title, expectedTitle);
-      expect(detailed.resolvedTrack.artists, ['Artist / Duo']);
-      final artists = await library.artistsPage(source.id, limit: 1);
-      expect(artists.single.name, 'Artist / Duo');
-      expect(artists.single.trackCount, 2);
-      expect(await library.artistsPage(source.id, afterName: artists.single.name), isEmpty);
-      final byArtist = await library.artistTracks(source.id, artists.single.name);
-      expect(byArtist.map((entry) => entry.asset.id), assets.map((asset) => asset.id));
-      final artistSnapshot = await library.artistPlayback(source.id, artists.single.name);
-      expect(artistSnapshot.tracks.map((entry) => entry.asset.id), assets.map((asset) => asset.id));
-      expect(artistSnapshot.skipped, 0);
-      expect((await library.artistPlayback(source.id, 'Artist')).tracks, isEmpty);
-      expect(await library.artistTracks(source.id, 'Artist'), isEmpty);
-      expect((await library.artistTracks(source.id, artists.single.name, afterId: persisted.asset.id)).single.asset.id, assets.last.id);
-      await expectLater(library.artistsPage(source.id, limit: 0), throwsA(isA<RustBridgeException>()));
-
-      expect(detailed.resolvedTrack.album, 'Local album');
-      expect(detailed.resolvedTrack.durationMs, 1000);
-      expect(detailed.resolvedTrack.toPluginJson()['duration'], 1);
-      expect(detailed.source.audioInfo['sampleRate'], 8000);
-      expect(detailed.source.audioInfo['metadataStatus'], 'parsed');
-      expect(detailed.source.headers, isEmpty);
-      expect(detailed.source.compatibilitySource, isNull);
-      expect(
-        (await resolver.resolveOnce(tracks.first, 'master')).url,
-        detailed.source.url,
-      );
-      expect((await bridge.getLyric(tracks.first)).rawLrc, isEmpty);
-      expect(await bridge.getMusicInfo(tracks.first), same(tracks.first));
-      await expectLater(bridge.getMediaSource(tracks.first), throwsStateError);
-      await expectLater(
-        bridge.resolvePlayback(tracks.first, preferred: 'master'),
-        throwsA(isA<RustBridgeException>()),
-      );
-      await expectLater(
-        local.resolve(
-          Track(
-            platform: Track.localPlatform,
-            id: 'wrong',
-            title: 'Wrong',
-            raw: tracks.first.raw,
-          ),
-        ),
-        throwsStateError,
-      );
-
-      final delayed = _DelayedResolver(library);
-      final changing = QualityResolver(bridge, localResolver: delayed);
-      final pending = changing.resolveDetailed(tracks.first);
-      final rejected = expectLater(pending, throwsStateError);
-      changing.localResolver = null;
-      delayed.result.complete(
-        LocalPlaybackMedia(
-          track: detailed.resolvedTrack,
-          source: detailed.source,
-        ),
-      );
-      await rejected;
-
-      // No owner bound: selecting local must not install an online replacement.
-      await player.playQueue(tracks);
-      expect(
-        player.playbackError.value,
-        contains('local_playback_library_not_open'),
-      );
-      expect(audio.installed, isEmpty);
-      player.setLocalMediaResolver(local);
-      final lyricFile = File(
-        assets.first.observation.locator.replaceFirst(
-          RegExp(r'\.[^.]+$'),
-          '.lrc',
-        ),
-      );
-      await lyricFile.writeAsString('[00:02.00]Local lyric');
-      final localLyric = await bridge.getLyric(tracks.first);
-      expect(localLyric.rawLrc, '[00:02.00]Local lyric');
-      expect(localLyric.parsedLines, hasLength(1));
-      expect(localLyric.systemLrc, contains('[00:02.00]Local lyric'));
-      await lyricFile.writeAsString('[00:03.00]Changed lyric');
-      expect(
-        (await bridge.getLyric(tracks.first)).rawLrc,
-        '[00:03.00]Changed lyric',
-      );
-      final stem = lyricFile.path.substring(0, lyricFile.path.length - 4);
-      await File('$stem.yrc')
-          .writeAsString('[1000,2000](1000,800,0)そ(1800,1200,0)ら');
-      await File('$stem.translation.lrc').writeAsString('[00:01.00]天空');
-      await File('$stem.romanization.yrc')
-          .writeAsString('[1000,2000](1000,800,0)so (1800,1200,0)ra');
-      final rich = await bridge.getLyric(tracks.first);
-      final line = rich.parsedLines!.single;
-      expect(line.text, 'そら');
-      expect(line.hasWordByWord, isTrue);
-      expect(line.words!.first.startTime, const Duration(seconds: 1));
-      expect(line.words!.first.endTime, const Duration(milliseconds: 1800));
-      expect(line.translation, '天空');
-      expect(line.romanization, 'so ra');
-      expect(line.romanizationWords, hasLength(2));
-      expect(line.romanizationWords.last.endTime, const Duration(seconds: 3));
-      expect(rich.translation, '[00:01.00]天空');
-      expect(rich.romanization, contains('so '));
-      expect(rich.downloadLrc, contains('天空'));
-      await expectLater(
-        local.resolveLyrics(
-          Track(
-            platform: Track.localPlatform,
-            id: 'wrong',
-            title: 'Wrong',
-            raw: tracks.first.raw,
-          ),
-        ),
-        throwsStateError,
-      );
-      final lyricPending = Completer<LyricText>();
-      bridge.localLyricLoader = (_) => lyricPending.future;
-      final lateLyric = bridge.getLyric(tracks.first);
-      final lateRejected = expectLater(lateLyric, throwsStateError);
-      player.setLocalMediaResolver(local);
-      lyricPending.complete(localLyric);
-      await lateRejected;
-      final playlist = await library.createPlaylist('Queue fixture');
-      for (final asset in assets) {
-        await library.setPlaylistTrack(
-          playlist.id,
-          trackId: asset.trackId,
-          assetId: asset.id,
-          present: true,
-        );
-      }
-      final snapshot = await library.playlistPlayback(playlist.id);
-      await player.playQueue(
-        snapshot.tracks
-            .map(
-              (entry) => Track(
-                platform: Track.localPlatform,
-                id: entry.asset.trackId,
-                title: entry.metadata?.title ?? 'Unknown',
-                artists: entry.metadata?.artists ?? const [],
-                raw: {'assetId': entry.asset.id},
-              ),
-            )
-            .toList(),
-      );
-      expect(player.playbackError.value, isNull);
-      expect(player.currentTrack.value?.id, assets.first.trackId);
-      expect(player.activeQualityNotifier.value, 'local');
-      expect(player.currentTrack.value?.title, expectedTitle);
-      expect(handler.mediaItem.value?.title, expectedTitle);
-      expect(handler.mediaItem.value?.artist, 'Artist / Duo');
-      expect(handler.mediaItem.value?.duration, const Duration(seconds: 1));
-      expect(audio.plays, 1);
-      final queueBeforeReorder = bridge.playbackQueue({'command': 'snapshot'});
-      final firstEntry = (await library.playlistPage(playlist.id)).first;
-      await library.movePlaylistTrack(playlist.id,
-        trackId: firstEntry.track.asset.trackId,
-        assetId: firstEntry.track.asset.id,
-        expectedPosition: firstEntry.position, up: false);
-      expect((await library.playlistPage(playlist.id)).first.track.asset.id, assets.last.id);
-      expect(bridge.playbackQueue({'command': 'snapshot'}), queueBeforeReorder);
-      expect(audio.installed, hasLength(1));
-      await library.deletePlaylist(playlist.id);
-      // Adopt only valid legacy local identities; online/orphaned/corrupt rows
-      // remain untouched. Playback and notification actions share native state.
-      final legacyFavorite = tracks.first;
-      for (final row in [
+      player.setLocalMediaResolver(LocalMediaResolver(library));
+    };
+    await handler.play();
+    expect(player.playbackError.value, isNull);
+    expect(audio.plays, 3);
+    expect(player.currentTrack.value?.id, assets.last.trackId);
+    // A late reopen may bind the owner, but cannot revive a cleared selection.
+    await player.stop();
+    player.setLocalMediaResolver(null);
+    await player.restoreFromPrefs();
+    final gate = Completer<void>();
+    prepare = () async {
+      await gate.future;
+      player.setLocalMediaResolver(LocalMediaResolver(library));
+    };
+    final pendingPlay = handler.play();
+    for (var i = 0; i < 100 && preparations < attemptsBefore + 3; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(preparations, attemptsBefore + 3);
+    await player.clearQueue();
+    gate.complete();
+    await pendingPlay;
+    expect(audio.plays, 3);
+    expect(player.currentTrack.value, isNull);
+    // A contaminated local save must never install or autoplay a remote URL.
+    final installedBefore = audio.installed.length;
+    await prefs.setBool(PlayerService.autoPlayOnStartupKey, true);
+    for (final queue in [
+      [
         {
-          'platform': Track.localPlatform,
-          'track_key': jsonEncode(['music', legacyFavorite.id]),
-          'track_json': jsonEncode(legacyFavorite.raw),
-          'added_at': 1,
+          'platform': 'online',
+          'raw': {'id': 'remote'},
         },
+      ],
+      [
+        ...saved['queue'] as List,
         {
-          'platform': Track.localPlatform,
-          'track_key': 'orphan',
-          'track_json': jsonEncode({'assetId': 'unknown'}),
-          'added_at': 2,
+          'platform': 'online',
+          'raw': {'id': 'remote'},
         },
-        {
-          'platform': Track.localPlatform,
-          'track_key': 'broken',
-          'track_json': '{',
-          'added_at': 3,
-        },
-        {
-          'platform': 'online-fixture',
-          'track_key': jsonEncode(['music', 7]),
-          'track_json': jsonEncode({'id': 7, 'title': 'Online'}),
-          'added_at': 4,
-        },
-      ]) {
-        await db.database.insert('favorites', row);
-      }
-      final shared = LibraryService.instance;
-      await shared.adoptLocalFavorites(library);
-      await shared.adoptLocalFavorites(library);
-      expect(await library.isFavorite(assets.first.trackId), isTrue);
-      expect(await shared.isFavorite(legacyFavorite), isTrue);
-      expect(await db.database.query('favorites'), hasLength(3));
-      expect(
-        await shared.isFavorite(
-          Track(platform: 'online-fixture', id: 7, title: 'Online'),
-        ),
-        isTrue,
+      ],
+    ]) {
+      await prefs.setString(
+        PlaybackStatePersistence.prefsKey,
+        jsonEncode({...saved, 'queue': queue}),
       );
-      await handler.customAction('toggleFavorite');
-      expect(await library.isFavorite(assets.first.trackId), isFalse);
-      expect(await shared.toggleFavorite(legacyFavorite), isTrue);
-      expect(await shared.isFavorite(legacyFavorite), isTrue);
-      expect(audio.plays, 1);
-      expect(audio.installed, hasLength(1));
-      await player.switchQuality('128k');
-      expect(audio.installed, hasLength(1));
-      await player.next();
-      expect(player.currentTrack.value?.id, assets.last.trackId);
-      expect(audio.installed, hasLength(2));
-      expect(audio.plays, 2);
-      final restored = Track.fromJson(
-        tracks.first.toPluginJson(),
-        platform: Track.localPlatform,
-      );
-      expect((await local.resolve(restored)).url, detailed.source.url);
-      await File.fromUri(Uri.parse(detailed.source.url)).delete();
-      await expectLater(
-        bridge.getLyric(tracks.first),
-        throwsA(isA<RustBridgeException>()),
-      );
-      await player.playAt(0);
-      expect(
-        player.playbackError.value,
-        contains('local_library_asset_file_missing'),
-      );
-      expect(audio.installed, hasLength(2));
-      expect(audio.audible, isFalse);
-      expect(player.currentTrack.value?.id, assets.first.trackId);
-      player.setLocalMediaResolver(null);
-      await library.close();
-      library = await LocalLibraryService.open(
-        bridge: bridge,
-        directory: temp.path,
-      );
-      final reopened = await library.metadataPage(source.id);
-      expect(await library.isFavorite(assets.first.trackId), isTrue);
-      expect(reopened, hasLength(2));
-      expect(reopened.first.metadata?.title, expectedTitle);
-      expect(
-        reopened.every((entry) => entry.asset.metadataRevision == 1),
-        isTrue,
-      );
-      // Listing saved tags needs no root binding; playback still does.
-      await expectLater(
-        library.resolveAsset(assets.last.id),
-        throwsA(isA<RustBridgeException>()),
-      );
-      // Recreate cold state from durable queue, without opening a local page.
-      final prefs = await SharedPreferences.getInstance();
-      final saved = jsonDecode(
-        prefs.getString(PlaybackStatePersistence.prefsKey)!,
-      ) as Map<String, dynamic>;
-      saved['index'] = 1;
-      saved['positionMs'] = 42000;
-      await prefs.setString(PlaybackStatePersistence.prefsKey, jsonEncode(saved));
-      await prefs.setBool(PlayerService.autoPlayOnStartupKey, false);
-      final attemptsBefore = preparations;
       await player.restoreFromPrefs();
-      expect(player.currentTrack.value?.id, assets.last.trackId);
-      expect(player.currentTrack.value?.raw['assetId'], assets.last.id);
-      expect(player.queueNotifier.value.tracks, hasLength(2));
-      expect(player.position, Duration.zero);
-      expect(preparations, attemptsBefore);
-      expect(audio.plays, 2);
-      prepare = () async {
-        throw StateError('local_rebind_failed');
-      };
-      await handler.play();
-      expect(player.playbackError.value, contains('local_rebind_failed'));
-      expect(audio.installed, hasLength(2));
-      expect(player.queueNotifier.value.tracks, hasLength(2));
-      prepare = () async {
-        final latest = await library.source(source.id);
-        await library.bindDirectoryImport(
-          source: latest.id,
-          generation: latest.generation,
-          grantRef: 'fixture',
-          directory: media.path,
-        );
-        player.setLocalMediaResolver(LocalMediaResolver(library));
-      };
-      await handler.play();
-      expect(player.playbackError.value, isNull);
-      expect(audio.plays, 3);
-      expect(player.currentTrack.value?.id, assets.last.trackId);
-      // A late reopen may bind the owner, but cannot revive a cleared selection.
-      await player.stop();
-      player.setLocalMediaResolver(null);
-      await player.restoreFromPrefs();
-      final gate = Completer<void>();
-      prepare = () async {
-        await gate.future;
-        player.setLocalMediaResolver(LocalMediaResolver(library));
-      };
-      final pendingPlay = handler.play();
-      for (var i = 0; i < 100 && preparations < attemptsBefore + 3; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-      expect(preparations, attemptsBefore + 3);
-      await player.clearQueue();
-      gate.complete();
-      await pendingPlay;
-      expect(audio.plays, 3);
+      await Future<void>.delayed(Duration.zero);
       expect(player.currentTrack.value, isNull);
-      // A contaminated local save must never install or autoplay a remote URL.
-      final installedBefore = audio.installed.length;
-      await prefs.setBool(PlayerService.autoPlayOnStartupKey, true);
-      for (final queue in [
-        [
-          {
-            'platform': 'online',
-            'raw': {'id': 'remote'},
-          },
-        ],
-        [
-          ...saved['queue'] as List,
-          {
-            'platform': 'online',
-            'raw': {'id': 'remote'},
-          },
-        ],
-      ]) {
-        await prefs.setString(
-          PlaybackStatePersistence.prefsKey,
-          jsonEncode({...saved, 'queue': queue}),
-        );
-        await player.restoreFromPrefs();
-        await Future<void>.delayed(Duration.zero);
-        expect(player.currentTrack.value, isNull);
-        expect(player.queueNotifier.value.tracks, isEmpty);
-        expect(audio.installed.length, installedBefore);
-        expect(audio.plays, 3);
-      }
-      await prefs.setString(PlaybackStatePersistence.prefsKey, jsonEncode(saved));
-      await player.restoreFromPrefs();
-      for (var attempt = 0; attempt < 100 && audio.plays < 4; attempt++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-      expect(audio.plays, 4);
-      final originalSource = await library.resolveAsset(assets.last.id);
-      expect(audio.installed.last, Uri.parse(originalSource.originalUri));
-      expect(player.currentTrack.value?.id, assets.last.trackId);
-      expect(player.playbackError.value, isNull);
-      await player.stop();
-      player.setLocalMediaResolver(null);
-      prepare = () async {
-        throw StateError('local_rebind_failed');
-      };
-      await player.restoreFromPrefs();
-      for (
-        var attempt = 0;
-        attempt < 100 && player.playbackError.value == null;
-        attempt++
-      ) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-      expect(player.playbackError.value, contains('local_rebind_failed'));
-      expect(audio.plays, 4);
-      expect(audio.installed, hasLength(4));
-      expect(player.currentTrack.value?.id, assets.last.trackId);
-      expect(player.queueNotifier.value.tracks, hasLength(2));
-    },
-  );
+      expect(player.queueNotifier.value.tracks, isEmpty);
+      expect(audio.installed.length, installedBefore);
+      expect(audio.plays, 3);
+    }
+    await prefs.setString(PlaybackStatePersistence.prefsKey, jsonEncode(saved));
+    await player.restoreFromPrefs();
+    for (var attempt = 0; attempt < 100 && audio.plays < 4; attempt++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(audio.plays, 4);
+    final originalSource = await library.resolveAsset(assets.last.id);
+    expect(audio.installed.last, Uri.parse(originalSource.originalUri));
+    expect(player.currentTrack.value?.id, assets.last.trackId);
+    expect(player.playbackError.value, isNull);
+    await player.stop();
+    player.setLocalMediaResolver(null);
+    prepare = () async {
+      throw StateError('local_rebind_failed');
+    };
+    await player.restoreFromPrefs();
+    for (
+      var attempt = 0;
+      attempt < 100 && player.playbackError.value == null;
+      attempt++
+    ) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(player.playbackError.value, contains('local_rebind_failed'));
+    expect(audio.plays, 4);
+    expect(audio.installed, hasLength(4));
+    expect(player.currentTrack.value?.id, assets.last.trackId);
+    expect(player.queueNotifier.value.tracks, hasLength(2));
+  });
 }

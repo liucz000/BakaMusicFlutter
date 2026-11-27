@@ -124,7 +124,7 @@ void main() {
     expect(
       await service.enqueue(
         Track(
-          platform: 'fixture.tasksources',
+          providerId: 'fixture.tasksources',
           id: 1,
           title: 'Song',
           raw: {'api': '$base/source', 'backup': '$base/backup'},

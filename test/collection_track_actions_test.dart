@@ -37,7 +37,7 @@ void main() {
         addTearDown(revision.dispose);
         final original = List.generate(
           3,
-          (i) => Track(platform: 'fixture', id: i, title: 'Song $i'),
+          (i) => Track(providerId: 'fixture', id: i, title: 'Song $i'),
         );
         var tracks = List.of(original);
         final removed = <Track>[];
@@ -46,7 +46,7 @@ void main() {
             child: MaterialApp(
               home: CollectionPage(
                 entity: const MusicEntity(
-                  platform: 'fixture',
+                  providerId: 'fixture',
                   kind: SearchKind.sheet,
                   raw: {'id': 'menu-refresh', 'title': 'Playlist'},
                 ),
@@ -101,7 +101,7 @@ void main() {
     addTearDown(() {
       if (!release.isCompleted) release.complete();
     });
-    final track = Track(platform: 'fixture', id: 1, title: 'Pending removal');
+    final track = Track(providerId: 'fixture', id: 1, title: 'Pending removal');
     var loads = 0, removals = 0;
     Track? removed;
     await tester.pumpWidget(
@@ -109,7 +109,7 @@ void main() {
         child: MaterialApp(
           home: CollectionPage(
             entity: const MusicEntity(
-              platform: 'fixture',
+              providerId: 'fixture',
               kind: SearchKind.sheet,
               raw: {'id': 'pending-removal', 'title': 'Playlist'},
             ),

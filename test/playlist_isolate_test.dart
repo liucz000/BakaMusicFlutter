@@ -36,14 +36,14 @@ void main() {
           port.close();
         });
         final tracks = [
-          Track(platform: 'fixture', id: 1, title: 'First / 一'),
-          Track(platform: 'fixture', id: '2', title: 'Second / 二'),
+          Track(providerId: 'fixture', id: 1, title: 'First / 一'),
+          Track(providerId: 'fixture', id: '2', title: 'Second / 二'),
         ];
         late String id;
         if (imported) {
           final sheet = <String, dynamic>{
             'id': 'isolate-fixture',
-            'platform': 'fixture',
+            'ownerId': 'fixture',
             'title': 'Imported playlist',
             'musicList': tracks.map((track) => track.toPluginJson()).toList(),
           };
@@ -58,7 +58,7 @@ void main() {
         expect(saved.map((track) => track.id), [1, '2']);
         expect(saved.map((track) => track.title), ['First / 一', 'Second / 二']);
         await library.addTracksToPlaylist(id, [
-          Track(platform: 'fixture', id: 3, title: 'New'),
+          Track(providerId: 'fixture', id: 3, title: 'New'),
           tracks.first,
         ]);
         expect((await library.playlistTracks(id)).map((track) => track.id), [

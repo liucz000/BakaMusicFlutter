@@ -23,6 +23,8 @@ pub use track::{Album, Artist, RawId, Track, duration_ms_from_metadata};
 
 pub mod download;
 pub mod playlist_sync;
+pub mod entity_snapshot;
+pub mod backup;
 pub mod plugin_contract;
 pub mod workspace;
 

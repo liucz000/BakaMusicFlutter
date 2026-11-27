@@ -146,8 +146,8 @@ void main() {
       await service.switchQuality('128k');
       expect(service.preferredQuality, 'master');
       final tracks = [
-        Track(platform: 'test', id: 1, title: 'First'),
-        Track(platform: 'test', id: 2, title: 'Next'),
+        Track(providerId: 'test', id: 1, title: 'First'),
+        Track(providerId: 'test', id: 2, title: 'Next'),
       ];
       final initial = service.playQueue(tracks);
       final first = await resolver.request(0);

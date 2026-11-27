@@ -9,7 +9,7 @@ void main() {
     'lyric search joins artists with an ideographic comma and preserves titles',
     () {
       final track = Track(
-        platform: 'KG',
+        providerId: 'KG',
         id: '123',
         title: '測試歌曲',
         artists: ['测试歌手甲', '测试歌手乙'],
@@ -17,12 +17,12 @@ void main() {
       expect(track.lyricSearchArtist, '测试歌手甲、测试歌手乙');
       expect(track.lyricSearchKeyword, '测试歌手甲、测试歌手乙 - 測試歌曲');
       expect(
-        Track(platform: 'KG', id: '1', title: 'Song').lyricSearchKeyword,
+        Track(providerId: 'KG', id: '1', title: 'Song').lyricSearchKeyword,
         'Song',
       );
       expect(
         Track(
-          platform: 'KG',
+          providerId: 'KG',
           id: '1',
           title: 'Song',
           artists: ['Singer'],
@@ -45,7 +45,7 @@ void main() {
         final track = Track.fromJson({
           'id': 'song',
           ...metadata,
-        }, platform: 'qq');
+        }, providerId: 'qq');
         expect(track.durationMs, durationCase['expectedMs']);
         for (final key in metadata.keys) {
           expect(track.toPluginJson()[key], metadata[key]);
@@ -61,9 +61,10 @@ void main() {
       ]) {
         expect(
           Track.fromJson({
+            'id': 'duration',
             'duration': invalid,
             'interval': 269,
-          }, platform: 'qq').durationMs,
+          }, providerId: 'qq').durationMs,
           269000,
         );
       }
@@ -79,7 +80,7 @@ void main() {
         ],
         'album': '25',
         'duration': 295,
-      }, platform: 'wy');
+      }, providerId: 'wy');
 
       expect(track.artists, ['Adele']);
       expect(track.album, '25');
@@ -96,7 +97,7 @@ void main() {
         ],
         'album': {'name': 'Album'},
         'duration_ms': 180123,
-      }, platform: 'test');
+      }, providerId: 'test');
 
       expect(track.artists, ['Artist A', 'Artist B']);
       expect(track.album, 'Album');

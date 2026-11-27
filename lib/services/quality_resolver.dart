@@ -110,7 +110,7 @@ class QualityResolver {
       requestedTrack: track,
       resolvedTrack: Track.fromJson(
         (result['track'] as Map).cast<String, dynamic>(),
-        platform: result['platform'] as String,
+        providerId: result['providerId'] as String,
       ),
       source: MediaSource.fromJson(
         (result['source'] as Map).cast<String, dynamic>(),

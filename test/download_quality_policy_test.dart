@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:baka_music/rust/bridge.dart';
 
 void main() {
-  final track = Track(platform: 'test', id: 1, title: '测试歌曲');
+  final track = Track(providerId: 'test', id: 1, title: '测试歌曲');
   test('policy labels and default preserve explicit quality', () {
     expect(DownloadQualityPolicy.values.map((p) => p.label), [
       '优先下载较低音质',

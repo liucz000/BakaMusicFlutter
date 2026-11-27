@@ -788,7 +788,7 @@ void main() {
               children: [
                 MusicTrackTile(
                   track: Track(
-                    platform: 'online',
+                    providerId: 'online',
                     id: 'reference',
                     title: '未读取标题',
                     artists: const [],
@@ -1042,7 +1042,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(played!.id, 'track-a');
       expect(played!.raw['assetId'], 'a');
-      expect(played!.platform, Track.localPlatform);
+      expect(played!.providerId, Track.localProviderId);
     },
   );
 

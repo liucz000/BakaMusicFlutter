@@ -11,7 +11,7 @@ import 'package:baka_music/widgets/track_quality_picker.dart';
 import 'package:baka_music/download/download_service.dart';
 
 void main() {
-  final track = Track(platform: 'fixture', id: 42, title: 'Song');
+  final track = Track(providerId: 'fixture', id: 42, title: 'Song');
   for (final brightness in Brightness.values) {
     testWidgets(
       'quality and nested details use app colors under dark player: $brightness',

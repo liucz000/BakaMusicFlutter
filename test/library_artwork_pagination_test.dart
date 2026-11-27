@@ -30,7 +30,7 @@ void main() {
         batch.insert('playlist_tracks', {
           'playlist_id': playlist,
           'position': index ~/ 40 - 2,
-          'platform': 'test',
+          'provider_id': 'test',
           'track_key': '$index',
           'track_json': index == 129
               ? jsonEncode({'id': index, 'artwork': '  file:///last.png  '})

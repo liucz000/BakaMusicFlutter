@@ -18,7 +18,7 @@ void main() {
     'MV detection matches desktop flags without confusing audio capabilities',
     () {
       Track track(Map<String, dynamic> raw) =>
-          Track(platform: 'test', id: 42, title: 'Track', raw: raw);
+          Track(providerId: 'test', id: 42, title: 'Track', raw: raw);
       for (final key in [
         'mv',
         'mvId',
@@ -101,7 +101,7 @@ void main() {
       final id = bridge.pluginCatalog.single.id;
       addTearDown(() => bridge.removePlugin(id));
       Track track(String path) => Track(
-        platform: id,
+        providerId: id,
         id: 42,
         title: 'MV',
         raw: {'mvHash': 'private', 'path': path},
@@ -143,7 +143,7 @@ void main() {
         {'key': '720p', 'label': '720p 高清', 'sizeText': '56.7 MB'},
       ],
     });
-    final track = Track(platform: 'fixture', id: 1, title: 'MV 标题');
+    final track = Track(providerId: 'fixture', id: 1, title: 'MV 标题');
     for (final size in [const Size(320, 640), const Size(900, 360)]) {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
@@ -185,7 +185,7 @@ void main() {
     );
     final id = bridge.pluginCatalog.single.id;
     final track = Track(
-      platform: id,
+      providerId: id,
       id: 1,
       title: 'Title',
       raw: {

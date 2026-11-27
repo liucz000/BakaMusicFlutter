@@ -24,7 +24,7 @@ void main() {
       await directory.delete(recursive: true);
     });
     final old = Track(
-      platform: 'Previous catalog',
+      providerId: 'Previous catalog',
       id: 7,
       title: 'Keep this song',
     );
@@ -34,7 +34,7 @@ void main() {
     await library.recordPlayed(old);
     final savedQueue = jsonEncode({
       'queue': [
-        {'platform': old.platform, 'raw': old.toPluginJson()},
+        {'platform': old.providerId, 'raw': old.toPluginJson()},
       ],
       'index': 0,
       'positionMs': 1234,
@@ -47,7 +47,7 @@ void main() {
           'platform': 'old-install',
           'name': 'Old.js',
           'source': 'throw new Error("retired scripts must never execute")',
-          'metadata': jsonEncode({'platform': old.platform}),
+          'metadata': jsonEncode({'platform': old.providerId}),
         },
         {
           'platform': 'keep-lx',
@@ -75,8 +75,8 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.successor',sourc
       throwsStateError,
     );
     expect(
-      (await library.playlistTracks(playlist)).single.platform,
-      old.platform,
+      (await library.playlistTracks(playlist)).single.providerId,
+      old.providerId,
     );
     expect(bridge.legacyPlugins, hasLength(2));
     await bridge.importPlugin(
@@ -88,27 +88,32 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.successor',sourc
       throwsStateError,
     );
     expect(
-      (await library.playlistTracks(playlist)).single.platform,
-      old.platform,
+      (await library.playlistTracks(playlist)).single.providerId,
+      old.providerId,
     );
     bridge.migrateDownloadIdentities = null;
     await bridge.migrateLegacyPlugin('old-install', 'test.successor');
     final migrated = (await library.playlistTracks(playlist)).single;
-    expect(migrated.platform, 'test.successor');
+    expect(migrated.providerId, 'test.successor');
     expect(migrated.id, 7);
     expect(await library.isFavorite(migrated), isTrue);
     final active = bridge.playbackQueue({'command': 'snapshot'});
-    expect(active['tracks'][0]['platform'], 'test.successor');
+    expect(active['tracks'][0]['providerId'], 'test.successor');
     expect(active['index'], 0);
     expect(active['action'], 'none');
     expect(bridge.legacyPlugins.single['id'], 'keep-lx');
     final prefs = await SharedPreferences.getInstance();
     final previous = jsonDecode(prefs.getString('plugins.sources.v1')!) as List;
     expect(previous.single['source'], 'old LX body');
-    expect(
-      jsonDecode(prefs.getString('player.state.v1')!)['queue'][0]['platform'],
-      'test.successor',
-    );
+    // This fixture deliberately predates the player service. Validate the saved
+    // draft through its versioned native reader, regardless of its old envelope.
+    final restored = bridge.playbackQueue({
+      'command': 'queueRestore',
+      'stored': prefs.getString('player.state.v1')!,
+    });
+    expect(restored['tracks'][0]['providerId'], 'test.successor');
+    expect(restored['tracks'][0]['kind'], 'music');
+    expect(restored['tracks'][0]['id'], 7);
     expect(await db.query('plugin_identity_migration_backup'), isNotEmpty);
     await bridge.restorePlugins();
     expect(bridge.startupPluginError, isNull);
@@ -130,9 +135,14 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.successor',sourc
     );
     for (final owner in ['qq', 'cc.baka.qq']) {
       await db.insert('listening_stats', {
-        'platform': owner,
+        'provider_id': owner,
         'track_key': '["music",99]',
-        'track_json': jsonEncode({'id': 99, 'title': 'Keep statistics'}),
+        'track_json': jsonEncode({
+          'providerId': owner,
+          'kind': 'music',
+          'id': 99,
+          'title': 'Keep statistics',
+        }),
         'play_count': 2,
         'listened_ms': 1000,
         'last_played_at': 100,
@@ -146,7 +156,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.successor',sourc
     expect(
       await db.query(
         'listening_stats',
-        where: 'platform = ?',
+        where: 'provider_id = ?',
         whereArgs: ['qq'],
       ),
       hasLength(1),
@@ -154,7 +164,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.successor',sourc
     await bridge.migrateLegacyPlugin('old-public', 'cc.baka.qq');
     final stats = await db.query(
       'listening_stats',
-      where: 'platform = ?',
+      where: 'provider_id = ?',
       whereArgs: ['cc.baka.qq'],
     );
     expect(stats.single['play_count'], 4);

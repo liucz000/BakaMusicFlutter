@@ -10,7 +10,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late PluginDiscovery discovery;
   const chart = MusicEntity(
-    platform: 'test.chart.pagination',
+    providerId: 'test.chart.pagination',
     kind: SearchKind.sheet,
     raw: {'id': 'top500', 'type': 'chart', 'providerToken': 'keep'},
   );
@@ -64,7 +64,7 @@ discovery:{charts:async()=>{calls=[];return {items:[],nextCursor:null};}}
     'single-page charts complete without changing sheet pagination',
     () async {
       MusicEntity variant(String id) => MusicEntity(
-        platform: chart.platform,
+        providerId: chart.providerId,
         kind: chart.kind,
         raw: {...chart.raw, 'id': id},
       );
@@ -75,7 +75,7 @@ discovery:{charts:async()=>{calls=[];return {items:[],nextCursor:null};}}
       expect(empty.$2, isEmpty);
       expect(empty.$3, isTrue);
       final sheet = MusicEntity(
-        platform: chart.platform,
+        providerId: chart.providerId,
         kind: SearchKind.sheet,
         raw: const {'id': 'sheet'},
       );
@@ -93,7 +93,7 @@ discovery:{charts:async()=>{calls=[];return {items:[],nextCursor:null};}}
     addTearDown(tester.view.reset);
     await tester.runAsync(
       () => RustBridge.instance.callProviderCapability(
-        chart.platform,
+        chart.providerId,
         'discovery.charts',
         {'cursor': null, 'limit': 30},
       ),
@@ -134,7 +134,7 @@ discovery:{charts:async()=>{calls=[];return {items:[],nextCursor:null};}}
     position.jumpTo(position.maxScrollExtent);
     await tester.pump(const Duration(milliseconds: 100));
     final calls = await tester.runAsync(
-      () => discovery.search(chart.platform, '', SearchKind.music, null),
+      () => discovery.search(chart.providerId, '', SearchKind.music, null),
     );
     expect(calls!.items.map((item) => item['page']), [1, 2, 3, 4, 5]);
     expect(tester.takeException(), isNull);

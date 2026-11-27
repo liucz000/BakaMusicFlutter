@@ -40,7 +40,7 @@ class _SavedTrackArtworkState extends State<SavedTrackArtwork> {
   @override
   void didUpdateWidget(SavedTrackArtwork oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.track.platform != widget.track.platform ||
+    if (oldWidget.track.providerId != widget.track.providerId ||
         oldWidget.track.id != widget.track.id ||
         oldWidget.track.raw['assetId'] != widget.track.raw['assetId'] ||
         oldWidget.track.artwork != widget.track.artwork) {

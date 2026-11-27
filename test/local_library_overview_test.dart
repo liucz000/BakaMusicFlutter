@@ -42,11 +42,11 @@ void main() {
       'id': 'local-ui',
       'title': 'Original song',
       'assetId': 'asset-ui',
-    }, platform: Track.localPlatform);
+    }, providerId: Track.localProviderId);
     final online = Track.fromJson({
       'id': 'remote-ui',
       'title': 'Online song',
-    }, platform: 'fixture-online');
+    }, providerId: 'fixture-online');
     await library.recordPlayed(local);
     await library.recordPlayed(online);
     await library.recordPlayStarted(local);
@@ -70,7 +70,7 @@ void main() {
     () async {
       final library = await LibraryService.open();
       final track = Track(
-        platform: Track.localPlatform,
+        providerId: Track.localProviderId,
         id: 'with-cover',
         title: 'Resolved title',
         artists: ['Artist'],

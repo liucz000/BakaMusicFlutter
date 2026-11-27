@@ -129,7 +129,7 @@ void main() {
     expect(
       await service.enqueue(
         Track(
-          platform: 'fixture.tasklyrics',
+          providerId: 'fixture.tasklyrics',
           id: 1,
           title: 'Song',
           raw: {

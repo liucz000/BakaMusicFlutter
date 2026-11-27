@@ -67,7 +67,7 @@ void main() {
         .absolute;
     final loaded = <MediaSource>[];
     await handler.playTrack(
-      Track(platform: 'local', id: 'original', title: 'Song'),
+      Track(providerId: 'local', id: 'original', title: 'Song'),
       MediaSource(
         url: original.uri.toString(),
         audioInfo: const {'codec': 'flac'},
@@ -91,7 +91,7 @@ void main() {
       [0x66, 0x4c, 0x61, 0x43],
     );
     await handler.playTrack(
-      Track(platform: 'fixture', id: 'next', title: 'Next'),
+      Track(providerId: 'fixture', id: 'next', title: 'Next'),
       MediaSource(url: 'https://example.test/next.mp3'),
       autoPlay: false,
     );
@@ -107,7 +107,7 @@ void main() {
     );
     addTearDown(audio.dispose);
     await handler.playTrack(
-      Track(platform: 'local', id: 'closed', title: 'Song'),
+      Track(providerId: 'local', id: 'closed', title: 'Song'),
       MediaSource(
         url: File('rust/crates/baka-ffi/tests/tag_fixtures/tone.flac')
             .absolute
@@ -131,7 +131,7 @@ void main() {
     })().timeout(const Duration(seconds: 5));
     await expectLater(
       handler.playTrack(
-        Track(platform: 'fixture', id: 'late', title: 'Late'),
+        Track(providerId: 'fixture', id: 'late', title: 'Late'),
         source(),
       ),
       throwsStateError,
@@ -148,7 +148,7 @@ void main() {
     var wanted = true;
     final installed = <String>[];
     await handler.playTrack(
-      Track(platform: 'fixture', id: 'ac4', title: 'Song'),
+      Track(providerId: 'fixture', id: 'ac4', title: 'Song'),
       source(),
       shouldPlay: () => wanted,
       onSourceLoaded: (s) => installed.add(s.url),
@@ -195,7 +195,7 @@ void main() {
       var current = true;
       final installed = <String>[];
       await handler.playTrack(
-        Track(platform: 'fixture', id: 'one', title: 'One'),
+        Track(providerId: 'fixture', id: 'one', title: 'One'),
         source(),
         isCurrent: () => current,
         onSourceLoaded: (s) => installed.add(s.url),
@@ -207,7 +207,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       current = false;
       await handler.playTrack(
-        Track(platform: 'fixture', id: 'two', title: 'Two'),
+        Track(providerId: 'fixture', id: 'two', title: 'Two'),
         MediaSource(url: 'https://example.test/new.mp3'),
         autoPlay: false,
       );
@@ -226,7 +226,7 @@ void main() {
     );
     addTearDown(audio.dispose);
     await handler.playTrack(
-      Track(platform: 'fixture', id: 'one', title: 'One'),
+      Track(providerId: 'fixture', id: 'one', title: 'One'),
       source(),
     );
     expect(

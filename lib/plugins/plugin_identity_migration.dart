@@ -104,44 +104,105 @@ class PluginIdentityMigration {
     };
   }
 
-  /// Replace only identity fields, never titles, raw business IDs or URLs.
+  /// Rewrite only documented application boundaries. Entity metadata is opaque,
+  /// even when it contains keys named providerId, platform, tracks or source.
   static Object? rewrite(Object? value, Map<String, String> aliases) {
-    if (value is List) return value.map((v) => rewrite(v, aliases)).toList();
     if (value is! Map) return value;
-    final result = <String, Object?>{};
-    for (final entry in value.entries) {
-      final key = entry.key as String;
-      if (key == 'pluginHash') {
-        final id = entry.value;
-        if (id is String && aliases.containsKey(id)) {
-          result['providerId'] = aliases[id];
-        } else {
-          result[key] = id; // Keep unresolved provenance recoverable.
-        }
-      } else if (const {'platform', 'providerId', 'pluginId'}.contains(key) &&
-          entry.value is String) {
-        result[key] = aliases[entry.value] ?? entry.value;
-      } else if (key == 'sourceKeys' || key == 'source_keys') {
-        final encoded = entry.value is String;
-        final keys = encoded ? jsonDecode(entry.value as String) : entry.value;
-        final migrated = keys is List
-            ? keys.map((item) {
-                final parts = item is String ? jsonDecode(item) : item;
-                if (parts is! List || parts.length != 2) return item;
-                final pair = [aliases[parts[0]] ?? parts[0], parts[1]];
-                return item is String ? jsonEncode(pair) : pair;
-              }).toList()
-            : keys;
-        result[key] = encoded ? jsonEncode(migrated) : migrated;
-      } else {
-        result[key] = rewrite(entry.value, aliases);
+    final result = Map<String, Object?>.from(value);
+    void move(Map<String, Object?> map, String field) {
+      final old = map[field];
+      if (old is String && aliases.containsKey(old)) map[field] = aliases[old];
+    }
+
+    if (result['id'] != null &&
+        (result['kind'] == 'music' ||
+            result.containsKey('platform') ||
+            result.containsKey('providerId'))) {
+      move(result, 'providerId');
+      move(result, 'platform'); // Explicit legacy snapshot readers only.
+      return result;
+    }
+    // Legacy queue wrapper: raw is a known entity only without an outer ID.
+    if (result['id'] == null &&
+        result['raw'] is Map &&
+        (result['platform'] is String || result['providerId'] is String)) {
+      move(result, 'platform');
+      move(result, 'providerId');
+      result['raw'] = rewrite(result['raw'], aliases);
+      return result;
+    }
+    move(result, 'ownerId');
+    move(result, 'providerId');
+    move(result, 'pluginId'); // Versioned search selection boundary.
+    for (final field in ['queue', 'tracks', 'musicList']) {
+      final list = result[field];
+      if (list is List) {
+        result[field] = [for (final entity in list) rewrite(entity, aliases)];
       }
     }
-    // Old import sources duplicated the owner in platform and pluginHash.
-    if (result.containsKey('providerId') &&
-        result.containsKey('input') &&
-        result['platform'] == result['providerId']) {
-      result.remove('platform');
+    for (final field in ['lyricSources', 'lyricOffsets', 'artworkOverrides']) {
+      final list = result[field];
+      if (list is! List) continue;
+      result[field] = [
+        for (final item in list)
+          if (item is Map)
+            (() {
+              final entry = Map<String, Object?>.from(item);
+              move(entry, 'providerId');
+              move(entry, 'platform');
+              if (field == 'lyricSources') {
+                entry['source'] = rewrite(entry['source'], aliases);
+              }
+              return entry;
+            })()
+          else
+            item,
+      ];
+    }
+    if (result['importSources'] is List) {
+      result['importSources'] = [
+        for (final item in result['importSources'] as List)
+          if (item is Map)
+            (() {
+              final source = <String, Object?>{
+                ...Map<String, Object?>.from(item),
+              };
+              final owners = <String>{
+                for (final field in ['providerId', 'platform', 'pluginHash'])
+                  if (source[field] is String) source[field] as String,
+              };
+              if (owners.length != 1) {
+                throw const FormatException(
+                  'Conflicting import source ownership',
+                );
+              }
+              final old = owners.single;
+              source.remove('platform');
+              source.remove('pluginHash');
+              source['providerId'] = aliases[old] ?? old;
+              return source;
+            })()
+          else
+            item,
+      ];
+    }
+    for (final field in ['sourceKeys', 'source_keys']) {
+      if (!result.containsKey(field)) continue;
+      final encoded = result[field] is String;
+      final keys = encoded
+          ? jsonDecode(result[field] as String)
+          : result[field];
+      if (keys is! List) continue;
+      final moved = [
+        for (final item in keys)
+          (() {
+            final pair = item is String ? jsonDecode(item) : item;
+            if (pair is! List || pair.length != 2) return item;
+            final next = [aliases[pair[0]] ?? pair[0], pair[1]];
+            return item is String ? jsonEncode(next) : next;
+          })(),
+      ];
+      result[field] = encoded ? jsonEncode(moved) : moved;
     }
     return result;
   }
@@ -242,7 +303,10 @@ class PluginIdentityMigration {
       if (key is! List ||
           key.length != 2 ||
           key[0] != 'music' ||
-          track is! Map) {
+          track is! Map ||
+          track['kind'] != 'music' ||
+          track.containsKey('platform') ||
+          track['providerId'] != row['provider_id']) {
         return null;
       }
       Object? normalize(Object? id) {
@@ -268,24 +332,42 @@ class PluginIdentityMigration {
   }
 
   static Map<String, Object?> _updates(
+    String table,
     Map<String, Object?> row,
     Map<String, String> aliases,
   ) {
+    final ownerColumn = table == 'playlists' ? 'owner_id' : 'provider_id';
     final updates = <String, Object?>{};
-    final owner = row['platform'];
+    final owner = row[ownerColumn];
     if (owner is String && aliases.containsKey(owner)) {
-      updates['platform'] = aliases[owner];
+      updates[ownerColumn] = aliases[owner];
     }
     for (final field in ['track_json', 'metadata_json', 'source_keys']) {
       final original = row[field];
       if (original is! String) continue;
       try {
-        final result = field == 'source_keys'
-            ? (rewrite({field: original}, aliases) as Map)[field] as String
-            : jsonEncode(rewrite(jsonDecode(original), aliases));
+        final String result;
+        if (field == 'source_keys') {
+          result =
+              (rewrite({field: original}, aliases) as Map)[field] as String;
+        } else if (field == 'metadata_json') {
+          final metadata = jsonDecode(original) as Map;
+          // A collection's provider payload can contain queue/tracks/source
+          // names too. Only its modeled owner and import provenance may move.
+          final known = rewrite({
+            if (metadata.containsKey('ownerId')) 'ownerId': metadata['ownerId'],
+            if (metadata.containsKey('importSources'))
+              'importSources': metadata['importSources'],
+          }, aliases) as Map;
+          result = jsonEncode({...metadata, ...known});
+        } else {
+          result = jsonEncode(rewrite(jsonDecode(original), aliases));
+        }
         if (result != original) updates[field] = result;
       } on FormatException {
         // Keep damaged historical payloads intact for explicit recovery.
+      } on TypeError {
+        // A valid JSON scalar/array is still not a trustworthy entity record.
       }
     }
     return updates;
@@ -387,7 +469,13 @@ class PluginIdentityMigration {
       for (final table in _tables.where((table) => table != 'playlists')) {
         final groups = <String, List<Map<String, Object?>>>{};
         for (final row in tables[table]!) {
-          final owner = row['platform'] as String;
+          final owner = row['provider_id'] as String;
+          if (active.containsKey(owner) && _typedKey(row) == null) {
+            if (explicit) {
+              throw StateError('plugin_identity_collision_unproven');
+            }
+            blocked.add(owner);
+          }
           final key = jsonEncode([
             if (table == 'playlist_tracks') row['playlist_id'],
             active[owner] ?? owner,
@@ -397,7 +485,7 @@ class PluginIdentityMigration {
         }
         for (final group in groups.values.where((rows) => rows.length > 1)) {
           final oldOwners = group
-              .map((row) => row['platform'] as String)
+              .map((row) => row['provider_id'] as String)
               .where(active.containsKey)
               .toSet();
           if (oldOwners.isEmpty) continue;
@@ -439,16 +527,17 @@ class PluginIdentityMigration {
           );
           if (saved.isEmpty) continue;
           final row = saved.single;
-          final updates = _updates(row, active);
+          final ownerColumn = table == 'playlists' ? 'owner_id' : 'provider_id';
+          final updates = _updates(table, row, active);
           if (updates.isEmpty) continue;
           await _backup(txn, table, original);
-          if (updates.containsKey('platform') && table != 'playlists') {
+          if (updates.containsKey(ownerColumn) && table != 'playlists') {
             final matches = await txn.rawQuery(
               'SELECT rowid AS migration_rowid, * FROM $table '
-              'WHERE platform = ? AND track_key = ?'
+              'WHERE provider_id = ? AND track_key = ?'
               '${table == 'playlist_tracks' ? ' AND playlist_id = ?' : ''}',
               [
-                updates['platform'],
+                updates[ownerColumn],
                 row['track_key'],
                 if (table == 'playlist_tracks') row['playlist_id'],
               ],
@@ -537,6 +626,9 @@ class PluginIdentityMigration {
       final value = prefs.get(key);
       if (const {
         'home.platform.v1',
+        'home.provider.v2',
+        'musicInput.importProvider.v2',
+        'musicInput.playProvider.v2',
         'musicInput.importPlugin',
         'musicInput.playPlugin',
       }.contains(key)) {
@@ -546,7 +638,9 @@ class PluginIdentityMigration {
       } else if (key.startsWith('player.') ||
           key.startsWith('workspace.queue') ||
           key == 'search.selection.v1' ||
-          key == 'search.lyricSelection.v1') {
+          key == 'search.lyricSelection.v1' ||
+          key == 'search.selection.v2' ||
+          key == 'search.lyricSelection.v2') {
         if (value is! String) continue;
         try {
           final next = jsonEncode(rewrite(jsonDecode(value), aliases));
@@ -554,8 +648,11 @@ class PluginIdentityMigration {
         } on FormatException {
           // Invalid saved state remains available for recovery.
         }
-      } else if (key.startsWith('collection.sort.v1.')) {
-        const prefix = 'collection.sort.v1.';
+      } else if ((key.startsWith('collection.sort.v1.') ||
+          key.startsWith('collection.sort.v2.'))) {
+        final prefix = key.startsWith('collection.sort.v2.')
+            ? 'collection.sort.v2.'
+            : 'collection.sort.v1.';
         final custom = key.endsWith('.custom');
         try {
           final identity = jsonDecode(
@@ -575,8 +672,12 @@ class PluginIdentityMigration {
                 .map((item) {
                   try {
                     final pair = jsonDecode(item);
-                    if (pair is List && pair.length == 2) {
-                      return jsonEncode([aliases[pair[0]] ?? pair[0], pair[1]]);
+                    if (pair is List &&
+                        (pair.length == 2 || pair.length == 3)) {
+                      return jsonEncode([
+                        aliases[pair[0]] ?? pair[0],
+                        ...pair.skip(1),
+                      ]);
                     }
                   } on FormatException {
                     /* retain malformed order entries */

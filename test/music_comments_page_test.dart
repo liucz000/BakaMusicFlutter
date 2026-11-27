@@ -20,7 +20,7 @@ MusicComment comment(
 });
 
 void main() {
-  final track = Track(platform: 'fixture', id: 42, title: 'Song');
+  final track = Track(providerId: 'fixture', id: 42, title: 'Song');
 
   testWidgets(
     'pagination retries same page, deduplicates and refreshes after end',
@@ -159,7 +159,7 @@ void main() {
             ),
             home: MusicCommentsPage(
               track: Track(
-                platform: 'fixture',
+                providerId: 'fixture',
                 id: 43,
                 title: 'Long song title / 很长的歌曲名称',
                 artists: ['A long artist name'],

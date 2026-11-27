@@ -261,7 +261,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
       await onPlay(
         session,
         Track(
-          platform: Track.localPlatform,
+          providerId: Track.localProviderId,
           id: entry.asset.trackId,
           title: metadata?.title ?? tr('未读取标题'),
           artists: metadata?.artists ?? const [],
@@ -727,7 +727,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
     if (current != null) {
       return [
         LocalRecord(
-          identity: (current.platform, current.id, current.raw['assetId']),
+          identity: (current.providerId, current.id, current.raw['assetId']),
           title: current.album ?? current.title,
           subtitle: current.artists.join(' / '),
           artwork: (size) =>

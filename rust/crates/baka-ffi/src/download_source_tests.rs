@@ -43,9 +43,9 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceI
     setup_source(source)
 }
 fn setup_source(source: &str) -> (Engine, String) {
-    let sources=CString::new(json!({"test.fixture":source}).to_string()).unwrap();
-    let engine=Engine(unsafe{baka_engine_new(sources.as_ptr())});
-    assert!(!engine.0.is_null(),"{}",take_last_error());
+    let sources = CString::new(json!({"test.fixture":source}).to_string()).unwrap();
+    let engine = Engine(unsafe { baka_engine_new(sources.as_ptr()) });
+    assert!(!engine.0.is_null(), "{}", take_last_error());
     policy(&engine, json!({"op":"restore","preferences":null}));
     switch(&engine, json!({"type":"unlock","confirmed":true}));
     switch(&engine, json!({"type":"switch","mode":"online"}));
@@ -101,7 +101,7 @@ fn selected_source_contexts_use_original_task_http_without_opening_generic_plugi
     native.plugin_network.workspace.command(json!({"version":1,"command":{"op":"commit","revision":revision,"transition":{"type":"continueTasks","stream":null,"downloads":[root.current_download().unwrap()]}}})).unwrap();
     assert!(!native.plugin_network.workspace.allowed());
     for (kind, lx) in [("audio", false), ("audio", true), ("video", false)] {
-        let result=invoke(&engine,"__downloadSource",json!([{"taskLease":lease,"platform":"test.fixture","kind":kind,"args":[{"id":1,"api":format!("http://{address}/redirect"),"lx":lx},if kind=="video" {"1080p"}else{"128k"}]}])).unwrap();
+        let result=invoke(&engine,"__downloadSource",json!([{"taskLease":lease,"providerId":"test.fixture","kind":kind,"args":[{"providerId":"test.fixture","kind":"music","id":1,"api":format!("http://{address}/redirect"),"lx":lx},if kind=="video" {"1080p"}else{"128k"}]}])).unwrap();
         assert_eq!(result["url"], "https://audio.test/track.mp4");
     }
     assert!(
@@ -115,7 +115,7 @@ fn selected_source_contexts_use_original_task_http_without_opening_generic_plugi
         invoke(
             &engine,
             "__downloadSource",
-            json!([{"taskLease":lease,"platform":"test.fixture","kind":"search","args":[{},"128k"]}])
+            json!([{"taskLease":lease,"providerId":"test.fixture","kind":"search","args":[{},"128k"]}])
         )
         .is_err()
     );
@@ -129,7 +129,7 @@ fn selected_source_contexts_use_original_task_http_without_opening_generic_plugi
         invoke(
             &engine,
             "__downloadSource",
-            json!([{"taskLease":lease,"platform":"test.fixture","kind":"audio","args":[{},"128k"]}])
+            json!([{"taskLease":lease,"providerId":"test.fixture","kind":"audio","args":[{},"128k"]}])
         )
         .is_err()
     );
@@ -145,15 +145,23 @@ fn selected_source_contexts_use_original_task_http_without_opening_generic_plugi
         ]
     );
     // A fresh independent package context retains the same task transport.
-    let (independent_engine, independent_lease)=setup();
-    let independent_native=unsafe{&*independent_engine.0};
-    let independent_root=independent_native.download_tasks.lock().unwrap().guard(&independent_lease).unwrap();
-    let revision=policy(&independent_engine,json!({"op":"snapshot"}))["revision"].clone();
+    let (independent_engine, independent_lease) = setup();
+    let independent_native = unsafe { &*independent_engine.0 };
+    let independent_root = independent_native
+        .download_tasks
+        .lock()
+        .unwrap()
+        .guard(&independent_lease)
+        .unwrap();
+    let revision = policy(&independent_engine, json!({"op":"snapshot"}))["revision"].clone();
     independent_native.plugin_network.workspace.command(json!({"version":1,"command":{"op":"commit","revision":revision,"transition":{"type":"continueTasks","stream":null,"downloads":[independent_root.current_download().unwrap()]}}})).unwrap();
-    let began=std::time::Instant::now();
-    let result=invoke(&independent_engine,"__downloadSource",json!([{"taskLease":independent_lease,"platform":"test.fixture","kind":"audio","args":[{"id":1,"api":format!("http://{address}/redirect")},"128k"]}])).unwrap();
-    assert_eq!(result["url"],"https://audio.test/track.mp4");
-    assert!(began.elapsed()<Duration::from_secs(3),"resolution waited for deadline wakeup");
+    let began = std::time::Instant::now();
+    let result=invoke(&independent_engine,"__downloadSource",json!([{"taskLease":independent_lease,"providerId":"test.fixture","kind":"audio","args":[{"providerId":"test.fixture","kind":"music","id":1,"api":format!("http://{address}/redirect")},"128k"]}])).unwrap();
+    assert_eq!(result["url"], "https://audio.test/track.mp4");
+    assert!(
+        began.elapsed() < Duration::from_secs(3),
+        "resolution waited for deadline wakeup"
+    );
     drop(independent_engine);
     drop(engine);
     stop.send(()).unwrap();
@@ -209,7 +217,7 @@ fn owner_release_cancels_resolver_body_without_fallback() {
     ) -> Result<Value, String> {
         let platform = CString::new("").unwrap();
         let entry = CString::new("__downloadSource").unwrap();
-        let args=CString::new(json!([{"taskLease":token,"platform":"test.fixture","kind":"audio","args":[{"id":1,"api":format!("http://{address}/pending"),"backup":format!("http://{address}/backup")},"128k"]}]).to_string()).unwrap();
+        let args=CString::new(json!([{"taskLease":token,"providerId":"test.fixture","kind":"audio","args":[{"providerId":"test.fixture","kind":"music","id":1,"api":format!("http://{address}/pending"),"backup":format!("http://{address}/backup")},"128k"]}]).to_string()).unwrap();
         let ptr = unsafe { call_impl(engine.0, platform.as_ptr(), entry.as_ptr(), args.as_ptr()) }?;
         let json = unsafe { CString::from_raw(ptr) };
         Ok(serde_json::from_str(json.to_str().unwrap()).unwrap())
@@ -222,8 +230,7 @@ fn unresolved_plugin_deadline_releases_context_and_allows_fresh_resolution() {
         "// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"media.resolve\"]},handlers:{media:{resolve:({entity:t},sdk) =>t.wait?new Promise(()=>{}):{url:'https://audio.test/ok.mp3'}}}};",
     );
     let native = unsafe { &*engine.0 };
-    let request =
-        json!({"taskLease":lease,"platform":"test.fixture","kind":"audio","args":[{"id":1,"wait":true},"128k"]});
+    let request = json!({"taskLease":lease,"providerId":"test.fixture","kind":"audio","args":[{"providerId":"test.fixture","kind":"music","id":1,"wait":true},"128k"]});
     let began = std::time::Instant::now();
     assert!(
         download_source::command_with_budget(native, &request, Duration::from_millis(80))
@@ -234,7 +241,7 @@ fn unresolved_plugin_deadline_releases_context_and_allows_fresh_resolution() {
     let result = invoke(
         &engine,
         "__downloadSource",
-        json!([{"taskLease":lease,"platform":"test.fixture","kind":"audio","args":[{"id":1},"128k"]}]),
+        json!([{"taskLease":lease,"providerId":"test.fixture","kind":"audio","args":[{"providerId":"test.fixture","kind":"music","id":1},"128k"]}]),
     )
     .unwrap();
     assert_eq!(result["url"], "https://audio.test/ok.mp3");
@@ -255,7 +262,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceI
     let result = invoke(
         &engine,
         "__downloadSource",
-        json!([{"taskLease":lease,"platform":"test.fixture","kind":"lyric","args":[{"id":7}]}]),
+        json!([{"taskLease":lease,"providerId":"test.fixture","kind":"lyric","args":[{"providerId":"test.fixture","kind":"music","id":7}]}]),
     )
     .unwrap();
     assert!(result["downloadLrc"].as_str().unwrap().contains("Hello"));
@@ -271,7 +278,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceI
             invoke(
                 &engine,
                 "__downloadSource",
-                json!([{"taskLease":lease,"platform":"test.fixture","kind":"lyric","args":args}])
+                json!([{"taskLease":lease,"providerId":"test.fixture","kind":"lyric","args":args}])
             )
             .is_err()
         );
@@ -286,7 +293,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceI
         invoke(
             &engine,
             "__downloadSource",
-            json!([{"taskLease":lease,"platform":"test.fixture","kind":"lyric","args":[{}]}])
+            json!([{"taskLease":lease,"providerId":"test.fixture","kind":"lyric","args":[{}]}])
         )
         .is_err()
     );
@@ -327,7 +334,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceI
     let worker = std::thread::spawn(move || {
         let platform = CString::new("").unwrap();
         let entry = CString::new("__downloadSource").unwrap();
-        let args = CString::new(json!([{"taskLease":token,"platform":"test.fixture","kind":"lyric","args":[{"id":1,"api":format!("http://{address}/lyric"),"backup":format!("http://{address}/fallback")}]}]).to_string()).unwrap();
+        let args = CString::new(json!([{"taskLease":token,"providerId":"test.fixture","kind":"lyric","args":[{"providerId":"test.fixture","kind":"music","id":1,"api":format!("http://{address}/lyric"),"backup":format!("http://{address}/fallback")}]}]).to_string()).unwrap();
         match unsafe {
             call_impl(
                 pointer as *mut BakaEngine,

@@ -31,7 +31,7 @@ void main() {
 <p key="duplicate" begin="1s" end="2s">先行</p>
 </div></body></tt>''';
       final track = Track(
-        platform: platform,
+        providerId: platform,
         id: 42,
         title: 'Song',
         raw: {'lyric': raw},

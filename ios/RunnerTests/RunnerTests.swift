@@ -351,6 +351,7 @@ class RunnerTests: XCTestCase {
 
   // BEGIN GENERATED BAKA FFI SYMBOLS
   private let rustSymbols = [
+    "baka_backup_codec",
     "baka_call",
     "baka_collection_order",
     "baka_desktop_lyric_clock",
@@ -362,6 +363,7 @@ class RunnerTests: XCTestCase {
     "baka_download_state_transition",
     "baka_engine_free",
     "baka_engine_new",
+    "baka_entity_storage_codec",
     "baka_ios_background_download_policy",
     "baka_ios_download_paths",
     "baka_last_error",

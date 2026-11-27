@@ -119,10 +119,10 @@ pub fn progress(engine: &BakaEngine, input: &Value) -> Value {
     let Some(next) = queue.next_track() else {
         return Value::Null;
     };
-    if next["platform"] == "__local_library__" {
+    if next["providerId"] == "__local_library__" {
         return Value::Null;
     }
-    let request = json!({"track":next["raw"],"platform":next["platform"],"preferred":input["preferred"],"token":token,"prefetch":true,"softwareFlac":input["softwareFlac"]});
+    let request = json!({"track":next,"providerId":next["providerId"],"preferred":input["preferred"],"token":token,"prefetch":true,"softwareFlac":input["softwareFlac"]});
     let key = request.to_string();
     let mut previous = engine
         .playback
@@ -378,7 +378,7 @@ impl Request<'_> {
                             return Ok(
                                 json!({"source":source,"quality":actual_quality,"requestedQuality":quality,
                                     "providerKind":target.metadata["kind"],
-                                    "track":track,"platform":provider["id"]}),
+                                    "track":track,"providerId":provider["id"]}),
                             );
                         }
                         Err(e) => last = e,
@@ -404,7 +404,10 @@ impl Request<'_> {
 
 pub async fn resolve(engine: &BakaEngine, args: &[Value]) -> Result<Value, String> {
     let input = args.first().ok_or("missing playback request")?;
-    if input["platform"] == "__local_library__" {
+    if input.get("platform").is_some() {
+        return Err("playback_legacy_provider_alias".into());
+    }
+    if input["providerId"] == "__local_library__" {
         return Err("local_playback_requires_library_resolver".into());
     }
     let permit: Option<Permit> = input
@@ -432,11 +435,13 @@ async fn resolve_admitted(
     guard: &WorkspaceRequestGuard,
 ) -> Result<Value, String> {
     let input = args.first().ok_or("missing playback request")?;
-    let track = input
-        .get("track")
-        .filter(|v| v.is_object())
-        .ok_or("missing track")?;
-    let platform = input["platform"].as_str().ok_or("missing platform")?;
+    let track =
+        baka_core::entity_snapshot::canonicalize(input.get("track").ok_or("missing track")?)?;
+    let track = &track;
+    let platform = input["providerId"].as_str().ok_or("missing providerId")?;
+    if track["providerId"] != platform {
+        return Err("playback_provider_identity_mismatch".into());
+    }
     if platform == "__local_library__" {
         return Err("local_playback_requires_library_resolver".into());
     }

@@ -96,7 +96,7 @@ void main() {
         tab.dispose();
       });
       final localTracks = <Track>[
-        Track(platform: 'local-fixture', id: 1, title: 'Local one'),
+        Track(providerId: 'local-fixture', id: 1, title: 'Local one'),
       ];
       Widget view(int index) => MiuixSystemTheme(
         child: MaterialApp(
@@ -107,14 +107,14 @@ void main() {
               children: [
                 const CollectionPage(
                   entity: MusicEntity(
-                    platform: 'fixture.details',
+                    providerId: 'fixture.details',
                     kind: SearchKind.artist,
                     raw: {'id': 1, 'title': 'Remote artist'},
                   ),
                 ),
                 CollectionPage(
                   entity: const MusicEntity(
-                    platform: 'local-fixture',
+                    providerId: 'local-fixture',
                     kind: SearchKind.sheet,
                     raw: {'id': 2, 'title': 'Local list'},
                   ),
@@ -175,14 +175,18 @@ void main() {
       expect(favorites(), '0 首');
       await drive(app.runtime.switchMode(WorkspaceMode.local));
       localTracks.add(
-        Track(platform: 'local-fixture', id: 2, title: 'Local two'),
+        Track(providerId: 'local-fixture', id: 2, title: 'Local two'),
       );
       localRevision.value++;
       await settle();
       expect(collection('Local list').tracks.length, 2);
       await drive(
         library.toggleFavorite(
-          Track(platform: 'fixture.details', id: 3, title: 'Favorite fixture'),
+          Track(
+            providerId: 'fixture.details',
+            id: 3,
+            title: 'Favorite fixture',
+          ),
         ),
       );
       tab.value = 1;

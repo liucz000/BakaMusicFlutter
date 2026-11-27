@@ -75,19 +75,24 @@ fn store(
     let schema: i64 = tx
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .map_err(|e| e.to_string())?;
-    if schema != 6 {
+    if schema != 7 {
         return Err("cloud_backup_incompatible_database".into());
     }
     let mut favorites = false;
     for sheet in &input.sheets {
-        let original_id = sheet["id"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .ok_or("cloud_backup_invalid_sheet")?;
+        if sheet.get("platform").is_some()
+            || sheet["ownerId"]
+                .as_str()
+                .is_none_or(|s| s.trim().is_empty() || s.chars().count() > 512)
+        {
+            return Err("cloud_backup_invalid_sheet".into());
+        }
+        baka_core::plugin_contract::EntityId::try_from(sheet["id"].clone())
+            .map_err(|_| "cloud_backup_invalid_sheet")?;
         let tracks = sheet["musicList"]
             .as_array()
             .ok_or("cloud_backup_invalid_tracks")?;
-        if original_id == "favorite" {
+        if sheet["id"] == "favorite" {
             let previous: Option<i64> = tx
                 .query_row("SELECT MAX(added_at) FROM favorites", [], |r| r.get(0))
                 .map_err(|e| e.to_string())?;
@@ -98,11 +103,12 @@ fn store(
                     .ok_or("cloud_backup_rank_overflow")?,
             );
             for (i, track) in tracks.iter().enumerate() {
-                let (platform, key) = identity(track)?;
+                let track = baka_core::entity_snapshot::canonicalize(track)?;
+                let (provider_id, key) = identity(&track)?;
                 let added = base
                     .checked_add((tracks.len() - i - 1) as i64)
                     .ok_or("cloud_backup_rank_overflow")?;
-                tx.execute("INSERT OR IGNORE INTO favorites(platform,track_key,track_json,added_at) VALUES(?1,?2,?3,?4)", params![platform,key,track.to_string(),added]).map_err(|e| e.to_string())?;
+                tx.execute("INSERT OR IGNORE INTO favorites(provider_id,track_key,track_json,added_at) VALUES(?1,?2,?3,?4)", params![provider_id,key,track.to_string(),added]).map_err(|e| e.to_string())?;
             }
             favorites = true;
             continue;
@@ -133,14 +139,15 @@ fn store(
             .clone();
         metadata.remove("musicList");
         metadata.remove("importOwnership");
-        tx.execute("INSERT INTO playlists(id,platform,title,created_at,sort,metadata_json) VALUES(?1,'baka',?2,?3,?4,?5)", params![id,if title.is_empty() { "导入的歌单" } else { title },now,rank,Value::Object(metadata.clone()).to_string()]).map_err(|e| e.to_string())?;
+        tx.execute("INSERT INTO playlists(id,owner_id,title,created_at,sort,metadata_json) VALUES(?1,'baka',?2,?3,?4,?5)", params![id,if title.is_empty() { "导入的歌单" } else { title },now,rank,Value::Object(metadata.clone()).to_string()]).map_err(|e| e.to_string())?;
         let mut existing = Vec::new();
         for (i, track) in tracks.iter().enumerate() {
-            let (platform, key) = identity(track)?;
+            let track = baka_core::entity_snapshot::canonicalize(track)?;
+            let (provider_id, key) = identity(&track)?;
             let position = i as i64 - tracks.len() as i64;
-            let changed = tx.execute("INSERT OR IGNORE INTO playlist_tracks(playlist_id,platform,track_key,track_json,position,manual,source_keys) VALUES(?1,?2,?3,?4,?5,1,'[]')", params![id,platform,key,track.to_string(),position]).map_err(|e| e.to_string())?;
+            let changed = tx.execute("INSERT OR IGNORE INTO playlist_tracks(playlist_id,provider_id,track_key,track_json,position,manual,source_keys) VALUES(?1,?2,?3,?4,?5,1,'[]')", params![id,provider_id,key,track.to_string(),position]).map_err(|e| e.to_string())?;
             if changed != 0 {
-                existing.push(json!({"platform":platform,"track_key":key,"track_json":track.to_string(),"position":position,"manual":1,"source_keys":"[]"}));
+                existing.push(json!({"provider_id":provider_id,"track_key":key,"track_json":track.to_string(),"position":position,"manual":1,"source_keys":"[]"}));
             }
         }
         if metadata.get("importSources").is_some_and(|v| !v.is_null())
@@ -171,14 +178,8 @@ fn store(
     publish(tx)?;
     Ok(json!({"playlistCount":input.sheets.len(),"favoritesChanged":favorites}))
 }
-fn identity(track: &Value) -> Result<(&str, String), String> {
-    let platform = track["platform"]
-        .as_str()
-        .filter(|s| !s.is_empty() && s.chars().count() <= 512)
-        .ok_or("cloud_backup_invalid_track")?;
-    let raw=baka_core::plugin_contract::EntityId::try_from(track["id"].clone()).map_err(|_|"cloud_backup_invalid_track")?;
-    let key=json!(["music",Value::from(raw)]).to_string();
-    Ok((platform, key))
+fn identity(track: &Value) -> Result<(String, String), String> {
+    baka_core::entity_snapshot::identity(track)
 }
 
 #[cfg(test)]
@@ -188,15 +189,15 @@ mod tests {
     fn fixture() -> (tempfile::TempDir, Input) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("library.db");
-        Connection::open(&path).unwrap().execute_batch("PRAGMA user_version=6;
-            CREATE TABLE playlists(id TEXT PRIMARY KEY,platform TEXT,title TEXT,created_at INTEGER,sort INTEGER,metadata_json TEXT);
-            CREATE TABLE playlist_tracks(rowid_index INTEGER PRIMARY KEY AUTOINCREMENT,playlist_id TEXT,platform TEXT,track_key TEXT,track_json TEXT,position INTEGER,manual INTEGER,source_keys TEXT,UNIQUE(playlist_id,platform,track_key));
-            CREATE TABLE favorites(platform TEXT,track_key TEXT,track_json TEXT,added_at INTEGER,PRIMARY KEY(platform,track_key));
+        Connection::open(&path).unwrap().execute_batch("PRAGMA user_version=7;
+            CREATE TABLE playlists(id TEXT PRIMARY KEY,owner_id TEXT,title TEXT,created_at INTEGER,sort INTEGER,metadata_json TEXT);
+            CREATE TABLE playlist_tracks(rowid_index INTEGER PRIMARY KEY AUTOINCREMENT,playlist_id TEXT,provider_id TEXT,track_key TEXT,track_json TEXT,position INTEGER,manual INTEGER,source_keys TEXT,UNIQUE(playlist_id,provider_id,track_key));
+            CREATE TABLE favorites(provider_id TEXT,track_key TEXT,track_json TEXT,added_at INTEGER,PRIMARY KEY(provider_id,track_key));
             CREATE TABLE plugin_registry(src_url TEXT PRIMARY KEY,version TEXT,updated_at INTEGER);
             CREATE TABLE history(marker TEXT); INSERT INTO history VALUES('keep');").unwrap();
         let input = serde_json::from_value(json!({"version":1,"database":path,"workspacePermit":null,
-            "sheets":[{"id":"favorite","musicList":[{"platform":"fixture","id":1}]},
-                {"id":"list","title":" Restored ","importSources":null,"importOwnership":null,"musicList":[{"platform":"fixture","id":1},{"platform":"fixture","id":"2"},{"platform":"fixture","id":1}]}],
+            "sheets":[{"id":"favorite","ownerId":"baka","musicList":[{"providerId":"fixture","kind":"music","id":1}]},
+                {"id":"list","ownerId":"baka","title":" Restored ","importSources":null,"importOwnership":null,"musicList":[{"providerId":"fixture","kind":"music","id":1},{"providerId":"fixture","kind":"music","id":"2"},{"providerId":"fixture","kind":"music","id":1}]}],
             "plugins":[{"srcUrl":"https://fixture/plugin","version":"1"}]})).unwrap();
         (dir, input)
     }

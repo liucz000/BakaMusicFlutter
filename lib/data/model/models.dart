@@ -4,24 +4,27 @@
 // —— 网易是 number，QQ 是 string。Dart 侧用 Object? 原样承载，永远不要把它
 // 统一成 String；备份 v3 与逐字歌词都依赖这一点。
 
+import '../../plugins/plugin_contract.dart' show normalizeEntityId;
+
 /// 插件返回的一条搜索结果 / 一首歌。
 class Track {
-  static const localPlatform = '__local_library__';
-  bool get isLocal => platform == localPlatform;
+  static const localProviderId = '__local_library__';
+  bool get isLocal => providerId == localProviderId;
 
   Track({
-    required this.platform,
-    required this.id,
+    required this.providerId,
+    required Object? id,
     required this.title,
     this.artists = const [],
     this.album,
     this.durationMs,
     this.artwork,
-    this.raw = const {},
-  });
+    Map<String, dynamic> raw = const {},
+  }) : id = normalizeEntityId(id),
+       raw = _trackMetadata(raw, providerId, id);
 
-  /// 精确的 V2 provider 包 ID；platform 是历史存储字段名，不接受显示名路由。
-  final String platform;
+  /// Exact provider package ID, or the reserved internal local-library owner.
+  final String providerId;
 
   /// 插件原样的 id（number 或 string），二次请求时原样传回。
   final Object? id;
@@ -42,7 +45,7 @@ class Track {
 
   factory Track.fromJson(
     Map<String, dynamic> json, {
-    required String platform,
+    required String providerId,
   }) {
     final artists = <String>[];
     void addArtists(Object? value) {
@@ -86,7 +89,7 @@ class Track {
     final durationMs = _trackDurationMs(json);
 
     return Track(
-      platform: platform,
+      providerId: providerId,
       id: json['id'],
       title: (json['title'] ?? json['name'] ?? '').toString(),
       artists: List.unmodifiable(artists),
@@ -97,7 +100,17 @@ class Track {
     );
   }
 
-  /// 二次请求（getMediaSource / getLyric）时的参数形状。
+  /// Decode a current native or durable snapshot without legacy aliases.
+  factory Track.fromSnapshot(Map<String, dynamic> json) {
+    if (json.containsKey('platform') ||
+        json['kind'] != 'music' ||
+        json['providerId'] is! String) {
+      throw const FormatException('Invalid canonical music snapshot');
+    }
+    return Track.fromJson(json, providerId: json['providerId'] as String);
+  }
+
+  /// Flat provider request and persistence snapshot; identity is authoritative.
   Map<String, dynamic> toPluginJson() => {
     'title': title,
     'artist': artists.join(' / '),
@@ -105,8 +118,32 @@ class Track {
     if (durationMs != null) 'duration': durationMs! / 1000,
     if (artwork != null) 'artwork': artwork,
     ...raw,
+    'providerId': providerId,
+    'kind': 'music',
     'id': id,
   };
+}
+
+Map<String, dynamic> _trackMetadata(
+  Map<String, dynamic> raw,
+  String providerId,
+  Object? id,
+) {
+  if (providerId.isEmpty ||
+      (raw.containsKey('providerId') && raw['providerId'] != providerId) ||
+      (raw.containsKey('platform') && raw['platform'] != providerId) ||
+      (raw.containsKey('kind') && raw['kind'] != 'music') ||
+      (raw.containsKey('id') &&
+          normalizeEntityId(raw['id']) != normalizeEntityId(id))) {
+    throw const FormatException('Conflicting music identity');
+  }
+  return Map.unmodifiable(
+    Map<String, dynamic>.from(raw)
+      ..remove('platform')
+      ..remove('providerId')
+      ..remove('kind')
+      ..remove('id'),
+  );
 }
 
 int? _trackDurationMs(Map<String, dynamic> json) {

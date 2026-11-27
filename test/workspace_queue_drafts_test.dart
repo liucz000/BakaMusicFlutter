@@ -102,7 +102,7 @@ void main() {
     final legacy = _saved('test', 1);
     SharedPreferences.setMockInitialValues({
       localKey: _saved(
-        Track.localPlatform,
+        Track.localProviderId,
         'local-track',
         assetId: 'local-asset',
       ),
@@ -166,7 +166,16 @@ void main() {
       jsonDecode(prefs.getString('player.queue.owner.v1')!)['workspace'],
       'local',
     );
-    expect(prefs.getString(onlineKey), legacy);
+    final migrated = jsonDecode(prefs.getString(onlineKey)!) as Map;
+    expect(migrated['version'], 2);
+    expect(migrated['checkpointId'], isA<String>());
+    expect(migrated['queue'], [
+      {'providerId': 'test', 'kind': 'music', 'id': 1, 'title': 'Same title'},
+    ]);
+    expect(migrated['index'], 0);
+    expect(migrated['positionMs'], 8000);
+    expect(migrated['loopMode'], 'off');
+    expect(migrated['shuffle'], false);
     await policy.unlock(confirmed: true);
     await policy.switchMode(WorkspaceMode.online);
     expect(player.queueNotifier.value.current!.id, 'local-track');
@@ -178,13 +187,13 @@ void main() {
       jsonDecode(prefs.getString('player.queue.owner.v1')!)['workspace'],
       'online',
     );
-    expect(jsonDecode(prefs.getString(onlineKey)!)['queue'][0]['raw']['id'], 1);
+    expect(jsonDecode(prefs.getString(onlineKey)!)['queue'][0]['id'], 1);
     expect(
-      jsonDecode(prefs.getString(localKey)!)['queue'][0]['raw']['assetId'],
+      jsonDecode(prefs.getString(localKey)!)['queue'][0]['assetId'],
       'local-asset',
     );
     await policy.switchMode(WorkspaceMode.local);
-    expect(player.queueNotifier.value.current!.platform, 'test');
+    expect(player.queueNotifier.value.current!.providerId, 'test');
     expect(audio.audible, false);
     final onlineBeforeLocal = prefs.getString(onlineKey);
     await player.playWorkspaceDraft(WorkspaceMode.local);
@@ -196,7 +205,7 @@ void main() {
     // Editing an inactive online draft never installs or replaces actual audio.
     final installs = audio.sources.length;
     await player.insertNext(
-      Track(platform: 'test', id: '1', title: 'Same title'),
+      Track(providerId: 'test', id: '1', title: 'Same title'),
     );
     expect(audio.sources.length, installs);
     expect(player.queueNotifier.value.current!.id, 'local-track');

@@ -97,7 +97,7 @@ class _CollectionPageState extends State<CollectionPage> {
       ? null
       : collectionSortKey(
           local: widget.localLoader != null,
-          platform: widget.entity.platform,
+          ownerId: widget.entity.providerId,
           kind: widget.entity.kind,
           id: widget.entity.id!,
         );
@@ -243,7 +243,7 @@ class _CollectionPageState extends State<CollectionPage> {
     }
     if (widget.localLoader != null &&
         widget.entity.id == oldWidget.entity.id &&
-        widget.entity.platform == oldWidget.entity.platform) {
+        widget.entity.providerId == oldWidget.entity.providerId) {
       // Master-side rename/count changes update metadata, not the loaded list,
       // filter, sort or reading anchor.
       _entity = widget.entity;
@@ -283,6 +283,14 @@ class _CollectionPageState extends State<CollectionPage> {
       if (!mounted || request?.current == false) return;
       _preferences = preferences;
       if (_sortKey != null) {
+        await migrateCollectionSortPreference(
+          preferences,
+          local: widget.localLoader != null,
+          ownerId: widget.entity.providerId,
+          kind: widget.entity.kind,
+          id: widget.entity.id!,
+        );
+        if (!mounted || request?.current == false) return;
         _customOrder = preferences.getStringList('$_sortKey.custom') ?? [];
       }
       final saved = _sortKey == null ? null : preferences.getString(_sortKey);
@@ -377,7 +385,7 @@ class _CollectionPageState extends State<CollectionPage> {
         _customTracks = null;
         _keys
           ..clear()
-          ..addAll(tracks.map((t) => (t.platform, t.id)));
+          ..addAll(tracks.map((t) => (t.providerId, t.id)));
         _loading = false;
         _end = true;
         _error = null;
@@ -451,7 +459,7 @@ class _CollectionPageState extends State<CollectionPage> {
       }
       var added = 0;
       for (final track in items) {
-        if (_keys.add((track.platform, track.id))) {
+        if (_keys.add((track.providerId, track.id))) {
           _tracks.add(track);
           added++;
         }
@@ -558,7 +566,7 @@ class _CollectionPageState extends State<CollectionPage> {
           .collection(entity, cursor);
       if (cancelled()) return [];
       for (final track in result.$2) {
-        if (keys.add((track.platform, track.id))) tracks.add(track);
+        if (keys.add((track.providerId, track.id))) tracks.add(track);
       }
       cursor = result.$4;
       if (cursor == null) return tracks;
@@ -668,7 +676,7 @@ class _CollectionPageState extends State<CollectionPage> {
         controller: _scroll,
         title: _entity.title,
         subtitle:
-            _entity.platform == Track.localPlatform &&
+            _entity.providerId == Track.localProviderId &&
                 _entity.id == 'local-history'
             ? tr('最近听过的歌曲')
             : '${_entity.subtitle} · ${_entity.kind.label}',
@@ -763,7 +771,7 @@ class _CollectionPageState extends State<CollectionPage> {
                 // Its actions must keep targeting the song shown in the menu.
                 final track = _visible[i];
                 return MusicTrackTile(
-                  key: ValueKey((track.platform, track.id)),
+                  key: ValueKey((track.providerId, track.id)),
                   track: track,
                   onTap: () => _play(i),
                   onMore: () => showTrackActions(

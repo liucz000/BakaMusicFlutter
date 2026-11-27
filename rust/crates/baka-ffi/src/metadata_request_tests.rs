@@ -97,7 +97,11 @@ fn call(address: usize, entry: &str, args: Value) -> Result<Value, String> {
         .ok()
         .map(|request| request.guard().cache_scope())
         .filter(Value::is_object);
-    let args = if !entry.starts_with("__") && args.as_array().is_some_and(Vec::is_empty) { json!([{}]) } else { args };
+    let args = if !entry.starts_with("__") && args.as_array().is_some_and(Vec::is_empty) {
+        json!([{}])
+    } else {
+        args
+    };
     let args = if args.is_array() && permit.is_some() {
         json!({"args":args,"workspacePermit":permit})
     } else {
@@ -125,10 +129,13 @@ fn metadata_selection_cancellation_keeps_detail_consumer_and_does_not_cache_comp
     let token = engine.call("__playbackBegin", json!([])).unwrap();
     let playback = engine.spawn(
         "__playbackMusicInfo",
-        json!([{"token":token,"track":{"id":1}}]),
+        json!([{"token":token,"track":{"providerId":"test.fixture","kind":"music","id":1}}]),
     );
     engine.waiters(1);
-    let detail = engine.spawn("__musicInfo", json!([{"id":1}]));
+    let detail = engine.spawn(
+        "__musicInfo",
+        json!([{"providerId":"test.fixture","kind":"music","id":1}]),
+    );
     engine.waiters(2);
     engine.wait_calls(1);
     assert_eq!(engine.call("auth.status", json!([])).unwrap(), 1);
@@ -138,7 +145,10 @@ fn metadata_selection_cancellation_keeps_detail_consumer_and_does_not_cache_comp
     engine.call("auth.logout", json!([])).unwrap();
     assert_eq!(detail.join().unwrap().unwrap()["title"], "updated");
     // Completed values are not retained as a stale token or an error cache.
-    let again = engine.spawn("__musicInfo", json!([{"id":1}]));
+    let again = engine.spawn(
+        "__musicInfo",
+        json!([{"providerId":"test.fixture","kind":"music","id":1}]),
+    );
     engine.waiters(1);
     engine.wait_calls(2);
     engine.call("auth.logout", json!([])).unwrap();
@@ -149,14 +159,17 @@ fn metadata_selection_cancellation_keeps_detail_consumer_and_does_not_cache_comp
 #[test]
 fn metadata_shares_resolver_and_presentation_without_delaying_playable_source() {
     let engine = Engine::new(SCRIPT);
-    let display = engine.spawn("__musicInfo", json!([{"id":1}]));
+    let display = engine.spawn(
+        "__musicInfo",
+        json!([{"providerId":"test.fixture","kind":"music","id":1}]),
+    );
     engine.waiters(1);
     engine.wait_calls(1);
     let resolved = engine
         .call(
             "__playbackResolve",
             json!([{
-                "platform":"test.fixture","track":{"id":1},"preferred":"128k","fallback":false
+                "providerId":"test.fixture","track":{"providerId":"test.fixture","kind":"music","id":1},"preferred":"128k","fallback":false
             }]),
         )
         .unwrap();
@@ -170,16 +183,25 @@ fn metadata_shares_resolver_and_presentation_without_delaying_playable_source() 
 #[test]
 fn metadata_does_not_share_different_full_inputs_and_retries_failures() {
     let engine = Engine::new(SCRIPT);
-    let a = engine.spawn("__musicInfo", json!([{"id":1,"token":"a","fail":true}]));
+    let a = engine.spawn(
+        "__musicInfo",
+        json!([{"providerId":"test.fixture","kind":"music","id":1,"token":"a","fail":true}]),
+    );
     engine.waiters(1);
-    let b = engine.spawn("__musicInfo", json!([{"id":1,"token":"b"}]));
+    let b = engine.spawn(
+        "__musicInfo",
+        json!([{"providerId":"test.fixture","kind":"music","id":1,"token":"b"}]),
+    );
     engine.waiters(2);
     engine.wait_calls(2);
     assert_eq!(engine.call("auth.status", json!([])).unwrap(), 2);
     engine.call("auth.logout", json!([])).unwrap();
     assert!(a.join().unwrap().unwrap_err().contains("fixture failure"));
     assert!(b.join().unwrap().is_ok());
-    let retry = engine.spawn("__musicInfo", json!([{"id":1,"token":"a","fail":true}]));
+    let retry = engine.spawn(
+        "__musicInfo",
+        json!([{"providerId":"test.fixture","kind":"music","id":1,"token":"a","fail":true}]),
+    );
     engine.waiters(1);
     engine.wait_calls(3);
     engine.call("auth.logout", json!([])).unwrap();
@@ -196,7 +218,7 @@ fn metadata_rejects_old_selection_before_dispatch() {
         engine
             .call(
                 "__playbackMusicInfo",
-                json!([{"token":old,"track":{"id":1}}])
+                json!([{"token":old,"track":{"providerId":"test.fixture","kind":"music","id":1}}])
             )
             .unwrap_err()
             .contains("superseded")
@@ -218,12 +240,12 @@ fn metadata_shares_managed_stream_and_plugin_consumers_but_never_reuses_old_epoc
     let token = engine.call("__playbackBegin", json!([])).unwrap();
     let display = engine.spawn(
         "__playbackMusicInfo",
-        json!([{"token":token,"track":{"id":1}}]),
+        json!([{"token":token,"track":{"providerId":"test.fixture","kind":"music","id":1}}]),
     );
     engine.waiters(1);
     engine.wait_calls(1);
     let resolved = engine.call("__playbackResolve", json!([{
-        "platform":"test.fixture","track":{"id":1},"preferred":"128k","fallback":false,"permit":stream
+        "providerId":"test.fixture","track":{"providerId":"test.fixture","kind":"music","id":1},"preferred":"128k","fallback":false,"permit":stream
     }])).unwrap();
     assert!(resolved["source"]["url"].is_string());
     assert_eq!(engine.call("auth.status", json!([])).unwrap(), 1);
@@ -236,13 +258,16 @@ fn metadata_shares_managed_stream_and_plugin_consumers_but_never_reuses_old_epoc
         engine
             .call(
                 "__musicInfo",
-                json!({"args":[{"id":1}],"workspacePermit":old_permit})
+                json!({"args":[{"providerId":"test.fixture","kind":"music","id":1}],"workspacePermit":old_permit})
             )
             .unwrap_err()
             .contains("workspace_request_expired")
     );
     assert_eq!(engine.call("auth.status", json!([])).unwrap(), 0);
-    let current = engine.spawn("__musicInfo", json!([{"id":1}]));
+    let current = engine.spawn(
+        "__musicInfo",
+        json!([{"providerId":"test.fixture","kind":"music","id":1}]),
+    );
     engine.waiters(1);
     engine.wait_calls(1);
     engine.call("auth.logout", json!([])).unwrap();
@@ -305,7 +330,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceI
         let token = engine.call("__playbackBegin", json!([])).unwrap();
         let pending = engine.spawn(
             "__playbackMusicInfo",
-            json!([{"token":token,"track":{"id":1,"url":url}}]),
+            json!([{"token":token,"track":{"providerId":"test.fixture","kind":"music","id":1,"url":url}}]),
         );
         ready_rx.recv_timeout(Duration::from_secs(4)).unwrap();
         if switch {

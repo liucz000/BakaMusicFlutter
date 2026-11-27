@@ -241,13 +241,13 @@ void main() {
       await tester.runAsync(() async {
         id = await LibraryService.instance.saveImportedPlaylist({
           'id': 'menu',
-          'platform': 'missing-plugin',
+          'ownerId': 'missing-plugin',
           'title': 'Sync menu fixture',
           'importSources': [
             {'providerId': 'missing-plugin', 'input': 'link'},
           ],
           'musicList': [
-            {'id': 1, 'platform': 'missing-plugin'},
+            {'id': 1, 'kind': 'music', 'providerId': 'missing-plugin'},
           ],
         });
       });

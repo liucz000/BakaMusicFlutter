@@ -1,4 +1,5 @@
 //! Authoritative queue, shuffle and repeat state. Flutter holds a UI snapshot.
+use baka_core::entity_snapshot::canonicalize;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -36,33 +37,47 @@ pub(super) fn provider_aliases(input: &Value) -> Result<&serde_json::Map<String,
 }
 
 fn rewrite_provider_fields(value: &mut Value, aliases: &serde_json::Map<String, Value>) -> bool {
-    let mut changed = false;
-    match value {
-        Value::Array(values) => {
-            for value in values {
-                changed |= rewrite_provider_fields(value, aliases);
-            }
+    // This is a known entity root. Provider-owned nested data is opaque.
+    if let Some(target) = value["providerId"].as_str().and_then(|id| aliases.get(id)) {
+        if value["providerId"] != *target {
+            value["providerId"] = target.clone();
+            return true;
         }
-        Value::Object(fields) => {
-            for (key, value) in fields.iter_mut() {
-                if matches!(
-                    key.as_str(),
-                    "platform" | "providerId" | "pluginId" | "pluginHash"
-                ) {
-                    if let Some(target) = value.as_str().and_then(|id| aliases.get(id)) {
-                        if value != target {
-                            *value = target.clone();
-                            changed = true;
-                        }
-                    }
-                } else {
-                    changed |= rewrite_provider_fields(value, aliases);
-                }
-            }
-        }
-        _ => {}
     }
-    changed
+    false
+}
+
+pub(super) fn canonical_track(value: &Value) -> Result<Value, String> {
+    let track = canonicalize(value)?;
+    if track["kind"] != "music" {
+        return Err("invalid queue track kind".into());
+    }
+    Ok(track)
+}
+
+fn same_identity(left: &Value, right: &Value) -> bool {
+    ["providerId", "kind", "id"]
+        .iter()
+        .all(|key| left[*key] == right[*key])
+}
+
+fn overrides(input: &Value, field: &str) -> Result<Arc<Vec<Value>>, String> {
+    let Some(values) = input.get(field).filter(|v| !v.is_null()) else {
+        return Ok(Arc::default());
+    };
+    values
+        .as_array()
+        .ok_or("invalid queue overrides")?
+        .iter()
+        .map(|value| {
+            let mut value = canonical_track(value)?;
+            if field == "lyricSources" && !value["source"].is_null() {
+                value["source"] = canonical_track(&value["source"])?;
+            }
+            Ok(value)
+        })
+        .collect::<Result<Vec<_>, String>>()
+        .map(Arc::new)
 }
 
 impl Queue {
@@ -82,6 +97,11 @@ impl Queue {
                 changed |= rewrite_provider_fields(value, aliases);
             }
         }
+        for value in Arc::make_mut(&mut self.lyric_sources) {
+            if let Some(source) = value.get_mut("source") {
+                changed |= rewrite_provider_fields(source, aliases);
+            }
+        }
         changed
     }
     #[cfg(test)]
@@ -97,6 +117,7 @@ impl Queue {
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]
         struct StoredQueue<'a> {
+            version: u8,
             #[serde(skip_serializing_if = "Option::is_none")]
             checkpoint_id: Option<&'a str>,
             queue: &'a [Value],
@@ -109,6 +130,7 @@ impl Queue {
             artwork_overrides: &'a [Value],
         }
         serde_json::to_string(&StoredQueue {
+            version: 2,
             checkpoint_id,
             artwork_overrides: &self.artwork_overrides,
             index: self.index.map(|index| index as i64).unwrap_or(-1),
@@ -132,15 +154,14 @@ impl Queue {
         self.tracks.get(index)
     }
     pub fn find_track(&self, track: &Value) -> Option<usize> {
-        self.tracks.iter().position(|candidate| {
-            candidate["platform"] == track["platform"]
-                && candidate["raw"]["id"] == track["raw"]["id"]
-        })
+        self.tracks
+            .iter()
+            .position(|candidate| same_identity(candidate, track))
     }
-    fn lyric_offset(&self, platform: &Value, id: &Value) -> i64 {
+    fn lyric_offset(&self, provider_id: &Value, id: &Value) -> i64 {
         self.lyric_offsets
             .iter()
-            .find(|v| &v["platform"] == platform && &v["id"] == id)
+            .find(|v| &v["providerId"] == provider_id && &v["id"] == id)
             .and_then(|v| v["offsetMs"].as_i64())
             .unwrap_or(0)
     }
@@ -199,7 +220,7 @@ impl Queue {
         result["resumeFromStart"] = json!(
             self.index
                 .and_then(|i| self.tracks.get(i))
-                .is_some_and(|t| t["platform"] == "__local_library__")
+                .is_some_and(|t| t["providerId"] == "__local_library__")
         );
         if include_tracks {
             result["lyricOffsets"] = json!(self.lyric_offsets.as_ref());
@@ -210,7 +231,7 @@ impl Queue {
         result["lyricOffsetMs"] = json!(
             self.index
                 .and_then(|i| self.tracks.get(i))
-                .map(|t| self.lyric_offset(&t["platform"], &t["raw"]["id"]))
+                .map(|t| self.lyric_offset(&t["providerId"], &t["id"]))
                 .unwrap_or(0)
         );
         result
@@ -218,6 +239,23 @@ impl Queue {
     pub fn command(&mut self, input: &Value) -> Result<Value, String> {
         let mut action = "none";
         let index = input["index"].as_u64().unwrap_or(0) as usize;
+        let normalized;
+        let input = if matches!(
+            input["command"].as_str(),
+            Some(
+                "lyricSourceGet"
+                    | "lyricSource"
+                    | "lyricOffsetGet"
+                    | "lyricOffset"
+                    | "artworkReset"
+                    | "artwork"
+            )
+        ) {
+            normalized = canonical_track(input)?;
+            &normalized
+        } else {
+            input
+        };
         match input["command"]
             .as_str()
             .ok_or("missing queue command name")?
@@ -232,59 +270,57 @@ impl Queue {
             }
             "lyricSourceGet" => {
                 return Ok(
-                    json!({"source": self.lyric_sources.iter().find(|v| v["platform"] == input["platform"] && v["id"] == input["id"]).map(|v| &v["source"])}),
+                    json!({"source": self.lyric_sources.iter().find(|v| same_identity(v, input)).map(|v| &v["source"])}),
                 );
             }
             "lyricSource" => {
-                if !input["platform"].is_string() || input["id"].is_null() {
-                    return Err("missing track identity".into());
-                }
-                if !input["source"].is_null()
-                    && (!input["source"]["platform"].is_string()
-                        || !input["source"]["raw"].is_object()
-                        || input["source"]["raw"]["id"].is_null())
-                {
-                    return Err("invalid lyric source".into());
-                }
+                let source = if input["source"].is_null() {
+                    Value::Null
+                } else {
+                    canonical_track(&input["source"])?
+                };
                 Arc::make_mut(&mut self.lyric_sources)
-                    .retain(|v| v["platform"] != input["platform"] || v["id"] != input["id"]);
+                    .retain(|v| v["providerId"] != input["providerId"] || v["id"] != input["id"]);
                 if input["source"].is_object() {
-                    Arc::make_mut(&mut self.lyric_sources).push(json!({"platform":input["platform"],"id":input["id"],"source":input["source"]}));
+                    Arc::make_mut(&mut self.lyric_sources).push(json!({"providerId":input["providerId"],"kind":"music","id":input["id"],"source":source}));
                 }
             }
             "artworkReset" => {
                 Arc::make_mut(&mut self.artwork_overrides)
-                    .retain(|v| v["platform"] != input["platform"] || v["id"] != input["id"]);
+                    .retain(|v| v["providerId"] != input["providerId"] || v["id"] != input["id"]);
                 for track in Arc::make_mut(&mut self.tracks) {
-                    if track["platform"] == input["platform"] && track["raw"]["id"] == input["id"] {
-                        let original = track["raw"]
+                    if track["providerId"] == input["providerId"] && track["id"] == input["id"] {
+                        let original = track
                             .as_object_mut()
                             .unwrap()
                             .remove("_bakaOriginalArtwork")
                             .unwrap_or(input["artwork"].clone());
-                        track["raw"]["artwork"] = original;
+                        track["artwork"] = original;
                     }
                 }
             }
             "lyricOffsetGet" => {
-                return Ok(json!({"offsetMs":self.lyric_offset(&input["platform"], &input["id"])}));
+                return Ok(
+                    json!({"offsetMs":self.lyric_offset(&input["providerId"], &input["id"])}),
+                );
             }
             "lyricOffset" => {
-                let platform = input["platform"].as_str().ok_or("missing platform")?;
+                let provider_id = input["providerId"].as_str().ok_or("missing provider_id")?;
                 let id = input
                     .get("id")
                     .filter(|v| !v.is_null())
                     .ok_or("missing track id")?;
                 let offset = input["offsetMs"].as_i64().ok_or("invalid lyric offset")?;
                 Arc::make_mut(&mut self.lyric_offsets)
-                    .retain(|v| v["platform"] != platform || v["id"] != *id);
+                    .retain(|v| v["providerId"] != provider_id || v["id"] != *id);
                 if offset != 0 {
-                    Arc::make_mut(&mut self.lyric_offsets)
-                        .push(json!({"platform":platform,"id":id,"offsetMs":offset}));
+                    Arc::make_mut(&mut self.lyric_offsets).push(
+                        json!({"providerId":provider_id,"kind":"music","id":id,"offsetMs":offset}),
+                    );
                 }
             }
             "artwork" => {
-                let platform = input["platform"].as_str().ok_or("missing platform")?;
+                let provider_id = input["providerId"].as_str().ok_or("missing provider_id")?;
                 let id = input
                     .get("id")
                     .filter(|v| !v.is_null())
@@ -294,27 +330,27 @@ impl Queue {
                     .filter(|s| !s.trim().is_empty())
                     .ok_or("missing artwork")?;
                 Arc::make_mut(&mut self.artwork_overrides)
-                    .retain(|v| v["platform"] != platform || v["id"] != *id);
+                    .retain(|v| v["providerId"] != provider_id || v["id"] != *id);
                 Arc::make_mut(&mut self.artwork_overrides)
-                    .push(json!({"platform":platform,"id":id,"artwork":url}));
+                    .push(json!({"providerId":provider_id,"kind":"music","id":id,"artwork":url}));
             }
             "replace" | "restore" | "restoreLocal" => {
-                let tracks = input["tracks"].as_array().ok_or("missing tracks")?;
-                if tracks
+                let tracks = input["tracks"]
+                    .as_array()
+                    .ok_or("missing tracks")?
                     .iter()
-                    .any(|t| !t["raw"].is_object() || !t["platform"].is_string())
-                {
-                    return Err("invalid queue track".into());
-                }
+                    .map(canonical_track)
+                    .collect::<Result<Vec<_>, _>>()?;
+                let lyric_sources = overrides(input, "lyricSources")?;
+                let lyric_offsets = overrides(input, "lyricOffsets")?;
+                let artwork_overrides = overrides(input, "artworkOverrides")?;
                 // Validate before mutating any queue or playback preferences.
                 if input["command"] == "restoreLocal"
                     && tracks.iter().any(|t| {
-                        t["platform"] != "__local_library__"
-                            || ["id", "assetId"].iter().any(|key| {
-                                t["raw"][*key]
-                                    .as_str()
-                                    .is_none_or(|id| id.trim().is_empty())
-                            })
+                        t["providerId"] != "__local_library__"
+                            || ["id", "assetId"]
+                                .iter()
+                                .any(|key| t[*key].as_str().is_none_or(|id| id.trim().is_empty()))
                     })
                 {
                     return Err("invalid local queue track".into());
@@ -326,21 +362,9 @@ impl Queue {
                     Some(index.min(tracks.len() - 1))
                 };
                 if input["command"] == "restore" || input["command"] == "restoreLocal" {
-                    self.lyric_sources = input["lyricSources"]
-                        .as_array()
-                        .cloned()
-                        .unwrap_or_default()
-                        .into();
-                    self.lyric_offsets = input["lyricOffsets"]
-                        .as_array()
-                        .cloned()
-                        .unwrap_or_default()
-                        .into();
-                    self.artwork_overrides = input["artworkOverrides"]
-                        .as_array()
-                        .cloned()
-                        .unwrap_or_default()
-                        .into();
+                    self.lyric_sources = lyric_sources;
+                    self.lyric_offsets = lyric_offsets;
+                    self.artwork_overrides = artwork_overrides;
                     self.shuffle = input["shuffle"] == true;
                     self.repeat = match input["loopMode"].as_str() {
                         Some("one") => 1,
@@ -359,11 +383,7 @@ impl Queue {
                 }
             }
             "insert" | "appendPlay" => {
-                let track = input
-                    .get("track")
-                    .filter(|t| t["raw"].is_object() && t["platform"].is_string())
-                    .ok_or("missing track")?
-                    .clone();
+                let track = canonical_track(input.get("track").ok_or("missing track")?)?;
                 let at = if input["command"] == "appendPlay" {
                     self.tracks.len()
                 } else {
@@ -481,7 +501,7 @@ impl Queue {
                     };
                     self.index = Some(next);
                 } else if auto && self.index.is_some() {
-                    // End of a non-repeating queue must stop the platform player.
+                    // End of a non-repeating queue must stop the provider_id player.
                     // Keep the queue and selection so an explicit replay remains possible.
                     action = "stop";
                 }
@@ -521,12 +541,12 @@ impl Queue {
                 if let Some(cover) = self
                     .artwork_overrides
                     .iter()
-                    .find(|v| v["platform"] == track["platform"] && v["id"] == track["raw"]["id"])
+                    .find(|v| v["providerId"] == track["providerId"] && v["id"] == track["id"])
                 {
-                    if track["raw"].get("_bakaOriginalArtwork").is_none() {
-                        track["raw"]["_bakaOriginalArtwork"] = track["raw"]["artwork"].clone();
+                    if track.get("_bakaOriginalArtwork").is_none() {
+                        track["_bakaOriginalArtwork"] = track["artwork"].clone();
                     }
-                    track["raw"]["artwork"] = cover["artwork"].clone();
+                    track["artwork"] = cover["artwork"].clone();
                 }
             }
         }
@@ -546,12 +566,12 @@ mod tests {
     fn identity_migration_preserves_order_typed_ids_and_overrides() {
         let mut q = Queue::default();
         q.command(&json!({"command":"restore","tracks":[
-            {"platform":"old","raw":{"id":7,"title":"old","url":"old","providerId":"old"}},
-            {"platform":"old","raw":{"id":"7"}}, {"platform":"other","raw":{"id":"old"}}
+            {"providerId":"old","kind":"music","id":7,"title":"old","url":"old"},
+            {"providerId":"old","kind":"music","id":"7"}, {"providerId":"other","kind":"music","id":"old"}
         ],"index":1,"shuffle":true,"loopMode":"all",
-        "lyricOffsets":[{"platform":"old","id":7,"offsetMs":123}],
-        "artworkOverrides":[{"platform":"old","id":"7","artwork":"old"}],
-        "lyricSources":[{"platform":"old","id":7,"source":{"platform":"old","raw":{"id":"old"}}}]}))
+        "lyricOffsets":[{"providerId":"old","kind":"music","id":7,"offsetMs":123}],
+        "artworkOverrides":[{"providerId":"old","kind":"music","id":"7","artwork":"old"}],
+        "lyricSources":[{"providerId":"old","kind":"music","id":7,"source":{"providerId":"old","kind":"music","id":"old"}}]}))
             .unwrap();
         let order = q.order.clone();
         let before = q.snapshot("none", true);
@@ -563,17 +583,20 @@ mod tests {
         for key in ["index", "shuffle", "loopMode", "nextIndex"] {
             assert_eq!(state[key], before[key]);
         }
-        assert_eq!(state["tracks"][0]["raw"]["id"], 7);
-        assert_eq!(state["tracks"][1]["raw"]["id"], "7");
-        assert_eq!(state["tracks"][0]["raw"]["title"], "old");
-        assert_eq!(state["tracks"][0]["raw"]["url"], "old");
-        assert_eq!(state["tracks"][0]["raw"]["providerId"], "cc.baka.qq");
-        assert_eq!(state["tracks"][2]["platform"], "other");
+        assert_eq!(state["tracks"][0]["id"], 7);
+        assert_eq!(state["tracks"][1]["id"], "7");
+        assert_eq!(state["tracks"][0]["title"], "old");
+        assert_eq!(state["tracks"][0]["url"], "old");
+        assert_eq!(state["tracks"][0]["providerId"], "cc.baka.qq");
+        assert_eq!(state["tracks"][2]["providerId"], "other");
         assert_eq!(state["lyricOffsetMs"], 0);
-        assert_eq!(state["lyricOffsets"][0]["platform"], "cc.baka.qq");
-        assert_eq!(state["artworkOverrides"][0]["platform"], "cc.baka.qq");
-        assert_eq!(state["lyricSources"][0]["source"]["platform"], "cc.baka.qq");
-        assert_eq!(state["lyricSources"][0]["source"]["raw"]["id"], "old");
+        assert_eq!(state["lyricOffsets"][0]["providerId"], "cc.baka.qq");
+        assert_eq!(state["artworkOverrides"][0]["providerId"], "cc.baka.qq");
+        assert_eq!(
+            state["lyricSources"][0]["source"]["providerId"],
+            "cc.baka.qq"
+        );
+        assert_eq!(state["lyricSources"][0]["source"]["id"], "old");
         assert_eq!(q.command(&input).unwrap()["identitiesChanged"], false);
         let before = q.snapshot("none", true);
         for aliases in [
@@ -652,7 +675,7 @@ mod tests {
     fn navigation_and_preferences_retain_shared_song_and_order_buffers() {
         let mut q = queue();
         q.command(
-            &json!({"command":"artwork","platform":"test","id":1,"artwork":"file:///override.png"}),
+            &json!({"command":"artwork","providerId":"test","kind":"music","id":1,"artwork":"file:///override.png"}),
         )
         .unwrap();
         let retained = q.clone();
@@ -664,8 +687,8 @@ mod tests {
             json!({"command":"previous"}),
             json!({"command":"repeat"}),
             json!({"command":"ended"}),
-            json!({"command":"lyricOffset","platform":"test","id":1,"offsetMs":100,"compact":true}),
-            json!({"command":"lyricSource","platform":"test","id":1,"source":{"platform":"lyrics","raw":{"id":"selected"}},"compact":true}),
+            json!({"command":"lyricOffset","providerId":"test","kind":"music","id":1,"offsetMs":100,"compact":true}),
+            json!({"command":"lyricSource","providerId":"test","kind":"music","id":1,"source":{"providerId":"lyrics","kind":"music","id":"selected"},"compact":true}),
         ] {
             let result = q.command(&command).unwrap();
             assert!(Arc::ptr_eq(&q.tracks, &retained.tracks), "after {command}");
@@ -676,7 +699,7 @@ mod tests {
                 assert!(result.to_string().len() < 512);
             }
         }
-        assert_eq!(q.tracks[1]["raw"]["artwork"], "file:///override.png");
+        assert_eq!(q.tracks[1]["artwork"], "file:///override.png");
         assert_eq!(q.lyric_offset(&json!("test"), &json!(1)), 100);
         assert_eq!(retained.lyric_offset(&json!("test"), &json!(1)), 0);
         q.command(&json!({"command":"shuffle"})).unwrap();
@@ -689,18 +712,18 @@ mod tests {
     fn editing_a_shared_candidate_never_mutates_retained_queue_contents() {
         let mut original = queue();
         original
-            .command(&json!({"command":"artwork","platform":"test","id":1,"artwork":"first"}))
+            .command(&json!({"command":"artwork","providerId":"test","kind":"music","id":1,"artwork":"first"}))
             .unwrap();
         let stored = original.stored(42).unwrap();
         for command in [
-            json!({"command":"insert","track":{"platform":"test","raw":{"id":99}}}),
-            json!({"command":"appendPlay","track":{"platform":"test","raw":{"id":99}}}),
+            json!({"command":"insert","track":{"providerId":"test","kind":"music","id":99}}),
+            json!({"command":"appendPlay","track":{"providerId":"test","kind":"music","id":99}}),
             json!({"command":"remove","index":1}),
             json!({"command":"move","index":1,"to":0}),
-            json!({"command":"replace","tracks":[{"platform":"test","raw":{"id":99}}]}),
+            json!({"command":"replace","tracks":[{"providerId":"test","kind":"music","id":99}]}),
             json!({"command":"clear"}),
-            json!({"command":"artwork","platform":"test","id":1,"artwork":"second"}),
-            json!({"command":"artworkReset","platform":"test","id":1}),
+            json!({"command":"artwork","providerId":"test","kind":"music","id":1,"artwork":"second"}),
+            json!({"command":"artworkReset","providerId":"test","kind":"music","id":1}),
         ] {
             let mut candidate = original.clone();
             candidate.command(&command).unwrap();
@@ -712,8 +735,8 @@ mod tests {
     #[test]
     fn compact_metadata_responses_preserve_full_response_state_and_storage() {
         for command in [
-            json!({"command":"lyricOffset","platform":"test","id":1,"offsetMs":-600}),
-            json!({"command":"lyricSource","platform":"test","id":1,"source":{"platform":"lyrics","raw":{"id":"selected"}}}),
+            json!({"command":"lyricOffset","providerId":"test","kind":"music","id":1,"offsetMs":-600}),
+            json!({"command":"lyricSource","providerId":"test","kind":"music","id":1,"source":{"providerId":"lyrics","kind":"music","id":"selected"}}),
         ] {
             let mut full = queue();
             let mut compact = full.clone();
@@ -734,10 +757,10 @@ mod tests {
     fn borrowed_storage_is_byte_equivalent_to_snapshot_projection() {
         let mut queue = Queue::default();
         for command in [
-            json!({"command":"replace","tracks":[{"platform":"test","raw":{"id":1,"title":"歌曲"}},{"platform":"test","raw":{"id":"1"}}]}),
-            json!({"command":"lyricOffset","platform":"test","id":1,"offsetMs":-600}),
-            json!({"command":"artwork","platform":"test","id":1,"artwork":"file:///cover.png"}),
-            json!({"command":"lyricSource","platform":"test","id":1,"source":{"platform":"lyrics","raw":{"id":"translation"}}}),
+            json!({"command":"replace","tracks":[{"providerId":"test","kind":"music","id":1,"title":"歌曲"},{"providerId":"test","kind":"music","id":"1"}]}),
+            json!({"command":"lyricOffset","providerId":"test","kind":"music","id":1,"offsetMs":-600}),
+            json!({"command":"artwork","providerId":"test","kind":"music","id":1,"artwork":"file:///cover.png"}),
+            json!({"command":"lyricSource","providerId":"test","kind":"music","id":1,"source":{"providerId":"lyrics","kind":"music","id":"translation"}}),
             json!({"command":"shuffle"}),
             json!({"command":"repeat"}),
             json!({"command":"play","index":1}),
@@ -745,7 +768,7 @@ mod tests {
         ] {
             queue.command(&command).unwrap();
             let state = queue.command(&json!({"command":"snapshot"})).unwrap();
-            let previous = json!({"queue":state["tracks"],"index":state["index"],
+            let previous = json!({"version":2,"queue":state["tracks"],"index":state["index"],
                 "loopMode":state["loopMode"],"shuffle":state["shuffle"],"positionMs":12345,
                 "lyricSources":state["lyricSources"],"lyricOffsets":state["lyricOffsets"],"artworkOverrides":state["artworkOverrides"]});
             assert_eq!(queue.stored(12345).unwrap(), previous.to_string());
@@ -755,8 +778,9 @@ mod tests {
     #[test]
     fn restore_allows_opt_in_autoplay_for_local_online_and_mixed_queues() {
         let mut q = Queue::default();
-        let local = json!({"platform":"__local_library__","raw":{"id":"track","assetId":"asset"}});
-        let online = json!({"platform":"test","raw":{"id":1}});
+        let local =
+            json!({"providerId":"__local_library__","kind":"music","id":"track","assetId":"asset"});
+        let online = json!({"providerId":"test","kind":"music","id":1});
         for (tracks, index, allowed, from_start) in [
             (vec![], 0, false, false),
             (vec![local.clone()], 0, true, true),
@@ -788,14 +812,14 @@ mod tests {
                 let at = current + 1;
                 let inserted = q
                     .command(
-                        &json!({"command":"insert","track":{"platform":"test","raw":{"id":99}}}),
+                        &json!({"command":"insert","track":{"providerId":"test","kind":"music","id":99}}),
                     )
                     .unwrap();
                 assert_eq!(inserted["action"], "none");
                 assert_eq!(inserted["index"], current);
                 assert_eq!(inserted["nextIndex"], at);
-                assert_eq!(inserted["tracks"][current]["raw"]["id"], current);
-                assert_eq!(q.next_track().unwrap()["raw"]["id"], 99);
+                assert_eq!(inserted["tracks"][current]["id"], current);
+                assert_eq!(q.next_track().unwrap()["id"], 99);
                 let remaining: Vec<_> = q
                     .order
                     .iter()
@@ -816,14 +840,14 @@ mod tests {
         let mut q = queue();
         for id in [98, 99] {
             assert_eq!(
-                q.command(&json!({"command":"insert","track":{"platform":"test","raw":{"id":id}}}))
+                q.command(&json!({"command":"insert","track":{"providerId":"test","kind":"music","id":id}}))
                     .unwrap()["action"],
                 "none"
             );
         }
         for id in [99, 98, 2] {
             q.command(&json!({"command":"ended"})).unwrap();
-            assert_eq!(q.tracks[q.index.unwrap()]["raw"]["id"], id);
+            assert_eq!(q.tracks[q.index.unwrap()]["id"], id);
         }
     }
 
@@ -831,24 +855,26 @@ mod tests {
     fn empty_insert_and_append_play_still_start_playback() {
         let mut q = Queue::default();
         let first = q
-            .command(&json!({"command":"insert","track":{"platform":"test","raw":{"id":98}}}))
+            .command(
+                &json!({"command":"insert","track":{"providerId":"test","kind":"music","id":98}}),
+            )
             .unwrap();
         assert_eq!(first["action"], "play");
         assert_eq!(first["index"], 0);
         let appended = q
-            .command(&json!({"command":"appendPlay","track":{"platform":"test","raw":{"id":99}}}))
+            .command(&json!({"command":"appendPlay","track":{"providerId":"test","kind":"music","id":99}}))
             .unwrap();
         assert_eq!(appended["action"], "play");
         assert_eq!(appended["index"], 1);
-        assert_eq!(appended["tracks"][1]["raw"]["id"], 99);
+        assert_eq!(appended["tracks"][1]["id"], 99);
     }
 
     #[test]
     fn lyric_source_survives_restore_and_resets_without_playback_changes() {
         let mut q = queue();
-        let source = json!({"platform":"lyrics","raw":{"id":"selected"}});
+        let source = json!({"providerId":"lyrics","kind":"music","id":"selected"});
         let changed = q
-            .command(&json!({"command":"lyricSource","platform":"test","id":1,"source":source}))
+            .command(&json!({"command":"lyricSource","providerId":"test","kind":"music","id":1,"source":source}))
             .unwrap();
         assert_eq!(changed["action"], "none");
         assert_eq!(changed["index"], 1);
@@ -856,28 +882,36 @@ mod tests {
         restored.command(&json!({"command":"restore","tracks":changed["tracks"],"lyricSources":changed["lyricSources"]})).unwrap();
         assert_eq!(
             restored
-                .command(&json!({"command":"lyricSourceGet","platform":"test","id":1}))
+                .command(
+                    &json!({"command":"lyricSourceGet","providerId":"test","kind":"music","id":1})
+                )
                 .unwrap()["source"],
             source
         );
         assert!(
             restored
-                .command(&json!({"command":"lyricSourceGet","platform":"other","id":1}))
+                .command(
+                    &json!({"command":"lyricSourceGet","providerId":"other","kind":"music","id":1})
+                )
                 .unwrap()["source"]
                 .is_null()
         );
         assert!(
             restored
-                .command(&json!({"command":"lyricSourceGet","platform":"test","id":"1"}))
+                .command(
+                    &json!({"command":"lyricSourceGet","providerId":"test","kind":"music","id":"1"})
+                )
                 .unwrap()["source"]
                 .is_null()
         );
         restored
-            .command(&json!({"command":"lyricSource","platform":"test","id":1,"source":null}))
+            .command(&json!({"command":"lyricSource","providerId":"test","kind":"music","id":1,"source":null}))
             .unwrap();
         assert!(
             restored
-                .command(&json!({"command":"lyricSourceGet","platform":"test","id":1}))
+                .command(
+                    &json!({"command":"lyricSourceGet","providerId":"test","kind":"music","id":1})
+                )
                 .unwrap()["source"]
                 .is_null()
         );
@@ -886,18 +920,18 @@ mod tests {
     #[test]
     fn artwork_reset_restores_original_after_repeated_edits_and_restart() {
         let mut q = Queue::default();
-        q.command(&json!({"command":"replace","tracks":[{"platform":"test","raw":{"id":1,"artwork":"original"}}]})).unwrap();
-        q.command(&json!({"command":"artwork","platform":"test","id":1,"artwork":"first"}))
+        q.command(&json!({"command":"replace","tracks":[{"providerId":"test","kind":"music","id":1,"artwork":"original"}]})).unwrap();
+        q.command(&json!({"command":"artwork","providerId":"test","kind":"music","id":1,"artwork":"first"}))
             .unwrap();
         let changed = q
-            .command(&json!({"command":"artwork","platform":"test","id":1,"artwork":"second"}))
+            .command(&json!({"command":"artwork","providerId":"test","kind":"music","id":1,"artwork":"second"}))
             .unwrap();
         let mut restored = Queue::default();
         restored.command(&json!({"command":"restore","tracks":changed["tracks"],"artworkOverrides":changed["artworkOverrides"]})).unwrap();
         let reset = restored
-            .command(&json!({"command":"artworkReset","platform":"test","id":1}))
+            .command(&json!({"command":"artworkReset","providerId":"test","kind":"music","id":1}))
             .unwrap();
-        assert_eq!(reset["tracks"][0]["raw"]["artwork"], "original");
+        assert_eq!(reset["tracks"][0]["artwork"], "original");
         assert_eq!(reset["artworkOverrides"], json!([]));
         assert_eq!(reset["action"], "none");
     }
@@ -905,7 +939,7 @@ mod tests {
     fn lyric_offsets_follow_song_identity_restore_and_reset() {
         let mut q = queue();
         let changed = q
-            .command(&json!({"command":"lyricOffset","platform":"test","id":1,"offsetMs":-600}))
+            .command(&json!({"command":"lyricOffset","providerId":"test","kind":"music","id":1,"offsetMs":-600}))
             .unwrap();
         assert_eq!(changed["lyricOffsetMs"], -600);
         assert_eq!(changed["action"], "none");
@@ -929,18 +963,22 @@ mod tests {
         assert_eq!(replaced["lyricOffsetMs"], -600);
         assert_eq!(
             restored
-                .command(&json!({"command":"lyricOffsetGet","platform":"other","id":1}))
+                .command(
+                    &json!({"command":"lyricOffsetGet","providerId":"other","kind":"music","id":1})
+                )
                 .unwrap()["offsetMs"],
             0
         );
         assert_eq!(
             restored
-                .command(&json!({"command":"lyricOffsetGet","platform":"test","id":"1"}))
+                .command(
+                    &json!({"command":"lyricOffsetGet","providerId":"test","kind":"music","id":"1"})
+                )
                 .unwrap()["offsetMs"],
             0
         );
         let reset = restored
-            .command(&json!({"command":"lyricOffset","platform":"test","id":1,"offsetMs":0}))
+            .command(&json!({"command":"lyricOffset","providerId":"test","kind":"music","id":1,"offsetMs":0}))
             .unwrap();
         assert_eq!(reset["lyricOffsetMs"], 0);
         assert_eq!(reset["lyricOffsets"], json!([]));
@@ -949,39 +987,40 @@ mod tests {
     fn artwork_updates_identity_without_restarting_or_changing_order() {
         let mut q = queue();
         let before = q.command(&json!({"command":"snapshot"})).unwrap();
-        let updated = q.command(&json!({"command":"artwork","platform":"test","id":1,"artwork":"https://example.test/cover.jpg"})).unwrap();
+        let updated = q.command(&json!({"command":"artwork","providerId":"test","kind":"music","id":1,"artwork":"https://example.test/cover.jpg"})).unwrap();
         assert_eq!(updated["action"], "none");
         assert_eq!(updated["index"], before["index"]);
         assert_eq!(
-            updated["tracks"][1]["raw"]["artwork"],
+            updated["tracks"][1]["artwork"],
             "https://example.test/cover.jpg"
         );
-        assert!(updated["tracks"][0]["raw"]["artwork"].is_null());
+        assert!(updated["tracks"][0]["artwork"].is_null());
         let mut restored = Queue::default();
         restored.command(&json!({"command":"restore","tracks":[],"artworkOverrides":updated["artworkOverrides"]})).unwrap();
         let replaced = restored
             .command(&json!({"command":"replace","tracks":before["tracks"]}))
             .unwrap();
         assert_eq!(
-            replaced["tracks"][1]["raw"]["artwork"],
+            replaced["tracks"][1]["artwork"],
             "https://example.test/cover.jpg"
         );
-        let other = restored.command(&json!({"command":"replace","tracks":[{"platform":"other","raw":{"id":1}},{"platform":"test","raw":{"id":"1"}}]})).unwrap();
-        assert!(other["tracks"][0]["raw"]["artwork"].is_null());
-        assert!(other["tracks"][1]["raw"]["artwork"].is_null());
+        let other = restored.command(&json!({"command":"replace","tracks":[{"providerId":"other","kind":"music","id":1},{"providerId":"test","kind":"music","id":"1"}]})).unwrap();
+        assert!(other["tracks"][0]["artwork"].is_null());
+        assert!(other["tracks"][1]["artwork"].is_null());
     }
     #[test]
     fn local_restore_rejects_contamination_atomically() {
-        let local = json!({"platform":"__local_library__","raw":{"id":"track","assetId":"asset"}});
-        let remote = json!({"platform":"online","raw":{"id":"remote"}});
+        let local =
+            json!({"providerId":"__local_library__","kind":"music","id":"track","assetId":"asset"});
+        let remote = json!({"providerId":"online","kind":"music","id":"remote"});
         let mut q = queue();
         let before = q.snapshot("none", true);
         for tracks in [
             json!([remote]),
             json!([local, remote]),
-            json!([{"platform":"__local_library__","raw":{"id":"track"}}]),
-            json!([{"platform":"__local_library__","raw":{"id":"","assetId":"asset"}}]),
-            json!([{"platform":"__local_library__","raw":{"id":"track","assetId":42}}]),
+            json!([{"providerId":"__local_library__","kind":"music","id":"track"}]),
+            json!([{"providerId":"__local_library__","kind":"music","id":"","assetId":"asset"}]),
+            json!([{"providerId":"__local_library__","kind":"music","id":"track","assetId":42}]),
         ] {
             assert!(q.command(&json!({"command":"restoreLocal","tracks":tracks,"shuffle":true,"loopMode":"one"})).is_err());
             assert_eq!(q.snapshot("none", true), before);
@@ -1005,7 +1044,7 @@ mod tests {
 
     fn queue() -> Queue {
         let mut q = Queue::default();
-        q.command(&json!({"command":"replace","tracks":(0..4).map(|id| json!({"platform":"test","raw":{"id":id}})).collect::<Vec<_>>(),"index":1})).unwrap();
+        q.command(&json!({"command":"replace","tracks":(0..4).map(|id| json!({"providerId":"test","kind":"music","id":id})).collect::<Vec<_>>(),"index":1})).unwrap();
         q
     }
     #[test]
@@ -1015,10 +1054,10 @@ mod tests {
             .command(&json!({"command":"move","index":3,"to":0}))
             .unwrap();
         assert_eq!(moved["index"], 2);
-        assert_eq!(moved["tracks"][2]["raw"]["id"], 1);
+        assert_eq!(moved["tracks"][2]["id"], 1);
         let removed = q.command(&json!({"command":"remove","index":2})).unwrap();
         assert_eq!(removed["action"], "play");
-        assert_eq!(removed["tracks"][2]["raw"]["id"], 2);
+        assert_eq!(removed["tracks"][2]["id"], 2);
     }
     #[test]
     fn previous_ignores_position_and_follows_order_in_every_mode() {
@@ -1059,11 +1098,11 @@ mod tests {
     }
     #[test]
     fn queue_completion_stops_without_discarding_selection_or_tracks() {
-        for platform in ["__local_library__", "test"] {
+        for provider_id in ["__local_library__", "test"] {
             for count in [1, 4] {
                 for shuffled in [false, true] {
                     let tracks: Vec<_> = (0..count)
-                        .map(|id| json!({"platform":platform,"raw":{"id":id}}))
+                        .map(|id| json!({"providerId":provider_id,"kind":"music","id":id}))
                         .collect();
                     let mut q = Queue::default();
                     q.command(&json!({"command":"replace","tracks":tracks}))

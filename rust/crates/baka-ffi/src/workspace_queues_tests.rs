@@ -3,14 +3,14 @@ use super::*;
 #[test]
 #[ignore = "manual queue mutation benchmark; no wall-clock assertions"]
 fn queue_mutation_measurement() {
-    let tracks: Vec<_> = (0..5000).map(|id| json!({"platform":"plugin","raw":{"id":id,"title":format!("Song {id}"),"artwork":"https://example.test/cover"}})).collect();
+    let tracks: Vec<_> = (0..5000).map(|id| json!({"providerId":"plugin","kind":"music","id":id,"title":format!("Song {id}"),"artwork":"https://example.test/cover"})).collect();
     let mut q = Queues::default();
     q.command(&json!({"command":"workspaceRestore","version":1}))
         .unwrap();
     q.command(&json!({"command":"replace","tracks":tracks}))
         .unwrap();
     for id in 0..4 {
-        q.command(&json!({"command":"artwork","platform":"plugin","id":id,"artwork":"file:///custom.png"})).unwrap();
+        q.command(&json!({"command":"artwork","providerId":"plugin","kind":"music","id":id,"artwork":"file:///custom.png"})).unwrap();
     }
     for name in ["next", "repeat", "lyricOffset"] {
         let mut times = Vec::new();
@@ -18,7 +18,7 @@ fn queue_mutation_measurement() {
         for round in 0..10 {
             let start = std::time::Instant::now();
             for step in 0..30 {
-                let result = q.command(&json!({"command":name,"platform":"plugin","id":0,"offsetMs":step,"compact":true})).unwrap().to_string();
+                let result = q.command(&json!({"command":name,"providerId":"plugin","kind":"music","id":0,"offsetMs":step,"compact":true})).unwrap().to_string();
                 bytes = result.len();
                 std::hint::black_box(result);
             }
@@ -35,14 +35,14 @@ fn queue_mutation_measurement() {
 }
 
 fn local(id: &str) -> Value {
-    json!({"platform":"__local_library__","raw":{"id":id,"assetId":id,"title":"local"}})
+    json!({"providerId":"__local_library__","kind":"music","id":id,"assetId":id,"title":"local"})
 }
 fn remote(id: Value) -> Value {
-    json!({"platform":"plugin","raw":{"id":id,"title":"remote"}})
+    json!({"providerId":"plugin","kind":"music","id":id,"title":"remote"})
 }
 fn saved(tracks: Vec<Value>, pos: i64) -> Value {
     json!(
-        json!({"queue":tracks,"index":0,"positionMs":pos,"shuffle":false,"loopMode":"off"})
+        json!({"version":2,"queue":tracks,"index":0,"positionMs":pos,"shuffle":false,"loopMode":"off"})
             .to_string()
     )
 }
@@ -188,7 +188,7 @@ fn draft_adoption_is_explicit_and_saves_to_original_source_namespace() {
         .find(|v| v["key"] == ONLINE_KEY)
         .unwrap();
     let state: Value = serde_json::from_str(online["encoded"].as_str().unwrap()).unwrap();
-    assert_eq!(state["queue"][0]["raw"]["id"], 1);
+    assert_eq!(state["queue"][0]["id"], 1);
     assert_eq!(state["positionMs"], 9000);
     let resumed = q
         .command(&json!({"command":"workspaceActivate","workspace":"local","positionMs":9100}))
@@ -221,7 +221,7 @@ fn editing_another_draft_does_not_replace_audio_or_copy_tracks_across_lanes() {
         .command(&json!({"command":"workspaceDraft","workspace":"online"}))
         .unwrap();
     assert_eq!(online["tracks"].as_array().unwrap().len(), 2);
-    assert_eq!(online["tracks"][1]["raw"]["id"], "2");
+    assert_eq!(online["tracks"][1]["id"], "2");
     assert_eq!(
         q.command(&json!({"command":"snapshot"})).unwrap()["tracks"],
         unchanged["tracks"]
@@ -252,14 +252,14 @@ fn corrupt_local_storage_is_preserved_and_cannot_adopt_online_as_local() {
 fn invalid_mutation_is_atomic_and_scalar_identity_remains_distinct() {
     let mut q = restored();
     let before = q.command(&json!({"command":"snapshot"})).unwrap();
-    assert!(q.command(&json!({"command":"replace","tracks":[{"platform":"__local_library__","raw":{"id":"bad"}}]})).is_err());
+    assert!(q.command(&json!({"command":"replace","tracks":[{"providerId":"__local_library__","kind":"music","id":"bad"}]})).is_err());
     assert_eq!(before, q.command(&json!({"command":"snapshot"})).unwrap());
     q.command(&json!({"command":"selectTrack","track":remote(json!("1")),"positionMs":0}))
         .unwrap();
     let online = q.command(&json!({"command":"snapshot"})).unwrap();
     assert_eq!(online["tracks"].as_array().unwrap().len(), 2);
-    assert_eq!(online["tracks"][0]["raw"]["id"], 1);
-    assert_eq!(online["tracks"][1]["raw"]["id"], "1");
+    assert_eq!(online["tracks"][0]["id"], 1);
+    assert_eq!(online["tracks"][1]["id"], "1");
     assert!(
         q.command(&json!({"command":"restoreLocal","tracks":[]}))
             .is_err()
@@ -499,7 +499,7 @@ fn large_queue_periodic_progress_is_bounded_and_restores_latest_position() {
     queues
         .command(&json!({"command":"workspaceRestore","version":1}))
         .unwrap();
-    let tracks: Vec<_> = (0..5000).map(|index| json!({"platform":"test","raw":{"id":index,"title":format!("Song {index}"),"artwork":"https://example.test/cover"}})).collect();
+    let tracks: Vec<_> = (0..5000).map(|index| json!({"providerId":"test","kind":"music","id":index,"title":format!("Song {index}"),"artwork":"https://example.test/cover"})).collect();
     queues
         .command(&json!({"command":"replace","tracks":tracks}))
         .unwrap();
@@ -694,10 +694,10 @@ fn queue_preferences_metadata_and_edits_invalidate_acknowledged_checkpoints() {
     acknowledge(&mut q, &first);
     let mut previous_id = first["checkpoints"][0].clone();
     for command in [
-        json!({"command":"lyricOffset","platform":"__local_library__","id":"a","offsetMs":123}),
-        json!({"command":"lyricSource","platform":"__local_library__","id":"a","source":remote(json!("lyrics"))}),
-        json!({"command":"artwork","platform":"__local_library__","id":"a","artwork":"file:///cover.png"}),
-        json!({"command":"artworkReset","platform":"__local_library__","id":"a"}),
+        json!({"command":"lyricOffset","providerId":"__local_library__","kind":"music","id":"a","offsetMs":123}),
+        json!({"command":"lyricSource","providerId":"__local_library__","kind":"music","id":"a","source":remote(json!("lyrics"))}),
+        json!({"command":"artwork","providerId":"__local_library__","kind":"music","id":"a","artwork":"file:///cover.png"}),
+        json!({"command":"artworkReset","providerId":"__local_library__","kind":"music","id":"a"}),
         json!({"command":"shuffle"}),
         json!({"command":"repeat"}),
         json!({"command":"insert","track":local("b")}),
@@ -738,7 +738,7 @@ fn queue_preferences_metadata_and_edits_invalidate_acknowledged_checkpoints() {
 #[test]
 #[ignore = "manual native serialization benchmark; no wall-clock assertions"]
 fn progress_checkpoint_measurement() {
-    let tracks: Vec<_> = (0..5000).map(|id| json!({"platform":"plugin","raw":{"id":id,"title":format!("Song {id}"),"artwork":"https://example.test/cover"}})).collect();
+    let tracks: Vec<_> = (0..5000).map(|id| json!({"providerId":"plugin","kind":"music","id":id,"title":format!("Song {id}"),"artwork":"https://example.test/cover"})).collect();
     let mut q = Queues::default();
     q.command(&json!({"command":"workspaceRestore","version":1}))
         .unwrap();
@@ -784,7 +784,7 @@ fn progress_checkpoint_measurement() {
 #[test]
 fn identity_migration_updates_inactive_drafts_and_rejects_stale_checkpoints() {
     let mut q = restored();
-    q.command(&json!({"command":"lyricSource","platform":"__local_library__","id":"a","source":remote(json!("lyric"))})).unwrap();
+    q.command(&json!({"command":"lyricSource","providerId":"__local_library__","kind":"music","id":"a","source":remote(json!("lyric"))})).unwrap();
     let first = q
         .command(&json!({"command":"workspacePersist","positionMs":321}))
         .unwrap();
@@ -798,12 +798,15 @@ fn identity_migration_updates_inactive_drafts_and_rejects_stale_checkpoints() {
     assert_eq!(state["action"], "none");
     assert_eq!(state["workspace"], "local");
     assert_eq!(state["tracks"][0], local("a"));
-    assert_eq!(state["lyricSources"][0]["source"]["platform"], "cc.baka.qq");
+    assert_eq!(
+        state["lyricSources"][0]["source"]["providerId"],
+        "cc.baka.qq"
+    );
     let online = q
         .command(&json!({"command":"workspaceDraft","workspace":"online"}))
         .unwrap();
-    assert_eq!(online["tracks"][0]["platform"], "cc.baka.qq");
-    assert_eq!(online["tracks"][0]["raw"]["id"], 1);
+    assert_eq!(online["tracks"][0]["providerId"], "cc.baka.qq");
+    assert_eq!(online["tracks"][0]["id"], 1);
     acknowledge(&mut q, &first);
     let migrated = q
         .command(&json!({"command":"workspacePersist","positionMs":321}))
@@ -880,6 +883,90 @@ fn identity_migration_keeps_unchanged_owner_and_invalidates_legacy_checkpoint() 
     assert_ne!(migrated["checkpoint"], first["checkpoint"]);
     let value: Value =
         serde_json::from_str(migrated["writes"][0]["encoded"].as_str().unwrap()).unwrap();
-    assert_eq!(value["queue"][0]["platform"], "cc.baka.qq");
+    assert_eq!(value["queue"][0]["providerId"], "cc.baka.qq");
     assert_eq!(value["positionMs"], 55);
+}
+
+#[test]
+fn legacy_both_drafts_rewrite_canonical_with_original_progress_and_opaque_metadata() {
+    for version in [Value::Null, json!(1)] {
+        let checkpoint = "0123456789abcdef0123456789abcdef";
+        let opaque = json!({"platform":"retired","providerId":"retired","raw":{"id":"opaque"}});
+        let mut local_saved = json!({"queue":[{"platform":"__local_library__","raw":{"id":"local-id","assetId":"original-asset","custom":opaque}}],
+            "index":0,"positionMs":10,"checkpointId":checkpoint,
+            "lyricOffsets":[{"platform":"__local_library__","id":"local-id","offsetMs":-12}],
+            "lyricSources":[{"platform":"__local_library__","id":"local-id","source":{"platform":"retired","raw":{"id":7,"custom":opaque}}}],
+            "artworkOverrides":[{"platform":"__local_library__","id":"local-id","artwork":"file:///cover.png"}]});
+        let mut online_saved = json!({"queue":[{"platform":"retired","raw":{"id":7,"custom":opaque}},
+            {"platform":"retired","raw":{"id":"7","custom":opaque}}],"index":1,"positionMs":20,"checkpointId":checkpoint});
+        if !version.is_null() {
+            local_saved["version"] = version.clone();
+            online_saved["version"] = version;
+        }
+        let progress = json!({"version":1,"checkpointId":checkpoint,"positionMs":987}).to_string();
+        let mut queues = Queues::default();
+        let state = queues
+            .command(
+                &json!({"command":"workspaceRestore","version":1,"local":local_saved.to_string(),
+            "online":online_saved.to_string(),"localProgress":progress,"onlineProgress":progress}),
+            )
+            .unwrap();
+        assert_eq!(state["resumePositionMs"], 987);
+        assert_eq!(state["tracks"][0]["id"], "local-id");
+        assert_eq!(state["tracks"][0]["assetId"], "original-asset");
+        assert_eq!(state["tracks"][0]["custom"], opaque);
+        assert_eq!(state["lyricOffsetMs"], -12);
+        assert_eq!(state["lyricSources"][0]["kind"], "music");
+        assert_eq!(state["lyricSources"][0]["source"]["custom"], opaque);
+        queues
+            .command(
+                &json!({"command":"workspacePersistAck","checkpoints":[checkpoint,checkpoint]}),
+            )
+            .unwrap();
+        let persisted = queues
+            .command(&json!({"command":"workspacePersist","positionMs":987}))
+            .unwrap();
+        for key in [LOCAL_KEY, ONLINE_KEY] {
+            let write = persisted["writes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|v| v["key"] == key)
+                .unwrap();
+            let value: Value = serde_json::from_str(write["encoded"].as_str().unwrap()).unwrap();
+            assert_eq!(value["version"], 2);
+            assert_eq!(value["positionMs"], 987);
+            assert_ne!(value["checkpointId"], checkpoint);
+            assert!(value["queue"][0].get("platform").is_none());
+            assert!(value["queue"][0].get("raw").is_none());
+            assert_eq!(value["queue"][0]["custom"], opaque);
+            if key == ONLINE_KEY {
+                assert_eq!(value["queue"][0]["id"], 7);
+                assert_eq!(value["queue"][1]["id"], "7");
+                assert_eq!(value["index"], 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn current_queue_rejects_legacy_roots_and_mixed_identity_before_mutation() {
+    let mut queue = Queues::default();
+    for track in [
+        json!({"platform":"old","raw":{"id":7}}),
+        json!({"providerId":"old","platform":"old","kind":"music","id":7}),
+        json!({"providerId":"old","kind":"album","id":7}),
+    ] {
+        assert!(
+            queue
+                .command(&json!({"command":"replace","tracks":[track]}))
+                .is_err()
+        );
+    }
+    assert!(
+        queue.command(&json!({"command":"snapshot"})).unwrap()["tracks"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
 }

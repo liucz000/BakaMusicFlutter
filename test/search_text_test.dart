@@ -22,7 +22,7 @@ void main() {
       for (final title in ['後來的愛與樂', '后来的爱与乐']) {
         final track = Track(
           id: 'original',
-          platform: 'local',
+          providerId: 'local',
           title: title,
           artists: ['周杰倫'],
           album: '葉惠美',

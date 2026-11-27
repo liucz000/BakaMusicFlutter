@@ -201,7 +201,7 @@ void main() {
       await tester.ensureVisible(find.byTooltip('播放').last);
       await tester.tap(find.byTooltip('播放').last);
       await tester.pumpAndSettle();
-      expect(played.single.platform, Track.localPlatform);
+      expect(played.single.providerId, Track.localProviderId);
       expect(played.single.id, 'track-last');
       expect(played.single.raw['assetId'], 'last');
       library.offline = true;

@@ -43,7 +43,7 @@ void main() {
         'source': {
           'flac': {'url': 'https://example.test/original'},
         },
-      }, platform: 'fixture.followup');
+      }, providerId: 'fixture.followup');
       Future<bool> playable(Track track) async {
         try {
           await bridge.getMediaSource(track, quality: 'flac');
@@ -98,7 +98,7 @@ void main() {
       final lyric = bridge
           .getLyric(
             Track(
-              platform: 'fixture.followup',
+              providerId: 'fixture.followup',
               id: 'lyric',
               title: 'Lyric',
               raw: {'api': 'http://127.0.0.1:${server.port}/lyric'},

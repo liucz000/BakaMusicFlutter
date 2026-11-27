@@ -50,7 +50,10 @@ async fn keeps_only_selected_task_chains_and_current_stream_without_new_admissio
     let stream = gate.admit(NetworkCapability::Stream).unwrap();
     let stream_guard = stream.guard();
     let installed = stream_guard
-        .current_stream("player-1".into(), json!({"platform":"test","id":1}))
+        .current_stream(
+            "player-1".into(),
+            json!({"providerId":"test","kind":"music","id":1}),
+        )
         .unwrap();
     let downloads = [
         first_guard.current_download().unwrap(),

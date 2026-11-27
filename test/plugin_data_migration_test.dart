@@ -59,10 +59,8 @@ String _package(
 }
 
 String _queue(List<Track> tracks) => jsonEncode({
-  'queue': [
-    for (final track in tracks)
-      {'platform': track.platform, 'raw': track.toPluginJson()},
-  ],
+  'version': 2,
+  'queue': [for (final track in tracks) track.toPluginJson()],
   'index': 0,
   'positionMs': 1234,
   'loopMode': 'off',
@@ -70,10 +68,11 @@ String _queue(List<Track> tracks) => jsonEncode({
 });
 
 Track _track(String platform, Object id, String title) => Track.fromJson({
-  'platform': platform,
+  'providerId': platform,
+  'kind': 'music',
   'id': id,
   'title': title,
-}, platform: platform);
+}, providerId: platform);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -108,7 +107,7 @@ void main() {
     }
     Future<void> stat(Track track, int count, int time) async {
       await db.insert('listening_stats', {
-        'platform': track.platform,
+        'provider_id': track.providerId,
         'track_key': jsonEncode(['music', track.id]),
         'track_json': jsonEncode(track.toPluginJson()),
         'play_count': count,
@@ -125,7 +124,7 @@ void main() {
     final localTracks = jsonDecode(
       _queue([
         Track(
-          platform: Track.localPlatform,
+          providerId: Track.localProviderId,
           id: 'local',
           title: 'Local',
           raw: {'assetId': 'local-asset'},
@@ -136,9 +135,10 @@ void main() {
       ...localTracks,
       'lyricSources': [
         {
-          'platform': Track.localPlatform,
+          'providerId': Track.localProviderId,
+          'kind': 'music',
           'id': 'local',
-          'source': {'platform': source, 'raw': numeric.toPluginJson()},
+          'source': numeric.toPluginJson(),
         },
       ],
     });
@@ -146,7 +146,7 @@ void main() {
       'player.state.v1': saved,
       'player.local.state.v1': local,
       'workspace.queue.fixture': saved,
-      'home.platform.v1': source,
+      'home.provider.v2': source,
     });
     final previousStore = SharedPreferencesStorePlatform.instance;
     final preferenceStore = _FailingPreferencesStore(
@@ -187,9 +187,10 @@ void main() {
     // Override ownership moves in the active queue and inactive local draft.
     bridge.playbackQueue({
       'command': 'lyricSource',
-      'platform': source,
+      'providerId': source,
+      'kind': 'music',
       'id': 42,
-      'source': {'platform': source, 'raw': numeric.toPluginJson()},
+      'source': numeric.toPluginJson(),
     });
     expect(
       (await bridge.pluginDataMigrationTargets(source)).map((item) => item.id),
@@ -250,7 +251,7 @@ void main() {
       {
         'track_json': jsonEncode({'title': 'Unknown raw ID'}),
       },
-      where: 'platform = ? AND track_key = ?',
+      where: 'provider_id = ? AND track_key = ?',
       whereArgs: [source, '["music",777]'],
     );
     final damaged = await storage();
@@ -318,7 +319,9 @@ void main() {
       expect(prefs.getString('plugins.registry.v2'), registry);
       expect(bridge.installedPlugins, installations);
       expect(
-        bridge.playbackQueue({'command': 'snapshot'})['tracks'][0]['platform'],
+        bridge.playbackQueue({
+          'command': 'snapshot',
+        })['tracks'][0]['providerId'],
         source,
       );
     } finally {
@@ -331,7 +334,7 @@ void main() {
       'pending': prefs.getString(pendingKey),
     });
     expect(
-      (await library.playlistTracks(playlist)).map((t) => t.platform),
+      (await library.playlistTracks(playlist)).map((t) => t.providerId),
       contains(source),
     );
     expect(prefs.getString('player.state.v1'), saved);
@@ -372,7 +375,9 @@ void main() {
       await perform();
       expect(jsonDecode(prefs.getString(pendingKey)!)[source]['id'], target);
       expect(
-        bridge.playbackQueue({'command': 'snapshot'})['tracks'][0]['platform'],
+        bridge.playbackQueue({
+          'command': 'snapshot',
+        })['tracks'][0]['providerId'],
         target,
       );
       throw StateError('interrupted_after_storage');
@@ -419,11 +424,11 @@ void main() {
     expect(migrated, hasLength(3));
     expect(
       migrated
-          .where((track) => track.platform == target)
+          .where((track) => track.providerId == target)
           .map((track) => track.id),
       unorderedEquals([42, '42']),
     );
-    expect(migrated.singleWhere((track) => track.platform == foreign).id, 42);
+    expect(migrated.singleWhere((track) => track.providerId == foreign).id, 42);
     for (final table in [
       'favorites',
       'history',
@@ -431,12 +436,12 @@ void main() {
       'playlist_tracks',
     ]) {
       expect(
-        await db.query(table, where: 'platform = ?', whereArgs: [source]),
+        await db.query(table, where: 'provider_id = ?', whereArgs: [source]),
         isEmpty,
       );
       final rows = await db.query(
         table,
-        where: 'platform = ?',
+        where: 'provider_id = ?',
         whereArgs: [target],
       );
       expect(rows, hasLength(2));
@@ -446,14 +451,14 @@ void main() {
       );
       expect(
         rows
-            .map((row) => jsonDecode(row['track_json'] as String)['platform'])
+            .map((row) => jsonDecode(row['track_json'] as String)['providerId'])
             .toSet(),
         {target},
       );
     }
     final stats = await db.query(
       'listening_stats',
-      where: 'platform = ?',
+      where: 'provider_id = ?',
       whereArgs: [target],
     );
     final numberStats = stats.singleWhere(
@@ -470,7 +475,7 @@ void main() {
     expect(
       (await db.query(
         'listening_stats',
-        where: 'platform = ?',
+        where: 'provider_id = ?',
         whereArgs: [foreign],
       )).single['play_count'],
       7,
@@ -478,12 +483,12 @@ void main() {
     expect(await db.query('plugin_identity_migration_backup'), isNotEmpty);
     for (final key in ['player.state.v1', 'workspace.queue.fixture']) {
       final queue = jsonDecode(prefs.getString(key)!);
-      expect((queue['queue'] as List).map((track) => track['platform']), [
+      expect((queue['queue'] as List).map((track) => track['providerId']), [
         target,
         target,
         foreign,
       ]);
-      expect((queue['queue'] as List).map((track) => track['raw']['id']), [
+      expect((queue['queue'] as List).map((track) => track['id']), [
         42,
         '42',
         42,
@@ -492,17 +497,17 @@ void main() {
     }
     final savedLocal = jsonDecode(prefs.getString('player.local.state.v1')!);
     expect(savedLocal['queue'], localTracks['queue']);
-    expect(savedLocal['lyricSources'][0]['source']['platform'], target);
-    expect(prefs.getString('home.platform.v1'), target);
+    expect(savedLocal['lyricSources'][0]['source']['providerId'], target);
+    expect(prefs.getString('home.provider.v2'), target);
     final active = bridge.playbackQueue({'command': 'snapshot'});
     expect(active['action'], 'none');
     expect(active['index'], 0);
-    expect((active['tracks'] as List).map((track) => track['platform']), [
+    expect((active['tracks'] as List).map((track) => track['providerId']), [
       target,
       target,
       foreign,
     ]);
-    expect((active['tracks'] as List).map((track) => track['raw']['id']), [
+    expect((active['tracks'] as List).map((track) => track['id']), [
       42,
       '42',
       42,
@@ -511,14 +516,14 @@ void main() {
       'command': 'workspaceDraft',
       'workspace': 'local',
     });
-    expect(localDraft['tracks'][0]['platform'], Track.localPlatform);
-    expect(localDraft['lyricSources'][0]['source']['platform'], target);
+    expect(localDraft['tracks'][0]['providerId'], Track.localProviderId);
+    expect(localDraft['lyricSources'][0]['source']['providerId'], target);
     bridge.migrateDownloadIdentities = null;
     await bridge.migratePluginData(source, target);
     expect(
       await db.query(
         'listening_stats',
-        where: 'platform = ?',
+        where: 'provider_id = ?',
         whereArgs: [target],
       ),
       stats,

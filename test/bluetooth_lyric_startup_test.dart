@@ -86,7 +86,7 @@ void main() {
       expect(lyricRequests, 0);
       expect(audio.source, isNull);
       final track = Track(
-        platform: Track.localPlatform,
+        providerId: Track.localProviderId,
         id: 'original-asset',
         title: '原歌名',
       );

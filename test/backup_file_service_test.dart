@@ -50,10 +50,10 @@ void main() {
         final payload = createBackupPayload([
           {
             'id': 'sheet-1',
-            'platform': 'baka',
+            'ownerId': 'baka',
             'title': '我的歌单',
             'musicList': [
-              {'id': 7, 'platform': 'wy', 'title': '歌曲'},
+              {'id': 7, 'providerId': 'wy', 'kind': 'music', 'title': '歌曲'},
             ],
           },
         ]);

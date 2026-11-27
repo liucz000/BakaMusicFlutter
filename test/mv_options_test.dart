@@ -86,7 +86,7 @@ void main() {
     for (final entry in <String, Widget>{
       '播放速度': const MvSpeedSheet(speed: 1),
       '清晰度': MvQualitySheet(
-        track: Track(platform: 'fixture', id: 1, title: 'MV'),
+        track: Track(providerId: 'fixture', id: 1, title: 'MV'),
         source: source,
       ),
     }.entries) {
@@ -119,7 +119,7 @@ void main() {
     await tester.pumpWidget(
       view(
         MvQualitySheet(
-          track: Track(platform: 'fixture', id: 1, title: 'MV'),
+          track: Track(providerId: 'fixture', id: 1, title: 'MV'),
           source: source,
         ),
       ),
@@ -151,7 +151,7 @@ void main() {
                   chosen = await showModalBottomSheet<String>(
                     context: context,
                     builder: (_) => MvQualitySheet(
-                      track: Track(platform: 'fixture', id: 1, title: 'MV'),
+                      track: Track(providerId: 'fixture', id: 1, title: 'MV'),
                       source: source,
                       forDownload: true,
                     ),

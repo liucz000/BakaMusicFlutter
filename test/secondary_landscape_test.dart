@@ -42,7 +42,7 @@ void main() {
       (i) => DownloadTask(
         id: 'task-$i',
         track: Track(
-          platform: 'test.fixture',
+          providerId: 'test.fixture',
           id: i,
           title: 'Download $i',
           artists: ['Long artist / 很长的作者名'],

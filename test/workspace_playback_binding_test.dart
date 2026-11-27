@@ -16,7 +16,7 @@ void main() {
   late WorkspacePlaybackBinding binding;
   late WorkspacePluginBinding plugins;
   const platform = 'fixture.workspaceplayback';
-  final track = Track(platform: platform, id: 1, title: 'One');
+  final track = Track(providerId: platform, id: 1, title: 'One');
   final denied = throwsA(anyOf(isA<StateError>(), isA<RustBridgeException>()));
   Future<void> online() async {
     await policy.unlock(confirmed: true);
@@ -93,7 +93,7 @@ void main() {
     final original = await bridge.playbackPermitProvider!();
     final artwork = await policy.acquire(WorkspaceNetworkCapability.artwork);
     final request = {
-      'platform': platform,
+      'providerId': platform,
       'track': track.toPluginJson(),
       'preferred': '128k',
       'fallback': false,
@@ -122,14 +122,11 @@ void main() {
     'native prefetch acquires Stream permit and shares the current epoch cache',
     () async {
       await online();
-      final next = Track(platform: platform, id: 2, title: 'Two');
+      final next = Track(providerId: platform, id: 2, title: 'Two');
       bridge.playbackQueue({
         'command': 'replace',
         'index': 0,
-        'tracks': [
-          {'platform': platform, 'raw': track.toPluginJson()},
-          {'platform': platform, 'raw': next.toPluginJson()},
-        ],
+        'tracks': [track.toPluginJson(), next.toPluginJson()],
       });
       final token = bridge.beginPlaybackRequest();
       final previous =

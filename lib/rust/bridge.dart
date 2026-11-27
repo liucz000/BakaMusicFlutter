@@ -1560,23 +1560,24 @@ class RustBridge {
   ];
 
   List<String> supportedQualitiesFor(Track track) =>
-      resolverFor(track.platform)?.supportedQualities ??
-      pluginFor(track.platform)?.supportedQualities ??
+      resolverFor(track.providerId)?.supportedQualities ??
+      pluginFor(track.providerId)?.supportedQualities ??
       const [];
 
   bool canPlayMusicVideo(Track track) =>
       hasMusicVideo(track) &&
-      ((resolverFor(track.platform) ?? pluginFor(track.platform))?.capabilities
+      ((resolverFor(track.providerId) ?? pluginFor(track.providerId))
+              ?.capabilities
               .contains('media.video') ??
           false);
 
   bool canGetMusicComments(Track track) =>
-      pluginFor(track.platform)?.capabilities.contains('comments.list') ??
+      pluginFor(track.providerId)?.capabilities.contains('comments.list') ??
       false;
 
   Future<MusicCommentPage> getMusicComments(Track track, String? cursor) async {
     final result = await callProviderCapability(
-      track.platform,
+      track.providerId,
       'comments.list',
       {'entity': track.toPluginJson(), 'cursor': cursor, 'limit': 30},
     ).timeout(const Duration(seconds: 30));
@@ -1593,10 +1594,11 @@ class RustBridge {
   }
 
   Future<VideoSource> getMvSource(Track track, {String? quality}) async {
-    final result = await callProviderCapability(track.platform, 'media.video', {
-      'entity': track.toPluginJson(),
-      'quality': quality,
-    }).timeout(const Duration(seconds: 30));
+    final result = await callProviderCapability(
+      track.providerId,
+      'media.video',
+      {'entity': track.toPluginJson(), 'quality': quality},
+    ).timeout(const Duration(seconds: 30));
     return VideoSource.fromJson(Map<String, dynamic>.from(result as Map));
   }
 
@@ -1609,14 +1611,14 @@ class RustBridge {
       final result = await callEntry('', '__downloadSource', [
         {
           'taskLease': taskLease,
-          'platform': track.platform,
+          'providerId': track.providerId,
           'kind': 'video',
           'args': [track.toPluginJson(), quality],
         },
       ]);
       return VideoSource.fromJson(Map<String, dynamic>.from(result as Map));
     }
-    final result = await callEntry(track.platform, '__mvDownloadSource', [
+    final result = await callEntry(track.providerId, '__mvDownloadSource', [
       track.toPluginJson(),
       quality,
     ]);
@@ -1627,7 +1629,7 @@ class RustBridge {
     Track track,
     VideoSource source,
   ) async {
-    final choices = await callEntry(track.platform, '__mvQualityChoices', [
+    final choices = await callEntry(track.providerId, '__mvQualityChoices', [
       track.toPluginJson(),
       source.json,
     ]);
@@ -1638,7 +1640,7 @@ class RustBridge {
   }
 
   Future<String> videoSizeText(Track track, VideoSource source) async {
-    final result = await callEntry(track.platform, '__mvProbeSize', [
+    final result = await callEntry(track.providerId, '__mvProbeSize', [
       source.json,
     ]);
     final json = result as Map;
@@ -1652,16 +1654,16 @@ class RustBridge {
     Track track,
   ) async {
     final allowed = supportedQualitiesFor(track);
-    final result = await callEntry(track.platform, '__qualityChoices', [
+    final result = await callEntry(track.providerId, '__qualityChoices', [
       track.toPluginJson(),
       allowed,
-      resolverFor(track.platform) != null,
+      resolverFor(track.providerId) != null,
     ]).timeout(const Duration(seconds: 15));
     final json = result as Map<String, dynamic>;
     return (
       Track.fromJson(
         Map<String, dynamic>.from(json['track'] as Map),
-        platform: track.platform,
+        providerId: track.providerId,
       ),
       (json['choices'] as List)
           .map(
@@ -1842,7 +1844,7 @@ class RustBridge {
           .map(
             (item) => Track.fromJson(
               Map<String, dynamic>.from(item as Map),
-              platform: providerId,
+              providerId: providerId,
             ),
           )
           .toList(),
@@ -1852,7 +1854,7 @@ class RustBridge {
 
   Future<Track> getMusicInfo(Track track, {int? playbackToken}) async {
     if (track.isLocal) return track;
-    final plugin = pluginFor(track.platform);
+    final plugin = pluginFor(track.providerId);
     if (plugin == null || !plugin.capabilities.contains('entities.get')) {
       return track;
     }
@@ -1867,7 +1869,7 @@ class RustBridge {
               ],
       );
       if (info is Map<String, dynamic>) {
-        return Track.fromJson(info, platform: track.platform);
+        return Track.fromJson(info, providerId: track.providerId);
       }
     } catch (_) {
       /* Search metadata remains usable if enrichment fails. */
@@ -1893,7 +1895,11 @@ class RustBridge {
     _BakaFfi.instance.call(_engineAddress, '', '__playbackInstalled', [
       {
         'token': token,
-        'track': {'platform': track.platform, 'id': track.id},
+        'track': {
+          'providerId': track.providerId,
+          'kind': 'music',
+          'id': track.id,
+        },
         'url': source.url,
       },
     ]);
@@ -1968,7 +1974,7 @@ class RustBridge {
     bool fallback = true,
     bool softwareFlac = false,
   }) => _resolvePlaybackRequest({
-    'platform': track.platform,
+    'providerId': track.providerId,
     'track': track.toPluginJson(),
     'preferred': preferred,
     'token': ?token,
@@ -1991,7 +1997,7 @@ class RustBridge {
     final permit = await _capturePluginPermit();
     _requirePluginPermit(permit);
     final result = await callProviderCapability(
-      track.platform,
+      track.providerId,
       'media.resolve',
       {'entity': track.toPluginJson(), 'quality': quality},
       workspacePermit: permit,
@@ -2008,7 +2014,7 @@ class RustBridge {
       return MediaSource.fromJson(json);
     }
     throw RustBridgeException(
-      'plugin returned no url (provider: ${track.platform}, quality: $quality)',
+      'plugin returned no url (provider: ${track.providerId}, quality: $quality)',
     );
   }
 
@@ -2024,7 +2030,7 @@ class RustBridge {
     final result = await callEntry('', '__downloadSource', [
       {
         'taskLease': taskLease,
-        'platform': track.platform,
+        'providerId': track.providerId,
         'kind': 'audio',
         'args': [track.toPluginJson(), quality],
       },
@@ -2043,14 +2049,12 @@ class RustBridge {
   Track _associatedLyricTrack(Track track) {
     final source = playbackQueue({
       'command': 'lyricSourceGet',
-      'platform': track.platform,
+      'providerId': track.providerId,
+      'kind': 'music',
       'id': track.id,
     })['source'];
     if (source is Map) {
-      return Track.fromJson(
-        Map<String, dynamic>.from(source['raw'] as Map),
-        platform: source['platform'] as String,
-      );
+      return Track.fromSnapshot(Map<String, dynamic>.from(source));
     }
     return track;
   }
@@ -2067,7 +2071,7 @@ class RustBridge {
     final result = await callEntry('', '__downloadSource', [
       {
         'taskLease': taskLease,
-        'platform': track.platform,
+        'providerId': track.providerId,
         'kind': 'lyric',
         'args': [track.toPluginJson()],
       },
@@ -2103,7 +2107,7 @@ class RustBridge {
     _requirePluginPermit(permit);
     if (useAssociatedSource) track = _associatedLyricTrack(track);
     final engine = _engineAddress;
-    final platform = track.platform;
+    final platform = track.providerId;
     final trackJson = track.toPluginJson();
     final result = await _fetchLyric(
       engine,
@@ -2372,7 +2376,7 @@ class RustBridge {
       ], null);
       final source = (jsonDecode(raw) as Map)['source'] as String;
       return _PluginDownload(
-        payload: {'platform': platform, 'srcUrl': srcUrl, 'source': source},
+        payload: {'providerId': platform, 'srcUrl': srcUrl, 'source': source},
       );
     } catch (error) {
       return _PluginDownload(error: '$srcUrl：$error');

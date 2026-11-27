@@ -63,7 +63,7 @@ void main() {
 
   testWidgets('album and artist use matching collection cards', (tester) async {
     addTearDown(tester.view.reset);
-    final track = Track(platform: 'fixture', id: 'A', title: 'Song');
+    final track = Track(providerId: 'fixture', id: 'A', title: 'Song');
     await mount(tester, track, (_) async => identity('A'));
     final album = find.byKey(const ValueKey('landscape-album'));
     final artist = find.byKey(const ValueKey('landscape-artist-0'));
@@ -90,8 +90,8 @@ void main() {
     tester,
   ) async {
     addTearDown(tester.view.reset);
-    final first = Track(platform: 'fixture', id: 'A', title: 'A');
-    final second = Track(platform: 'fixture', id: 'B', title: 'B');
+    final first = Track(providerId: 'fixture', id: 'A', title: 'A');
+    final second = Track(providerId: 'fixture', id: 'B', title: 'B');
     final pending = <String, Completer<TrackIdentityMenu>>{
       'A': Completer(),
       'B': Completer(),
@@ -128,7 +128,7 @@ void main() {
     (tester) async {
       addTearDown(tester.view.reset);
       final track = Track(
-        platform: 'fixture',
+        providerId: 'fixture',
         id: 'names',
         title: 'Song',
         album: 'A name-only album',
@@ -156,7 +156,7 @@ void main() {
     (tester) async {
       addTearDown(tester.view.reset);
       var attempts = 0;
-      final track = Track(platform: 'fixture', id: 'A', title: 'Song');
+      final track = Track(providerId: 'fixture', id: 'A', title: 'Song');
       await mount(tester, track, (_) async {
         if (++attempts == 1) throw StateError('offline');
         return identity('A');
@@ -184,7 +184,7 @@ void main() {
     'short pane with large text keeps actions visible and credits scrollable',
     (tester) async {
       addTearDown(tester.view.reset);
-      final track = Track(platform: 'fixture', id: 'A', title: 'Song');
+      final track = Track(providerId: 'fixture', id: 'A', title: 'Song');
       await mount(
         tester,
         track,

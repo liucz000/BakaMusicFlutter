@@ -15,6 +15,7 @@ extern "C" {
 #endif
 typedef struct BakaEngine BakaEngine;
 
+char * baka_backup_codec(const char * input);
 char * baka_call(BakaEngine * engine, const char * platform, const char * entry, const char * args_json);
 char * baka_collection_order(const char * input);
 double baka_desktop_lyric_clock(double position, double age, double speed, double duration);
@@ -26,6 +27,7 @@ char * baka_download_quality_order(const char * input);
 char * baka_download_state_transition(const char * input);
 void baka_engine_free(BakaEngine * engine);
 BakaEngine * baka_engine_new(const char * sources_json);
+char * baka_entity_storage_codec(const char * input);
 char * baka_ios_background_download_policy(const char * input);
 char * baka_ios_download_paths(const char * input);
 char * baka_last_error(void);

@@ -1344,7 +1344,7 @@ void main() {
         List.generate(60, (i) => 'track-$i'),
       );
       expect(
-        queues.single.every((t) => t.platform == Track.localPlatform),
+        queues.single.every((t) => t.providerId == Track.localProviderId),
         isTrue,
       );
       library.emptySnapshot = true;

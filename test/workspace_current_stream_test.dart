@@ -183,8 +183,8 @@ void main() {
           await directory.delete(recursive: true);
         });
         final tracks = [
-          Track(platform: 'fixture.currentstream', id: 1, title: 'One'),
-          Track(platform: 'fixture.currentstream', id: 2, title: 'Two'),
+          Track(providerId: 'fixture.currentstream', id: 1, title: 'One'),
+          Track(providerId: 'fixture.currentstream', id: 2, title: 'Two'),
         ];
         Future<void> until(bool Function() check) async {
           await (() async {

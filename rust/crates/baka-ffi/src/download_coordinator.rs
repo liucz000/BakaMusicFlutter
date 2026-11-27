@@ -159,6 +159,8 @@ fn enqueue(tx: &Transaction<'_>, input: &Value, dedupe: bool) -> Result<Value, S
     };
     let key = identity.request_key(&kind);
     job["entity"] = serde_json::to_value(identity.entity()).map_err(err)?;
+    job["track"] = download_store::track_snapshot(&job["track"], &job["entity"], false)?;
+    job["trackSnapshotVersion"] = json!(2);
     let canon = identity.canonical_json();
     if dedupe {
         let existing: Option<(String,String)>=tx.query_row("SELECT snapshot,canonical FROM dl2_jobs WHERE request_key=? ORDER BY rowid LIMIT 1",[&key],|r| Ok((r.get(0)?,r.get(1)?))).optional().map_err(err)?;
@@ -766,27 +768,6 @@ fn migrate_provider_identities(tx: &Transaction<'_>, cmd: &Value) -> Result<Valu
       PRIMARY KEY(task_id,old_provider,new_provider))",
     )
     .map_err(err)?;
-    fn rewrite(value: &mut Value, old: &str, next: &str) {
-        match value {
-            Value::Object(fields) => {
-                for (key, value) in fields {
-                    if matches!(key.as_str(), "platform" | "providerId" | "pluginId")
-                        && value.as_str() == Some(old)
-                    {
-                        *value = next.into();
-                    } else {
-                        rewrite(value, old, next);
-                    }
-                }
-            }
-            Value::Array(items) => {
-                for item in items {
-                    rewrite(item, old, next);
-                }
-            }
-            _ => {}
-        }
-    }
     let mut migrated = Vec::new();
     for mut job in selected {
         let old = string(&job["entity"], "providerId")?.to_owned();
@@ -798,7 +779,14 @@ fn migrate_provider_identities(tx: &Transaction<'_>, cmd: &Value) -> Result<Valu
         )
         .map_err(err)?;
         job["entity"]["providerId"] = next.into();
-        rewrite(&mut job["track"], &old, next);
+        // Only the track root is a known entity. Nested provider fields are
+        // opaque even when their names resemble an application owner field.
+        job["track"]["providerId"] = next.into();
+        job["track"]
+            .as_object_mut()
+            .ok_or("invalid_download_track")?
+            .remove("platform");
+        job["track"] = download_store::track_snapshot(&job["track"], &job["entity"], false)?;
         let identity =
             ResourceIdentity::new(serde_json::from_value(job["entity"].clone()).map_err(err)?)
                 .map_err(err)?;
@@ -955,8 +943,8 @@ mod tests {
             let mut job = numeric.clone();
             job["phase"] = "completed".into();
             job["filePath"] = "untouched/song.flac".into();
-            job["track"]["platform"] = "org.example.music".into();
             job["track"]["title"] = "org.example.music".into();
+            job["track"]["custom"] = json!({"platform":"org.example.music","providerId":"org.example.music","pluginId":"org.example.music"});
             save(&tx, &job).unwrap();
             tx.commit().unwrap();
         }
@@ -971,7 +959,12 @@ mod tests {
         assert_eq!(jobs[0]["entity"]["id"], 7);
         assert_eq!(jobs[1]["entity"]["id"], "7");
         assert_eq!(jobs[0]["entity"]["providerId"], "cc.baka.qq");
-        assert_eq!(jobs[0]["track"]["platform"], "cc.baka.qq");
+        assert_eq!(jobs[0]["track"]["providerId"], "cc.baka.qq");
+        assert!(jobs[0]["track"].get("platform").is_none());
+        assert_eq!(
+            jobs[0]["track"]["custom"],
+            json!({"platform":"org.example.music","providerId":"org.example.music","pluginId":"org.example.music"})
+        );
         assert_eq!(jobs[0]["track"]["title"], "org.example.music");
         assert_eq!(jobs[0]["filePath"], "untouched/song.flac");
         assert_eq!(jobs[0]["generation"], "2");

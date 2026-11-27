@@ -181,7 +181,7 @@ charts:()=>{charts++;return {items:Array.from({length:30},(_,i)=>({id:i,title:'C
       await settle(tester);
       expect(selected(tester), second);
       expect(
-        (await SharedPreferences.getInstance()).getString('home.platform.v1'),
+        (await SharedPreferences.getInstance()).getString('home.provider.v2'),
         bridge.pluginFor(second)!.id,
       );
     },

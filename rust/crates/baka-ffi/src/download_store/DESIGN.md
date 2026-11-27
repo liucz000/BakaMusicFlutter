@@ -25,6 +25,15 @@ key envelopes are not durable task payloads. Plugin source algorithms remain in
 independently updated V2 packages. Local code/files are trusted app storage;
 this ledger is not a sandbox against an actor who can rewrite private files.
 
+Track snapshots use version 2 with flat `providerId`, `kind: music` and typed
+`id`, matching the existing authoritative entity reference. Opening an older
+ledger upgrades all track roots in one transaction before publishing the store.
+Conflicting owners or IDs roll back the entire upgrade, including its version
+marker. Task IDs, request keys, canonical identity digests, file associations and
+sequence counters stay unchanged. Explicit provider moves change only the entity
+and track roots; nested metadata remains opaque. The recursive credential filter
+still applies to newly admitted payloads.
+
 Known limits: operationSeq currently fences an entire runner, rather than every
 parallel child operation. A persistent operation outbox and a complete rooted
 artifact inventory are subsequent gates. Audio has validator manifests and

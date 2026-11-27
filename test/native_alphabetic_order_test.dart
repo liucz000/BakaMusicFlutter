@@ -11,7 +11,7 @@ void main() {
     final tracks = List.generate(
       6000,
       (i) => Track(
-        platform: 'fixture',
+        providerId: 'fixture',
         id: i.isEven ? i : '$i',
         title: 'Song $i',
         // A worker must receive identities only, never this unsendable payload.

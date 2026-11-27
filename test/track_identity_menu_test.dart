@@ -27,12 +27,12 @@ void main() {
             {'id': 2, 'name': 'B'},
           ],
           'album': {'id': 3, 'name': 'Album'},
-        }, platform: 'missing-plugin'),
+        }, providerId: 'missing-plugin'),
       );
       expect(menu.data['artist']['title'], '作者: A, B (id: 1)');
       expect(menu.artists.length, 2);
       expect(jsonDecode(menu.data['song']['copy'] as String), {
-        'platform': 'missing-plugin',
+        'providerId': 'missing-plugin',
         'name': 'Song',
         'id': '42',
       });
@@ -58,7 +58,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.identity',name:'
       ]) as Map;
       final track = Track.fromJson(
         Map<String, dynamic>.from((sheet['musicList'] as List).single as Map),
-        platform: plugin.id,
+        providerId: plugin.id,
       );
       final original = jsonEncode(track.toPluginJson());
       for (final enabled in [true, false]) {
@@ -70,7 +70,8 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.identity',name:'
         final menu = await TrackIdentityMenu.load(track);
         expect(menu.items.first.label, 'ID: 网易云音乐 (id: 287398)');
         expect(jsonDecode(menu.data['song']['copy'] as String), {
-          'platform': '网易云音乐',
+          'providerId': plugin.id,
+          'providerName': '网易云音乐',
           'name': '我不难过',
           'id': '287398',
         });
@@ -79,12 +80,12 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.identity',name:'
           menu.artists.single['copy'],
           menu.data['album']['copy'],
         ]) {
-          expect(jsonDecode(payload as String)['platform'], '网易云音乐');
-          expect(payload, isNot(contains(plugin.id)));
+          expect(jsonDecode(payload as String)['providerName'], '网易云音乐');
+          expect(jsonDecode(payload)['providerId'], plugin.id);
         }
-        expect(menu.platform, plugin.id);
-        expect(menu.artists.single['entity']['platform'], plugin.id);
-        expect(menu.data['album']['entity']['platform'], plugin.id);
+        expect(menu.providerId, plugin.id);
+        expect(menu.artists.single['entity']['providerId'], plugin.id);
+        expect(menu.data['album']['entity']['providerId'], plugin.id);
         expect(jsonEncode(track.toPluginJson()), original);
         expect(track.id, 287398);
       }

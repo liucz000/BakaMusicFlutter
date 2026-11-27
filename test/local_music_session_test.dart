@@ -145,8 +145,10 @@ void main() {
         'index': 0,
         'tracks': [
           {
-            'platform': '__local_library__',
-            'raw': {'id': 'existing', 'title': 'Existing'},
+            'providerId': '__local_library__',
+            'kind': 'music',
+            'id': 'existing',
+            'title': 'Existing',
           },
         ],
       });

@@ -19,7 +19,7 @@ void main() {
       onCreate: (db, _) async {
         await db.execute('''CREATE TABLE playlists (
         rowid_index INTEGER PRIMARY KEY AUTOINCREMENT,
-        id TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL,
+        id TEXT NOT NULL UNIQUE, platform TEXT NOT NULL DEFAULT 'baka', created_at INTEGER NOT NULL,
         sort INTEGER NOT NULL DEFAULT 0, metadata_json TEXT)''');
         await db.execute('''CREATE TABLE playlist_tracks (
         rowid_index INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -42,7 +42,7 @@ void main() {
     await old.close();
     final upgraded = await LibraryDb.open();
     try {
-      expect(await upgraded.database.getVersion(), 6);
+      expect(await upgraded.database.getVersion(), 7);
       final rows = await upgraded.database.query('playlists', orderBy: 'sort');
       expect(rows.map((r) => r['id']), ['tie', 'new', 'old']);
       expect(rows.map((r) => r['sort']), [0, 1, 2]);

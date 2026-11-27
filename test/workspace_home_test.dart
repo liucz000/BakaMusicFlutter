@@ -55,7 +55,7 @@ class _PageState extends State<_Page> {
 
 DownloadTask task(String id, DownloadTaskState state) => DownloadTask(
   id: id,
-  track: Track(platform: 'fixture', id: id, title: id),
+  track: Track(providerId: 'fixture', id: id, title: id),
   url: '',
   quality: '',
   filePath: '',

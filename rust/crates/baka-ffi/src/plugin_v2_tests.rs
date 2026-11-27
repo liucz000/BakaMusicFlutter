@@ -249,7 +249,10 @@ let requests=0;module.exports={
     assert_eq!(imported["title"], "Collection");
     assert_eq!(imported["importedCount"], 2);
     assert_eq!(imported["musicList"][0]["privateToken"], "kept");
-    assert_eq!(imported["musicList"][0]["platform"], "org.example.fixture");
+    assert_eq!(
+        imported["musicList"][0]["providerId"],
+        "org.example.fixture"
+    );
     assert_eq!(
         engine
             .call("__hostLogs", json!([]))

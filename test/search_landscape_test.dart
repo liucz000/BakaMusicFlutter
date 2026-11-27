@@ -97,7 +97,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.landscape.fixtur
   ) async {
     addTearDown(tester.view.reset);
     PlayerService.instance.currentTrack.value = Track(
-      platform: 'test.landscape.fixture',
+      providerId: 'test.landscape.fixture',
       id: 100,
       title: 'Keyboard playback',
     );
@@ -303,7 +303,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.landscape.fixtur
   ) async {
     addTearDown(tester.view.reset);
     PlayerService.instance.currentTrack.value = Track(
-      platform: 'test.landscape.fixture',
+      providerId: 'test.landscape.fixture',
       id: 100,
       title: 'Folded playback',
     );
@@ -371,7 +371,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.landscape.fixtur
   ) async {
     addTearDown(tester.view.reset);
     PlayerService.instance.currentTrack.value = Track(
-      platform: 'test.landscape.fixture',
+      providerId: 'test.landscape.fixture',
       id: 100,
       title: 'A long current track title / 当前曲目',
     );

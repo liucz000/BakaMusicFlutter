@@ -55,7 +55,7 @@ class PlaybackSink extends AudioPlayer {
 }
 
 Track localTrack(String id, {String? artwork}) => Track(
-  platform: Track.localPlatform,
+  providerId: Track.localProviderId,
   id: id,
   title: id,
   artwork: artwork,
@@ -297,7 +297,7 @@ void main() {
       await tester.runAsync(() async {
         player.localArtworkPending.value = true;
         player.currentTrack.value = Track(
-          platform: 'online',
+          providerId: 'online',
           id: 'online',
           title: 'Online without cover',
         );
@@ -309,7 +309,7 @@ void main() {
       );
       await tester.runAsync(() async {
         player.currentTrack.value = Track(
-          platform: 'online',
+          providerId: 'online',
           id: 'online',
           title: 'Online with cover',
           artwork: cover,

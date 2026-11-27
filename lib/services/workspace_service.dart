@@ -23,10 +23,10 @@ enum WorkspaceNetworkCapability {
 class WorkspaceCurrentStream {
   WorkspaceCurrentStream.fromJson(Map<String, dynamic> json)
     : playbackSession = json['playbackSession'] as String,
-      platform = (json['track'] as Map)['platform'] as String,
+      providerId = (json['track'] as Map)['providerId'] as String,
       trackId = (json['track'] as Map)['id'];
   final String playbackSession;
-  final String platform;
+  final String providerId;
   final Object? trackId;
 }
 

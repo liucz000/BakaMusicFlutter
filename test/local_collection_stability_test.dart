@@ -32,14 +32,15 @@ class CoveredAlbums extends Albums {
   }
 
   @override
-  Future<Map<String, dynamic>> browseIndex(Map<String, Object?> scope) async =>
-      {
-        'entries': [
-          for (final id in ['1', '0'])
-            {'assetId': id, 'sourceId': 's', 'title': id},
-        ],
-        'sections': <String, int>{},
-      };
+  Future<Map<String, dynamic>> browseIndex(
+    Map<String, Object?> scope,
+  ) async => {
+    'entries': [
+      for (final id in ['1', '0'])
+        {'assetId': id, 'trackId': 'track-$id', 'sourceId': 's', 'title': id},
+    ],
+    'sections': <String, int>{},
+  };
 
   @override
   Future<List<LocalMetadataEntry>> metadataByIds(List<String> ids) async =>

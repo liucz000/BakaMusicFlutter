@@ -15,6 +15,7 @@ import '../../widgets/baka_menu.dart';
 
 import '../../rust/bridge.dart';
 import '../../services/plugin_discovery.dart';
+import '../../services/provider_selection_preferences.dart';
 import '../../services/workspace_application.dart';
 import '../../services/workspace_page_requests.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
@@ -122,8 +123,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final request = _requests.capture();
     if (request == null) return;
     final prefs = await SharedPreferences.getInstance();
+    final providerId = await readProviderPreference(
+      prefs,
+      homeProviderPreferenceKey,
+      'home.platform.v1',
+    );
     if (!mounted || !request.current) return;
-    _preferredPluginId = prefs.getString('home.platform.v1');
+    _preferredPluginId = providerId;
     _restored = true;
     _pluginsChanged(request: request);
   }
@@ -140,7 +146,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         id != null &&
         _platform == platform &&
         _preferredPluginId == id) {
-      await prefs.setString('home.platform.v1', id);
+      await prefs.setString(homeProviderPreferenceKey, id);
     }
   }
 
@@ -178,7 +184,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           result = [
             for (final raw in groups.expand((group) => group.items))
               MusicEntity(
-                platform: platform,
+                providerId: platform,
                 kind: SearchKind.sheet,
                 raw: {...raw, '_discoveryTopList': true},
               ),
@@ -212,7 +218,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           _sheetEnd = page.isEnd;
           result = [
             for (final raw in page.items)
-              MusicEntity(platform: platform, kind: SearchKind.sheet, raw: raw),
+              MusicEntity(
+                providerId: platform,
+                kind: SearchKind.sheet,
+                raw: raw,
+              ),
           ];
         }
         if (mounted && operation.current && gen == _generation) {
@@ -365,7 +375,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _sheetEnd = result.isEnd;
         _sheets = [
           for (final raw in result.items)
-            MusicEntity(platform: platform, kind: SearchKind.sheet, raw: raw),
+            MusicEntity(providerId: platform, kind: SearchKind.sheet, raw: raw),
         ];
       });
     } catch (_) {
@@ -403,7 +413,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     await Navigator.of(context).push(
       AdaptivePageRoute<void>(
         builder: (_) => DiscoveryBrowsePage(
-          platform: platform,
+          providerId: platform,
           charts: charts,
           session: _session,
           onSessionChanged: (session) {

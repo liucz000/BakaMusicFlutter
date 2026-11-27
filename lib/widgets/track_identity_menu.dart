@@ -17,9 +17,9 @@ import 'track_file_quality.dart';
 /// Native storage/providers own identity and album grouping; the host renders
 /// localized headings and adapts native entities into the shared detail route.
 class TrackIdentityMenu {
-  TrackIdentityMenu(this.data, this.platform);
+  TrackIdentityMenu(this.data, this.providerId);
   final Map<String, dynamic> data;
-  final String platform;
+  final String providerId;
 
   static Future<TrackIdentityMenu> load(
     Track track, {
@@ -47,21 +47,23 @@ class TrackIdentityMenu {
       return _LocalTrackIdentityMenu(details, library, track);
     }
     final bridge = RustBridge.instance;
-    final result = await bridge.callEntry(track.platform, '__musicIdentity', [
+    final result = await bridge.callEntry(track.providerId, '__musicIdentity', [
       {
         // Do not synthesize an artist string over the desktop list fallback.
         ...(track.raw.isEmpty ? track.toPluginJson() : track.raw),
-        'platform': track.platform,
+        'providerId': track.providerId,
+        'kind': 'music',
+        'id': track.id,
         // Registry IDs route requests; catalog names label public identity.
         // Disabled plugins retain display metadata without executing scripts.
-        'platformName':
-            bridge.installedPluginInfo(track.platform)?.displayName ??
-            track.platform,
+        'providerName':
+            bridge.installedPluginInfo(track.providerId)?.displayName ??
+            track.providerId,
       },
     ]);
     return TrackIdentityMenu(
       (result as Map).cast<String, dynamic>(),
-      track.platform,
+      track.providerId,
     );
   }
 
@@ -133,7 +135,7 @@ class TrackIdentityMenu {
   ) => Navigator.of(context).push<void>(
     AdaptivePageRoute(
       builder: (_) => CollectionPage(
-        entity: MusicEntity(platform: platform, kind: kind, raw: raw),
+        entity: MusicEntity(providerId: providerId, kind: kind, raw: raw),
       ),
     ),
   );
@@ -194,7 +196,7 @@ class TrackIdentityMenu {
 
 class _LocalTrackIdentityMenu extends TrackIdentityMenu {
   _LocalTrackIdentityMenu(this.details, this.library, Track track)
-    : super(_data(details, track), Track.localPlatform);
+    : super(_data(details, track), Track.localProviderId);
   final Map<String, dynamic> details;
   final LocalLibraryService library;
 

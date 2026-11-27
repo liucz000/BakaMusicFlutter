@@ -152,7 +152,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
       setState(() {
         _favorites = values[0] as List<Track>;
-        _favoriteKeys = {for (final t in _favorites) (t.platform, t.id)};
+        _favoriteKeys = {for (final t in _favorites) (t.providerId, t.id)};
         _history = values[1] as List<Track>;
         _playlists = playlists;
         _stats = values[3] as ListeningStatsSummary;
@@ -205,8 +205,8 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   CollectionPage _playlistDetail(PlaylistSummary playlist) => CollectionPage(
-    entity: MusicEntity(
-      platform: playlist.platform,
+    entity: MusicEntity.local(
+      ownerId: playlist.ownerId,
       kind: SearchKind.sheet,
       raw: {
         ...playlist.metadata,
@@ -243,8 +243,8 @@ class _LibraryPageState extends State<LibraryPage> {
     final workspace = DetailWorkspaceScope.maybeOf(context);
     if (workspace?.selection == ('library', view.name)) return;
     Widget page(BuildContext context) => CollectionPage(
-      entity: MusicEntity(
-        platform: 'baka',
+      entity: MusicEntity.local(
+        ownerId: 'baka',
         kind: SearchKind.sheet,
         raw: {
           'id': favorite ? 'favorite' : 'history',
@@ -290,10 +290,11 @@ class _LibraryPageState extends State<LibraryPage> {
     _LibraryView.overview => tr("音乐库"),
   };
 
-  bool _sameTrack(Track a, Track b) => a.platform == b.platform && a.id == b.id;
+  bool _sameTrack(Track a, Track b) =>
+      a.providerId == b.providerId && a.id == b.id;
 
   bool _isFavorite(Track track) =>
-      _favoriteKeys.contains((track.platform, track.id));
+      _favoriteKeys.contains((track.providerId, track.id));
 
   Future<void> _play(
     List<Track> tracks,
@@ -671,7 +672,7 @@ class _LibraryPageState extends State<LibraryPage> {
     final summary = [
       track.artists.join(' / '),
       if (track.album?.isNotEmpty == true) track.album!,
-      track.platform,
+      track.providerId,
     ].where((part) => part.isNotEmpty).join(' · ');
 
     return MiuixBasicComponent(

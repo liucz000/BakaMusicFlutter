@@ -23,8 +23,8 @@ void main() {
     'system queue retains source order and routes IDs without using URLs',
     () async {
       final tracks = [
-        Track(platform: 'local', id: 'a/b', title: 'First'),
-        Track(platform: 'online', id: 2, title: 'Second'),
+        Track(providerId: 'local', id: 'a/b', title: 'First'),
+        Track(providerId: 'online', id: 2, title: 'Second'),
       ];
       handler.publishSystemQueue(tracks, 1);
       expect(handler.queue.value.map((item) => item.title), [

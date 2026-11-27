@@ -79,7 +79,7 @@ void main() {
       });
       final tracks = List.generate(
         3,
-        (i) => Track(platform: 'test', id: i, title: 'Song $i'),
+        (i) => Track(providerId: 'test', id: i, title: 'Song $i'),
       );
       List<dynamic> ids() =>
           player.queueNotifier.value.tracks.map((t) => t.id).toList();

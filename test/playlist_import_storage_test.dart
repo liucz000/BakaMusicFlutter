@@ -29,7 +29,7 @@ void main() {
       });
       Map<String, dynamic> sheet(List<int> ids) => {
         'id': 7,
-        'platform': 'provider',
+        'ownerId': 'provider',
         'title': 'Imported',
         'artwork': 'https://example.test/cover',
         'description': 'Description',
@@ -39,7 +39,8 @@ void main() {
               'id': id,
               'title': 'Song $id',
               'token': 'private',
-              'platform': 'provider',
+              'providerId': 'provider',
+              'kind': 'music',
             },
         ],
       };
@@ -74,11 +75,11 @@ void main() {
       final blank = Track.fromJson({
         'id': 'blank',
         'artwork': '  ',
-      }, platform: 'test');
+      }, providerId: 'test');
       final cover = Track.fromJson({
         'id': 'cover',
         'artwork': 'https://example.test/song',
-      }, platform: 'test');
+      }, providerId: 'test');
       await library.addToPlaylist(localId, blank);
       await library.addToPlaylist(localId, cover);
       expect((await local()).artwork, 'https://example.test/song');
@@ -89,7 +90,7 @@ void main() {
         await db.database.insert('playlist_tracks', {
           'playlist_id': localId,
           'position': index + 1,
-          'platform': 'test',
+          'provider_id': 'test',
           'track_key': 'invalid-$index',
           'track_json': index == 0 ? '{broken' : '{"artwork":123}',
         });
@@ -99,7 +100,7 @@ void main() {
         Track.fromJson({
           'id': 'late-cover',
           'artwork': '  https://example.test/late  ',
-        }, platform: 'test'),
+        }, providerId: 'test'),
       );
       await db.database.update(
         'playlist_tracks',

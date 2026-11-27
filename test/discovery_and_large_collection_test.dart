@@ -37,7 +37,7 @@ void main() {
   });
   test('quality badge uses per-track DB > VN > HR > SQ > HQ tiers', () {
     Track t(Map<String, dynamic> raw) =>
-        Track(platform: 'p', id: 1, title: 'song', raw: raw);
+        Track(providerId: 'p', id: 1, title: 'song', raw: raw);
     expect(trackQualityBadge(t({})), isNull);
     for (final entry in <String, String?>{
       'vinyl': 'VN',
@@ -126,8 +126,10 @@ void main() {
       final rows = List.generate(
         1000,
         (i) => <String, Object?>{
-          'platform': 'fixture',
+          'provider_id': 'fixture',
           'track_json': jsonEncode({
+            'providerId': 'fixture',
+            'kind': 'music',
             'id': i,
             'title': 'Song $i',
             'qualities': {'hires': {}},

@@ -66,7 +66,7 @@ class _BatchDownloadSheetState extends State<BatchDownloadSheet> {
       final tracks = await widget.load(() => !mounted);
       if (!mounted) return;
       setState(() {
-        _tracks = tracks.where((track) => track.platform != '本地').toList();
+        _tracks = tracks.where((track) => track.providerId != '本地').toList();
         _selected.addAll(List.generate(_tracks!.length, (i) => i));
       });
     } catch (error) {

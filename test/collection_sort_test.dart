@@ -35,10 +35,18 @@ void main() {
     (tester) async {
       final sheet = <String, dynamic>{
         'id': 'import-save-test',
-        'platform': 'baka',
+        'ownerId': 'baka',
         'title': 'Imported snapshot',
         'isImported': true,
-        'musicList': List.generate(1201, (i) => {'id': i, 'title': 'Song $i'}),
+        'musicList': List.generate(
+          1201,
+          (i) => {
+            'providerId': 'baka',
+            'kind': 'music',
+            'id': i,
+            'title': 'Song $i',
+          },
+        ),
       };
       Future<void> open(bool allowSave) async {
         await tester.pumpWidget(const SizedBox.shrink());
@@ -46,7 +54,7 @@ void main() {
           MaterialApp(
             home: CollectionPage(
               entity: MusicEntity(
-                platform: 'baka',
+                providerId: 'baka',
                 kind: SearchKind.sheet,
                 raw: sheet,
               ),
@@ -55,7 +63,7 @@ void main() {
                 for (final item in sheet['musicList'] as List)
                   Track.fromJson(
                     item as Map<String, dynamic>,
-                    platform: 'baka',
+                    providerId: 'baka',
                   ),
               ],
             ),
@@ -115,9 +123,9 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final tracks = [
-        Track(platform: 'baka', id: 1, title: 'Match A'),
-        Track(platform: 'baka', id: 2, title: 'Hidden'),
-        Track(platform: 'baka', id: 3, title: 'Match B'),
+        Track(providerId: 'baka', id: 1, title: 'Match A'),
+        Track(providerId: 'baka', id: 2, title: 'Hidden'),
+        Track(providerId: 'baka', id: 3, title: 'Match B'),
       ];
       Future<void> open({String id = 'custom'}) async {
         await tester.pumpWidget(const SizedBox.shrink());
@@ -125,7 +133,7 @@ void main() {
           MaterialApp(
             home: CollectionPage(
               entity: MusicEntity(
-                platform: 'baka',
+                providerId: 'baka',
                 kind: SearchKind.sheet,
                 raw: {'id': id, 'title': 'Playlist'},
               ),
@@ -192,7 +200,7 @@ void main() {
       await open(id: 'other');
       expect(view().sort, 'default');
       expect(ids(), [1, 2, 3]);
-      tracks.add(Track(platform: 'baka', id: 4, title: 'New'));
+      tracks.add(Track(providerId: 'baka', id: 4, title: 'New'));
       await open();
       expect(ids(), [2, 1, 3, 4]);
       view().onRefresh();
@@ -211,13 +219,13 @@ void main() {
       var loads = 0;
       final tracks = List.generate(
         100,
-        (i) => Track(platform: 'baka', id: i, title: 'Song $i'),
+        (i) => Track(providerId: 'baka', id: i, title: 'Song $i'),
       );
       await tester.pumpWidget(
         MaterialApp(
           home: CollectionPage(
             entity: const MusicEntity(
-              platform: 'baka',
+              providerId: 'baka',
               kind: SearchKind.sheet,
               raw: {'id': 'landscape-retention', 'title': 'Playlist'},
             ),
@@ -281,7 +289,7 @@ void main() {
           MaterialApp(
             home: CollectionPage(
               entity: MusicEntity(
-                platform: platform,
+                providerId: platform,
                 kind: SearchKind.sheet,
                 raw: {'id': id, 'title': 'Playlist'},
               ),
@@ -320,13 +328,13 @@ void main() {
     (tester) async {
       final revision = ValueNotifier(0);
       var tracks = [
-        Track.fromJson({'id': 1, 'title': 'Before sync'}, platform: 'baka'),
+        Track.fromJson({'id': 1, 'title': 'Before sync'}, providerId: 'baka'),
       ];
       await tester.pumpWidget(
         MaterialApp(
           home: CollectionPage(
             entity: const MusicEntity(
-              platform: 'baka',
+              providerId: 'baka',
               kind: SearchKind.sheet,
               raw: {'id': 'sync-detail', 'title': 'Sync detail'},
             ),
@@ -339,7 +347,7 @@ void main() {
       final state = tester.state(find.byType(CollectionPage));
       expect(find.text('Before sync'), findsOneWidget);
       tracks = [
-        Track.fromJson({'id': 2, 'title': 'After sync'}, platform: 'baka'),
+        Track.fromJson({'id': 2, 'title': 'After sync'}, providerId: 'baka'),
       ];
       revision.value++;
       await tester.pumpAndSettle();

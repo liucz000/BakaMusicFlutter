@@ -142,7 +142,7 @@ Future<void> showTrackActions(
     items: [
       ...?identity?.items,
       ...extraItems,
-      if (!track.isLocal && track.platform != '本地')
+      if (!track.isLocal && track.providerId != '本地')
         BakaMenuItem('share', tr("分享歌曲"), icon: Icons.share_rounded),
       if (!track.isLocal &&
           RustBridge.isReady &&
@@ -265,7 +265,7 @@ Future<void> showTrackActions(
         final player = PlayerService.instance;
         final current = player.currentTrack.value;
         final source =
-            current?.platform == track.platform && current?.id == track.id
+            current?.providerId == track.providerId && current?.id == track.id
             ? current ?? track
             : track;
         ScaffoldMessenger.of(context)
@@ -291,7 +291,7 @@ Future<void> showTrackActions(
         final player = PlayerService.instance;
         final current = player.currentTrack.value;
         final source =
-            current?.platform == track.platform && current?.id == track.id
+            current?.providerId == track.providerId && current?.id == track.id
             ? player.resolvedTrack.value ?? track
             : track;
         ScaffoldMessenger.of(context)
@@ -487,7 +487,7 @@ class _TrackSearchPageState extends State<_TrackSearchPage> {
                     ...widget.track.toPluginJson(),
                     'artwork': widget.track.raw['_bakaOriginalArtwork'],
                   }..remove('_bakaOriginalArtwork'),
-                  platform: widget.track.platform,
+                  providerId: widget.track.providerId,
                 ),
               )
               .timeout(const Duration(seconds: 20));

@@ -580,7 +580,7 @@ async fn current_stream_lease_keeps_hls_children_without_reopening_other_audio()
     let lease = selected
         .current_stream(
             "player-current".into(),
-            json!({"platform":"test","id":"current"}),
+            json!({"providerId":"test","kind":"music","id":"current"}),
         )
         .unwrap();
     let revision = command(&gate, json!({"op":"snapshot"}))["revision"].clone();
@@ -683,7 +683,7 @@ async fn releasing_current_stream_cancels_an_already_open_audio_body() {
     let lease = selected
         .current_stream(
             "player-current".into(),
-            json!({"platform":"test","id":"current"}),
+            json!({"providerId":"test","kind":"music","id":"current"}),
         )
         .unwrap();
     let revision = command(&gate, json!({"op":"snapshot"}))["revision"].clone();

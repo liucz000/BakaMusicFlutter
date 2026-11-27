@@ -276,7 +276,7 @@ void main() {
         await h.runtime.switchMode(WorkspaceMode.online);
         h.player.session = 'expired-session';
         h.player.currentTrack.value = Track(
-          platform: 'remote',
+          providerId: 'remote',
           id: 1,
           title: 'Original song',
         );
@@ -336,7 +336,7 @@ void main() {
             h.downloads.value = 4;
             h.player.session = 'display-only';
             h.player.currentTrack.value = Track(
-              platform: 'remote',
+              providerId: 'remote',
               id: 1,
               title: 'A long song title that can wrap across several lines',
             );

@@ -23,7 +23,7 @@ void main() {
     expect(cards.map((v) => v['id']), [42, '007']);
     expect(
       MusicEntity(
-        platform: 'p',
+        providerId: 'p',
         kind: SearchKind.sheet,
         raw: cards.first,
       ).artwork,

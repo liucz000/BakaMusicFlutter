@@ -81,13 +81,13 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.sort-race',name:
         bridge.pluginPermitProvider = originalProvider;
       });
       final entity = MusicEntity(
-        platform: platform,
+        providerId: platform,
         kind: SearchKind.sheet,
         raw: const {'id': 'sort-race', 'title': 'Paginated playlist'},
       );
       final key = collectionSortKey(
         local: false,
-        platform: platform,
+        ownerId: platform,
         kind: entity.kind,
         id: entity.id!,
       );

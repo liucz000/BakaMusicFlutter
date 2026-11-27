@@ -17,7 +17,7 @@ fn input(args: &[Value], limit: usize) -> Result<String, String> {
     Ok(value.to_owned())
 }
 
-pub async fn import(host: &PluginHost, platform: &str, args: &[Value]) -> Result<Value, String> {
+pub async fn import(host: &PluginHost, provider_id: &str, args: &[Value]) -> Result<Value, String> {
     let input = input(args, 1000)?;
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(120),
@@ -26,7 +26,7 @@ pub async fn import(host: &PluginHost, platform: &str, args: &[Value]) -> Result
     .await
     .map_err(|_| "Playlist import timed out".to_owned())??;
     let syncing = args.get(1).is_some_and(|options| options["sync"] == true);
-    normalize_sheet_impl(result, platform, &input, syncing)
+    normalize_sheet_impl(result, provider_id, &input, syncing)
 }
 
 async fn import_result(host: &PluginHost, input: &str) -> Result<Value, String> {
@@ -141,8 +141,8 @@ async fn import_result(host: &PluginHost, input: &str) -> Result<Value, String> 
 }
 
 #[cfg(test)]
-fn normalize_sheet(result: Value, platform: &str, input: &str) -> Result<Value, String> {
-    normalize_sheet_impl(result, platform, input, false)
+fn normalize_sheet(result: Value, provider_id: &str, input: &str) -> Result<Value, String> {
+    normalize_sheet_impl(result, provider_id, input, false)
 }
 
 fn track_identity(item: &Value) -> Option<String> {
@@ -162,7 +162,7 @@ fn track_identity(item: &Value) -> Option<String> {
 
 fn normalize_sheet_impl(
     result: Value,
-    platform: &str,
+    provider_id: &str,
     input: &str,
     allow_empty: bool,
 ) -> Result<Value, String> {
@@ -175,15 +175,18 @@ fn normalize_sheet_impl(
     let mut tracks = Vec::new();
     for item in list {
         let id = track_identity(item).ok_or("Invalid collection member")?;
-        if item.get("providerId").is_some_and(|id| id != platform) {
+        if item.get("providerId").is_some_and(|id| id != provider_id) {
             return Err("collection entity provider identity mismatch".into());
         }
         if !item.is_object() || !seen.insert(id) {
             continue;
         }
         let mut item = item.clone();
-        item["platform"] = json!(platform);
-        item["providerId"] = json!(platform);
+        item["providerId"] = json!(provider_id);
+        item["kind"] = json!("music");
+        // Provider metadata may not introduce the retired application alias.
+        item.as_object_mut().unwrap().remove("platform");
+        item = baka_core::entity_snapshot::canonicalize(&item)?;
         if text(&item["artwork"]).is_none()
             && let Some(cover) = text(&item["coverImg"])
         {
@@ -194,7 +197,7 @@ fn normalize_sheet_impl(
     if tracks.is_empty() && !allow_empty {
         return Err("歌单为空或没有有效歌曲".into());
     }
-    let identity = format!("{platform}\0{input}");
+    let identity = format!("{provider_id}\0{input}");
     let hash = identity.encode_utf16().fold(2166136261u32, |hash, ch| {
         (hash ^ u32::from(ch)).wrapping_mul(16777619)
     });
@@ -212,7 +215,11 @@ fn normalize_sheet_impl(
         .or_else(|| tracks.iter().find_map(|t| text(&t["artwork"])));
     sheet.insert("title".into(), json!(title));
     sheet.insert("artwork".into(), json!(cover));
-    sheet.insert("platform".into(), json!(platform));
+    // Imported playlists have a collection owner, independent of each remote
+    // member's provider routing and the retained import-source provenance.
+    sheet.remove("providerId");
+    sheet.insert("ownerId".into(), json!(provider_id));
+    sheet.remove("platform");
     // The plugin owns fetching/pagination. Do not overwrite its source total
     // with the number of valid, unique tracks returned by normalization.
     let total = sheet
@@ -229,7 +236,7 @@ fn normalize_sheet_impl(
     sheet.insert(
         "importSources".into(),
         json!([{
-            "providerId": platform, "input": input
+            "providerId": provider_id, "input": input
         }]),
     );
     sheet.insert("musicList".into(), json!(tracks));
@@ -238,14 +245,14 @@ fn normalize_sheet_impl(
 
 pub async fn resolve_id(
     host: &PluginHost,
-    platform: &str,
+    provider_id: &str,
     args: &[Value],
 ) -> Result<Value, String> {
     let input = input(args, 200)?;
     let keys = ["id", "songid", "songmid", "mid", "hash", "copyrightId"];
     if let Some(queue) = args.get(1).and_then(Value::as_array) {
         for (index, track) in queue.iter().enumerate() {
-            if track["platform"] == platform
+            if track["providerId"] == provider_id
                 && keys
                     .iter()
                     .any(|key| text(&track[key]).as_deref() == Some(&input))
@@ -254,14 +261,14 @@ pub async fn resolve_id(
             }
         }
     }
-    let mut track = json!({"platform":platform,"providerId":platform,"kind":"music","id":input});
+    let mut track = json!({"providerId":provider_id,"kind":"music","id":input});
     if let Ok(Value::Object(info)) = host
         .call_entry("entities.get", &[json!({"entity":track})])
         .await
     {
         super::quality_request::merge_metadata(&mut track, Value::Object(info));
     }
-    track["platform"] = json!(platform);
+    track["providerId"] = json!(provider_id);
     track["title"] = json!(text(&track["title"]).unwrap_or(input));
     if track["artist"].is_null() {
         track["artist"] = json!("");
@@ -336,7 +343,11 @@ mod tests {
             );
             assert!(tracks.len() > 1000);
             assert_eq!(sheet["title"], "我喜欢");
-            assert!(tracks.iter().all(|track| track["platform"] == "qq-fixture"));
+            assert!(
+                tracks
+                    .iter()
+                    .all(|track| track["providerId"] == "qq-fixture")
+            );
         });
     }
 
@@ -344,11 +355,11 @@ mod tests {
     fn id_resolution_preserves_aliases_and_reuses_queue() {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let host = PluginHost::new("test.fixture").await.unwrap();
-            host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"entities.get\"]},handlers:{entities:{get:async ({entity:t}) =>({id:42,songmid:'MID',hash:null,title:'Song',platform:'wrong',token:'private'})}}}").await.unwrap();
+            host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"entities.get\"]},handlers:{entities:{get:async ({entity:t}) =>({id:42,songmid:'MID',hash:null,title:'Song',providerId:'wrong',platform:'legacy',token:'private'})}}}").await.unwrap();
             let result = resolve_id(&host,"p", &[json!(" MID ")]).await.unwrap();
             assert_eq!(result["track"]["id"],"MID");
             assert!(result["track"]["hash"].is_null());
-            assert_eq!(result["track"]["platform"],"p");
+            assert_eq!(result["track"]["providerId"],"p");
             assert_eq!(resolve_id(&host,"p", &[json!("MID"),json!([result["track"]])]).await.unwrap()["queueIndex"],0);
             let host = PluginHost::new("test.fixture").await.unwrap();
             host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"entities.get\"]},handlers:{entities:{get:async()=>{throw Error('offline')}}}}").await.unwrap();
@@ -403,7 +414,7 @@ let requests=0;module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.i
             .unwrap();
         assert_eq!(sheet["id"], "42");
         assert_eq!(sheet["type"], "sheet");
-        assert_eq!(sheet["providerId"], "test.import-metadata");
+        assert_eq!(sheet["ownerId"], "test.import-metadata");
         assert_eq!(sheet["context"]["opaque"], "original");
         assert_eq!(sheet["title"], "Real title");
         assert_eq!(sheet["artwork"], "https://cover.test/image");

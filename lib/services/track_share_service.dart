@@ -13,13 +13,10 @@ class TrackShareService {
   static Future<TrackShareResult> share(Track track) async {
     try {
       final payload = await RustBridge.instance.callEntry(
-        track.platform,
+        track.providerId,
         '__musicShare',
         [
-          {
-            ...track.toPluginJson(),
-            'platform': track.platform,
-          },
+          {...track.toPluginJson(), 'providerId': track.providerId},
         ],
       );
       return await present(payload as Map, title: track.title);

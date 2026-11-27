@@ -151,7 +151,7 @@ void main() {
         expect(
           await service.enqueue(
             Track(
-              platform: 'fixture.taskcover',
+              providerId: 'fixture.taskcover',
               id: 1,
               title: 'Song',
               artwork: '$base/cover',

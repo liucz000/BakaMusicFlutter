@@ -15,6 +15,13 @@ impl Source {
     }
 }
 pub fn sources(value: Value) -> Result<Vec<Source>, String> {
+    if value.as_array().is_some_and(|sources| {
+        sources
+            .iter()
+            .any(|source| source.get("platform").is_some() || source.get("pluginHash").is_some())
+    }) {
+        return Err("Legacy import source identity".into());
+    }
     let mut sources: Vec<Source> = serde_json::from_value(value).map_err(|e| e.to_string())?;
     if sources.len() > 100 {
         return Err("Too many import sources".into());
@@ -34,7 +41,7 @@ pub fn sources(value: Value) -> Result<Vec<Source>, String> {
 }
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 struct Row {
-    platform: String,
+    provider_id: String,
     track_key: String,
     track_json: String,
     position: i64,
@@ -51,16 +58,10 @@ fn empty_keys() -> String {
 }
 type Key = (String, String);
 fn key(row: &Row) -> Key {
-    (row.platform.clone(), row.track_key.clone())
+    (row.provider_id.clone(), row.track_key.clone())
 }
 fn track_key(track: &Value) -> Result<Key, String> {
-    let platform = track["platform"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .ok_or("Missing track platform")?;
-    let id = crate::plugin_contract::EntityId::try_from(track["id"].clone()).map_err(|e|e.to_string())?;
-    let id = json!(["music",Value::from(id)]).to_string();
-    Ok((platform.to_owned(), id))
+    crate::entity_snapshot::identity(track)
 }
 
 /// Preserve local order, prepend genuinely new tracks in source order. Unchanged
@@ -73,6 +74,12 @@ pub fn plan(input: &Value) -> Result<Value, String> {
     let existing: Vec<Row> = Vec::deserialize(&input["existing"]).map_err(|e| e.to_string())?;
     if existing.len() > 200_000 {
         return Err("Playlist too large".into());
+    }
+    for row in &existing {
+        let entity: Value = serde_json::from_str(&row.track_json).map_err(|e| e.to_string())?;
+        if track_key(&entity)? != key(row) {
+            return Err("Stored track identity mismatch".into());
+        }
     }
     let mut rows = existing.clone();
     let mut owners: Vec<BTreeSet<String>> = rows
@@ -112,9 +119,9 @@ pub fn plan(input: &Value) -> Result<Value, String> {
         let snapshots = input["snapshots"].as_array().ok_or("Invalid snapshots")?;
         let partial = input["partial"] == true;
         let mut received = HashSet::new();
-        // The request outlives planning. Keep only references to snapshot metadata;
-        // serialize it only when a row actually needs inserting or updating.
-        let mut incoming: Vec<(Key, &Value, BTreeSet<String>)> = Vec::new();
+        // Normalize integral IDs once at the snapshot boundary, then serialize
+        // canonical metadata only when a row needs inserting or updating.
+        let mut incoming: Vec<(Key, Value, BTreeSet<String>)> = Vec::new();
         let mut incoming_index = HashMap::new();
         for snapshot in snapshots {
             let source: Source =
@@ -127,9 +134,10 @@ pub fn plan(input: &Value) -> Result<Value, String> {
                 .as_array()
                 .ok_or("Invalid snapshot tracks")?;
             for track in tracks {
-                let k = track_key(track)?;
+                let track = crate::entity_snapshot::canonicalize(track)?;
+                let k = track_key(&track)?;
                 if let Some(&i) = incoming_index.get(&k) {
-                    let entry: &mut (Key, &Value, BTreeSet<String>) = &mut incoming[i];
+                    let entry: &mut (Key, Value, BTreeSet<String>) = &mut incoming[i];
                     entry.2.insert(source_key.clone());
                 } else {
                     incoming_index.insert(k.clone(), incoming.len());
@@ -153,14 +161,14 @@ pub fn plan(input: &Value) -> Result<Value, String> {
             if let Some(&i) = index.get(&k) {
                 // Semantic JSON equality avoids updates caused solely by key order.
                 if serde_json::from_str::<Value>(&rows[i].track_json).map_err(|e| e.to_string())?
-                    != *track
+                    != track
                 {
                     rows[i].track_json = track.to_string();
                 }
                 owners[i].extend(source_keys);
             } else {
                 rows.push(Row {
-                    platform: k.0,
+                    provider_id: k.0,
                     track_key: k.1,
                     track_json: track.to_string(),
                     position,
@@ -178,7 +186,7 @@ pub fn plan(input: &Value) -> Result<Value, String> {
     for (i, mut row) in rows.into_iter().enumerate() {
         row.source_keys = serde_json::to_string(&owners[i]).unwrap();
         if row.manual == 0 && owners[i].is_empty() {
-            deleted.push(json!({"platform":row.platform,"track_key":row.track_key}));
+            deleted.push(json!({"provider_id":row.provider_id,"track_key":row.track_key}));
         } else if i >= existing.len() {
             inserted.push(row);
         } else if row != existing[i] {
@@ -197,7 +205,7 @@ mod tests {
         json!({"providerId":"p","input":"link"})
     }
     fn row(id: Value, manual: i64) -> Value {
-        json!({"platform":"p","track_key":json!(["music",id]).to_string(),"track_json":json!({"platform":"p","id":id}).to_string(),"position":0,"manual":manual,"source_keys":if manual == 0 {json!([json!(["p","link"]).to_string()]).to_string()} else {"[]".into()}})
+        json!({"provider_id":"p","track_key":json!(["music",id]).to_string(),"track_json":json!({"providerId":"p","kind":"music","id":id}).to_string(),"position":0,"manual":manual,"source_keys":if manual == 0 {json!([json!(["p","link"]).to_string()]).to_string()} else {"[]".into()}})
     }
     fn request(existing: Value, tracks: Value) -> Value {
         json!({"sources":[source()],"existing":existing,"snapshots":[{"source":source(),"musicList":tracks}]})
@@ -206,7 +214,7 @@ mod tests {
     fn dedup_and_manual_ownership() {
         let result = plan(&request(
             json!([row(json!(1), 0), row(json!("manual"), 1)]),
-            json!([{"platform":"p","id":2},{"platform":"p","id":"2"}]),
+            json!([{"providerId":"p","kind":"music","id":2},{"providerId":"p","kind":"music","id":"2"}]),
         ))
         .unwrap();
         assert_eq!(result["added"], 2);
@@ -221,7 +229,11 @@ mod tests {
     #[test]
     fn unchanged_has_zero_writes_and_empty_removes_only_imported() {
         let existing = json!([row(json!(1), 0), row(json!("manual"), 1)]);
-        let result = plan(&request(existing.clone(), json!([{"platform":"p","id":1}]))).unwrap();
+        let result = plan(&request(
+            existing.clone(),
+            json!([{"providerId":"p","kind":"music","id":1}]),
+        ))
+        .unwrap();
         for name in ["inserted", "updated", "deleted"] {
             assert_eq!(result[name], json!([]));
         }
@@ -238,7 +250,7 @@ mod tests {
 
     #[test]
     fn nested_metadata_preserves_first_duplicate_and_unchanged_stored_bytes() {
-        let track = json!({"platform":"p","id":1,"extra":{
+        let track = json!({"providerId":"p","kind":"music","id":1,"extra":{
             "lyrics":[null,"line",{"time":42}],"artwork":"cover","enabled":true
         }});
         let mut stored = row(json!(1), 0);
@@ -273,7 +285,7 @@ mod tests {
 
     #[test]
     fn stored_rows_still_validate_types_defaults_and_duplicate_identity() {
-        for invalid in [Value::Null, json!({}), json!([{"platform":42}])] {
+        for invalid in [Value::Null, json!({}), json!([{"provider_id":42}])] {
             assert!(plan(&request(invalid, json!([]))).is_err());
         }
         let mut legacy = row(json!(1), 1);
@@ -286,13 +298,19 @@ mod tests {
         assert!(plan(&request(json!([legacy.clone(), legacy]), json!([]))).is_err());
         let mut corrupt = row(json!(1), 0);
         corrupt["track_json"] = json!("invalid JSON");
-        assert!(plan(&request(json!([corrupt]), json!([{"platform":"p","id":1}]))).is_err());
+        assert!(
+            plan(&request(
+                json!([corrupt]),
+                json!([{"providerId":"p","kind":"music","id":1}])
+            ))
+            .is_err()
+        );
     }
     #[test]
     fn large_identical_snapshot_has_no_delta() {
         let rows: Vec<_> = (0..50_000).map(|id| row(json!(id), 0)).collect();
         let tracks: Vec<_> = (0..50_000)
-            .map(|id| json!({"platform":"p","id":id}))
+            .map(|id| json!({"providerId":"p","kind":"music","id":id}))
             .collect();
         let result = plan(&request(json!(rows), json!(tracks))).unwrap();
         assert_eq!(result["total"], 50_000);
@@ -310,7 +328,7 @@ mod tests {
             let tracks: Vec<_> = (0..count)
                 .map(|id| {
                     json!({
-                        "platform":"p", "id":id, "title":format!("Track {id}"),
+                        "providerId":"p", "kind":"music", "id":id, "title":format!("Track {id}"),
                         "artists":[{"name":"Artist"}], "album":{"name":"Album"},
                         "extra":{"qualities":["128k","320k","flac"],"duration":240}
                     })
@@ -358,7 +376,7 @@ mod tests {
             .to_string()
         );
         let mut input = json!({"sources":[a,b],"existing":[existing],"snapshots":[
-            {"source":a,"musicList":[]}, {"source":b,"musicList":[{"platform":"p","id":1}]}
+            {"source":a,"musicList":[]}, {"source":b,"musicList":[{"providerId":"p","kind":"music","id":1}]}
         ]});
         let result = plan(&input).unwrap();
         assert_eq!(result["removed"], 0);
@@ -374,7 +392,7 @@ mod tests {
     #[test]
     fn restore_validates_ownership_and_preserves_missing_legacy_entries() {
         let mut input = json!({"sources":[source()],"existing":[row(json!(1),1),row(json!(2),1)],"restore":true,
-            "ownership":[{"platform":"p","id":1,"manual":false,"sourceKeys":[json!(["p","link"]).to_string()]}]});
+            "ownership":[{"providerId":"p","kind":"music","id":1,"manual":false,"sourceKeys":[json!(["p","link"]).to_string()]}]});
         let result = plan(&input).unwrap();
         assert_eq!(result["updated"].as_array().unwrap().len(), 1);
         assert_eq!(result["updated"][0]["manual"], 0);
@@ -383,13 +401,13 @@ mod tests {
     }
 
     #[test]
-    fn distinct_platforms_do_not_collide_and_positions_remain_stable() {
+    fn distinct_provider_ids_do_not_collide_and_positions_remain_stable() {
         let mut old = row(json!(1), 0);
         old["position"] = json!(-100);
         let result = plan(&request(
             json!([old]),
             json!([
-                {"platform":"p","id":1}, {"platform":"other","id":1}
+                {"providerId":"p","kind":"music","id":1}, {"providerId":"other","kind":"music","id":1}
             ]),
         ))
         .unwrap();

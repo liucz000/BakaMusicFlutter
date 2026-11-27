@@ -25,7 +25,7 @@ void main() {
         '[00:00.00]\n[00:01.00]first\n[00:02.00]\n'
         '[00:03.00]\n[00:06.00]next\n[00:07.00]';
     final track = Track(
-      platform: platform,
+      providerId: platform,
       id: 42,
       title: 'Song',
       raw: {'lyric': raw},
@@ -45,7 +45,7 @@ void main() {
 
     final timed = await bridge.getLyric(
       Track(
-        platform: platform,
+        providerId: platform,
         id: 43,
         title: 'Timed',
         raw: {'lyric': '[1000,5000]<0,5000,0>word\n[00:02.00]\n[00:08.00]next'},

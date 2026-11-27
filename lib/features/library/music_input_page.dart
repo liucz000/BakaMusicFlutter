@@ -11,6 +11,7 @@ import '../../rust/bridge.dart';
 import '../../services/library_service.dart';
 import '../../services/player_service.dart';
 import '../../services/plugin_discovery.dart';
+import '../../services/provider_selection_preferences.dart';
 import '../collections/collection_page.dart';
 import 'import_playlist_preview.dart';
 
@@ -28,8 +29,8 @@ class _MusicInputPageState extends State<MusicInputPage> {
   bool _busy = false, _ready = false, _saved = false;
   Map<String, dynamic>? _sheet;
   String get _preference => widget.importPlaylist
-      ? 'musicInput.importPlugin'
-      : 'musicInput.playPlugin';
+      ? importProviderPreferenceKey
+      : playProviderPreferenceKey;
   List<PluginCatalogItem> get _plugins => RustBridge.instance.pluginCatalog
       .where(
         (p) =>
@@ -49,8 +50,14 @@ class _MusicInputPageState extends State<MusicInputPage> {
 
   Future<void> _restore() async {
     final prefs = await SharedPreferences.getInstance();
+    final remembered = await readProviderPreference(
+      prefs,
+      _preference,
+      widget.importPlaylist
+          ? 'musicInput.importPlugin'
+          : 'musicInput.playPlugin',
+    );
     if (!mounted) return;
-    final remembered = prefs.getString(_preference);
     setState(() {
       _selected = _plugins.any((p) => p.id == remembered)
           ? remembered
@@ -127,12 +134,12 @@ class _MusicInputPageState extends State<MusicInputPage> {
 
   void _open() {
     final sheet = _sheet!;
-    final platform = sheet['platform'] as String;
+    final platform = sheet['ownerId'] as String;
     Navigator.of(context).push(
       AdaptivePageRoute<void>(
         builder: (_) => CollectionPage(
-          entity: MusicEntity(
-            platform: platform,
+          entity: MusicEntity.local(
+            ownerId: platform,
             kind: SearchKind.sheet,
             raw: sheet,
           ),

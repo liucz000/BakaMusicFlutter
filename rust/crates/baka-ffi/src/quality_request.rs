@@ -136,11 +136,7 @@ pub(super) fn merge_metadata(track: &mut Value, mut info: Value) {
 }
 
 pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String> {
-    let mut track = args
-        .first()
-        .cloned()
-        .filter(Value::is_object)
-        .ok_or("missing track")?;
+    let mut track = baka_core::entity_snapshot::canonicalize(args.first().ok_or("missing track")?)?;
     normalize(&mut track);
     // An LX override only narrows the song's declared formats. Its capability
     // list is not evidence that every format exists for this particular song,
@@ -181,15 +177,21 @@ mod tests {
         let result = resolve(
             &host,
             &[
-                json!({"id":42,"platform":"keep","qualities":{"flac":{"hash":"keep"}}}),
+                json!({"providerId":"keep","kind":"music","id":42,"qualities":{"flac":{"hash":"keep"}}}),
                 json!(["flac", "master"]),
             ],
         )
         .await
         .unwrap();
         assert_eq!(result["track"]["id"], 42);
-        assert_eq!(result["track"]["platform"], "keep");
+        assert_eq!(result["track"]["providerId"], "keep");
+        assert!(result["track"].get("platform").is_none());
         assert_eq!(result["track"]["qualities"]["flac"]["hash"], "keep");
+        assert!(
+            resolve(&host, &[json!({"platform":"keep","id":42})])
+                .await
+                .is_err()
+        );
         assert_eq!(
             result["choices"],
             json!([{"value":"master","sizeText":"40.00 MB"},{"value":"flac","sizeText":"20.00 MB"}])
@@ -201,7 +203,7 @@ mod tests {
         let result = resolve(
             &host,
             &[
-                json!({"qualities":{"flac":{"size":1048576}}}),
+                json!({"providerId":"test.fixture","kind":"music","id":1,"qualities":{"flac":{"size":1048576}}}),
                 json!(["flac"]),
             ],
         )
@@ -220,7 +222,7 @@ mod tests {
             resolve(
                 &host,
                 &[
-                    json!({"qualities":{"128k":{"size":1024}}}),
+                    json!({"providerId":"test.fixture","kind":"music","id":1,"qualities":{"128k":{"size":1024}}}),
                     json!(["master", "128k"]),
                     json!(true),
                 ],
@@ -233,9 +235,16 @@ mod tests {
             result["choices"],
             json!([{"value":"128k","sizeText":"1.00 KB"}])
         );
-        let empty = resolve(&host, &[json!({}), json!(["master"]), json!(true)])
-            .await
-            .unwrap();
+        let empty = resolve(
+            &host,
+            &[
+                json!({"providerId":"test.fixture","kind":"music","id":1}),
+                json!(["master"]),
+                json!(true),
+            ],
+        )
+        .await
+        .unwrap();
         assert_eq!(empty["choices"], json!([]));
     }
     #[test]

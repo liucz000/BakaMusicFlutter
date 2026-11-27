@@ -93,7 +93,9 @@ void main() {
       expect(tasks.map((task) => task.id).toSet(), containsAll(originalIds));
       expect(tasks, hasLength(3));
       expect(tasks.map((task) => task.track.id).toSet(), {7, '7', 8});
-      expect(tasks.map((task) => task.track.platform).toSet(), {'cc.baka.qq'});
+      expect(tasks.map((task) => task.track.providerId).toSet(), {
+        'cc.baka.qq',
+      });
       expect(
         tasks
             .where((task) => originalIds.contains(task.id))
@@ -113,13 +115,13 @@ void main() {
       );
       expect(
         service.isDownloaded(
-          Track(platform: 'cc.baka.qq', id: 7, title: 'Song'),
+          Track(providerId: 'cc.baka.qq', id: 7, title: 'Song'),
         ),
         isTrue,
       );
       expect(
         service.isDownloaded(
-          Track(platform: 'cc.baka.qq', id: '7', title: 'Song'),
+          Track(providerId: 'cc.baka.qq', id: '7', title: 'Song'),
         ),
         isTrue,
       );
@@ -127,7 +129,7 @@ void main() {
       expect(prefs.getString('download.tasks.v1'), originalLegacy);
       expect(
         service.isDownloaded(
-          Track(platform: 'cc.baka.qq', id: 8, title: 'Song'),
+          Track(providerId: 'cc.baka.qq', id: 8, title: 'Song'),
         ),
         isTrue,
       );
@@ -145,7 +147,7 @@ void main() {
       // observed it yet. The durable admission check must reject replacement.
       expect(
         await service.enqueue(
-          Track(platform: 'org.example.old', id: 9, title: 'Queued'),
+          Track(providerId: 'org.example.old', id: 9, title: 'Queued'),
           quality: '128k',
         ),
         isTrue,

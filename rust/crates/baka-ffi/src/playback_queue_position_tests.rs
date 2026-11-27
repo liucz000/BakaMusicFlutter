@@ -42,7 +42,7 @@ fn every_selection_and_repeat_mode_matches_linear_search() {
         let mut queue = Queue {
             tracks: Arc::new(
                 (0..count)
-                    .map(|id| json!({"platform":"test","raw":{"id":id}}))
+                    .map(|id| json!({"providerId":"test","kind":"music","id":id}))
                     .collect(),
             ),
             ..Queue::default()
@@ -82,13 +82,13 @@ fn edits_restore_and_shared_candidates_keep_position_invariant() {
     for step in 0..3000 {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
         let index = (seed >> 32) as usize % (queue.tracks.len() + 2);
-        let track = json!({"platform":"test","raw":{"id":step % 7}});
+        let track = json!({"providerId":"test","kind":"music","id":step % 7});
         let command = match step % 19 {
             0 => {
                 json!({
                     "command":"restore",
                     "tracks":(0..index).map(|id|
-                        json!({"platform":"test","raw":{"id":id % 3}})
+                        json!({"providerId":"test","kind":"music","id":id % 3})
                     ).collect::<Vec<_>>(),
                     "index":index,"shuffle":seed & 1 == 0,"loopMode":"all"
                 })
@@ -107,9 +107,7 @@ fn edits_restore_and_shared_candidates_keep_position_invariant() {
             13 => json!({"command":"clear"}),
             14 => {
                 json!({"command":"restoreLocal","tracks":[{
-                    "platform":"__local_library__",
-                    "raw":{"id":"id","assetId":"asset"}
-                }]})
+                    "providerId":"__local_library__","kind":"music","id":"id","assetId":"asset"}]})
             }
             _ => json!({"command":"replace","tracks":[track],"index":index}),
         };

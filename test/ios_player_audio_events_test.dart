@@ -126,7 +126,7 @@ void main() {
       await db.database.close();
       await directory.delete(recursive: true);
     });
-    final tracks = [Track(platform: 'fixture', id: 1, title: 'Song')];
+    final tracks = [Track(providerId: 'fixture', id: 1, title: 'Song')];
     void loseRoute() => routes.add(
       const IosAudioRouteChange(
         hadExternalOutput: true,

@@ -208,7 +208,7 @@ mod tests {
             stream_permit,
             3,
             "player".into(),
-            json!({"platform":"test","id":1}),
+            json!({"providerId":"test","kind":"music","id":1}),
         );
         state
             .commit(

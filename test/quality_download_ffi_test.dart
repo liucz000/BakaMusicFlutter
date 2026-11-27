@@ -68,7 +68,7 @@ void main() {
       ),
     );
     final platform = bridge.pluginCatalog.single.id;
-    Track track(String id) => Track(platform: platform, id: id, title: id);
+    Track track(String id) => Track(providerId: platform, id: id, title: id);
     final (detail, choices) = await bridge.qualityChoicesFor(track('ok'));
     expect(detail.id, 'ok');
     expect(choices.map((c) => c.value), ['flac', '128k']);

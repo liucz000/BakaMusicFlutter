@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 Track _track(String title, {Object? id, List<String> artists = const []}) =>
     Track(
-      platform: 'test',
-      id: id ?? title,
+      providerId: 'test',
+      id: id ?? (title.isEmpty ? 'empty-title' : title),
       title: title,
       artists: artists,
       album: '葉惠美 LIVE🎵',

@@ -313,7 +313,7 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                 final isCurrent = index == snapshot.currentIndex;
                 return AutoScrollTag(
                   key: ValueKey(
-                    '${track.platform}:${track.id}:${identityHashCode(track)}',
+                    '${track.providerId}:${track.id}:${identityHashCode(track)}',
                   ),
                   controller: _scroll,
                   index: index,

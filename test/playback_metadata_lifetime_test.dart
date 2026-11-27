@@ -26,7 +26,7 @@ void main() {
         ),
       );
       final track = Track(
-        platform: 'test.metadata-lifetime',
+        providerId: 'test.metadata-lifetime',
         id: 1,
         title: 'Original',
       );

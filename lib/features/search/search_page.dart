@@ -19,6 +19,7 @@ import '../../ui/adaptive/adaptive_layout.dart';
 import '../../data/model/models.dart';
 import '../../rust/bridge.dart';
 import '../../services/plugin_discovery.dart';
+import '../../services/provider_selection_preferences.dart';
 import '../../services/workspace_application.dart';
 import '../../services/workspace_page_requests.dart';
 import '../../services/player_service.dart';
@@ -77,8 +78,9 @@ class _SearchPageState extends State<SearchPage> {
   late final WorkspacePageRequests _requests;
   bool _resumeSearch = false, _pendingMore = false;
 
-  String get _selectionKey =>
-      widget.selectLyric ? 'search.lyricSelection.v1' : 'search.selection.v1';
+  String get _selectionKey => widget.selectLyric
+      ? lyricSearchProviderPreferenceKey
+      : searchProviderPreferenceKey;
 
   List<String> get _searchablePlatforms =>
       _discovery.searchablePlatforms(_kind, forLyrics: widget.selectLyric);
@@ -129,14 +131,19 @@ class _SearchPageState extends State<SearchPage> {
     _history = prefs.getStringList('search.history.v1') ?? [];
     if (revision == _selectionRevision) {
       try {
-        final saved = jsonDecode(prefs.getString(_selectionKey) ?? '{}') as Map;
+        final saved = await readSearchProviderPreference(
+          prefs,
+          lyrics: widget.selectLyric,
+        );
+        if (!mounted || !request.current || revision != _selectionRevision)
+          return;
         _kind =
             SearchKind.values
                 .where((k) => k.key == saved['kind'])
                 .firstOrNull ??
             SearchKind.music;
         _platform =
-            _bridge.pluginFor(saved['pluginId']?.toString() ?? '')?.id ?? '';
+            _bridge.pluginFor(saved['providerId']?.toString() ?? '')?.id ?? '';
       } on FormatException {
         // A malformed preference must not block search.
       } on TypeError {
@@ -161,7 +168,7 @@ class _SearchPageState extends State<SearchPage> {
   Future<void> _saveSelection() async {
     final value = jsonEncode({
       'kind': _kind.key,
-      'pluginId': _bridge.pluginFor(_platform)?.id,
+      'providerId': _bridge.pluginFor(_platform)?.id,
     });
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_selectionKey, value);
@@ -358,7 +365,7 @@ class _SearchPageState extends State<SearchPage> {
         if (_seen.add(key)) {
           _items.add(raw);
           if (kind == SearchKind.music) {
-            _tracks.add(Track.fromJson(raw, platform: platform));
+            _tracks.add(Track.fromJson(raw, providerId: platform));
           }
         }
       }
@@ -662,7 +669,7 @@ class _SearchPageState extends State<SearchPage> {
       );
     }
     final entity = MusicEntity(
-      platform: _platform,
+      providerId: _platform,
       kind: _kind,
       raw: _items[index],
     );

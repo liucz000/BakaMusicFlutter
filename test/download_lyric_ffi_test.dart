@@ -38,7 +38,7 @@ void main() {
             .readAsString(),
       ) as List;
       Track track(String lyric) => Track(
-        platform: platform,
+        providerId: platform,
         id: 42,
         title: 'Song',
         raw: {'lyric': lyric, 'translation': '[00:01.00]Sunny day'},

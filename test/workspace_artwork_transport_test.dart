@@ -372,7 +372,7 @@ void main() {
       handler.attachVideo(
         video,
         Track(
-          platform: 'fixture',
+          providerId: 'fixture',
           id: 'v',
           title: 'Video',
           raw: {'mv': 'v', 'coverImg': url(endpoint, 'video-system')},

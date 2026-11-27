@@ -95,15 +95,12 @@ fn position(input: &Value, field: &str) -> i64 {
     input[field].as_i64().unwrap_or(0).max(0)
 }
 fn track_lane(track: &Value) -> Result<Lane, String> {
-    if !track["raw"].is_object() || !track["platform"].is_string() || track["raw"]["id"].is_null() {
-        return Err("invalid queue track".into());
-    }
-    if track["platform"] == "__local_library__" {
-        if ["id", "assetId"].iter().any(|key| {
-            track["raw"][*key]
-                .as_str()
-                .is_none_or(|v| v.trim().is_empty())
-        }) {
+    super::playback_queue::canonical_track(track)?;
+    if track["providerId"] == "__local_library__" {
+        if ["id", "assetId"]
+            .iter()
+            .any(|key| track[*key].as_str().is_none_or(|v| v.trim().is_empty()))
+        {
             return Err("invalid local queue track".into());
         }
         Ok(Lane::Local)
@@ -111,16 +108,85 @@ fn track_lane(track: &Value) -> Result<Lane, String> {
         Ok(Lane::Online)
     }
 }
+
+/// Versions absent/1 stored wrapped queue entries. Interpret only this known
+/// boundary; nested provider data is retained unchanged by the shared codec.
+fn legacy_track(track: &Value) -> Result<Value, String> {
+    use baka_core::entity_snapshot::migrate_legacy;
+    if let Some(raw) = track.get("raw").filter(|_| track.get("id").is_none()) {
+        let owner = track
+            .get("providerId")
+            .or_else(|| track.get("platform"))
+            .and_then(Value::as_str)
+            .ok_or("invalid queue track owner")?;
+        // Check both wrapper aliases as well as metadata owner fields.
+        if track
+            .get("providerId")
+            .zip(track.get("platform"))
+            .is_some_and(|(a, b)| a != b)
+        {
+            return Err("entity_snapshot_conflicting_provider".into());
+        }
+        migrate_legacy(raw, Some(owner))
+    } else {
+        migrate_legacy(track, None)
+    }
+}
+
+fn migrate_saved(value: &mut Value) -> Result<bool, String> {
+    let legacy = match value.get("version") {
+        None | Some(Value::Null) => true,
+        Some(v) if v == 1 => true,
+        Some(v) if v == 2 => false,
+        _ => return Err("queue_unsupported_snapshot_version".into()),
+    };
+    if !legacy {
+        return Ok(false);
+    }
+    let tracks = value["queue"]
+        .as_array()
+        .ok_or("missing tracks")?
+        .iter()
+        .map(legacy_track)
+        .collect::<Result<Vec<_>, _>>()?;
+    value["queue"] = json!(tracks);
+    for field in ["lyricSources", "lyricOffsets", "artworkOverrides"] {
+        let records = value
+            .get(field)
+            .filter(|v| !v.is_null())
+            .map(|records| {
+                records
+                    .as_array()
+                    .ok_or("invalid queue overrides")?
+                    .iter()
+                    .map(|record| {
+                        let mut record = baka_core::entity_snapshot::migrate_legacy(record, None)?;
+                        if field == "lyricSources" && !record["source"].is_null() {
+                            record["source"] = legacy_track(&record["source"])?;
+                        }
+                        Ok(record)
+                    })
+                    .collect::<Result<Vec<_>, String>>()
+            })
+            .transpose()?
+            .unwrap_or_default();
+        value[field] = json!(records);
+    }
+    value["version"] = json!(2);
+    Ok(true)
+}
+
 fn restore(raw: &Value, progress: &Value, local: bool) -> Draft {
     if raw.is_null() {
         return Draft::default();
     }
     let result = (|| -> Result<Draft, String> {
         let text = raw.as_str().ok_or("invalid queue storage")?;
-        let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let mut value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
         if !value.is_object() {
             return Err("invalid queue storage".into());
         }
+        let migrated = migrate_saved(&mut value)?;
         let tracks = value["queue"].as_array().ok_or("missing tracks")?;
         for track in tracks {
             track_lane(track)?;
@@ -145,13 +211,20 @@ fn restore(raw: &Value, progress: &Value, local: bool) -> Draft {
                     .as_i64()
                     .is_some_and(|position| position >= 0)
         });
+        // Read progress using the original checkpoint before invalidating its
+        // acknowledgement. Both migrated drafts must publish canonical bytes.
         Ok(Draft {
             queue,
             position: position(resume.as_ref().unwrap_or(&value), "positionMs"),
-            checkpoint: Checkpoint {
-                acknowledged: checkpoint_id.is_some(),
-                id: checkpoint_id,
-                encoded: None,
+            dirty: migrated,
+            checkpoint: if migrated {
+                Checkpoint::default()
+            } else {
+                Checkpoint {
+                    acknowledged: checkpoint_id.is_some(),
+                    id: checkpoint_id,
+                    encoded: None,
+                }
             },
             ..Draft::default()
         })
@@ -348,6 +421,7 @@ impl Queues {
         if self.managed.is_none() {
             if name == "selectTrack" {
                 let track = &input["track"];
+                super::playback_queue::canonical_track(track)?;
                 let found = self.active.find_track(track);
                 let result = self.active.command(&if let Some(index) = found {
                     json!({"command":"play","index":index})
@@ -421,9 +495,7 @@ impl Queues {
             let track = queue
                 .track_at(index)
                 .ok_or("queue_draft_selection_expired")?;
-            if track["platform"] != expected["platform"]
-                || track["raw"]["id"] != expected["raw"]["id"]
-            {
+            if track["providerId"] != expected["providerId"] || track["id"] != expected["id"] {
                 return Err("queue_draft_selection_expired".into());
             }
         }
@@ -439,8 +511,8 @@ impl Queues {
                 let track = queue.track_at(index).ok_or("queue_invalid_draft_index")?;
                 if let Some(expected) = input.get("expectedTrack") {
                     track_lane(expected)?;
-                    if track["platform"] != expected["platform"]
-                        || track["raw"]["id"] != expected["raw"]["id"]
+                    if track["providerId"] != expected["providerId"]
+                        || track["id"] != expected["id"]
                     {
                         return Err("queue_draft_selection_expired".into());
                     }
@@ -468,7 +540,7 @@ impl Queues {
         };
         if queue
             .current_track()
-            .is_some_and(|track| track["platform"] != "__local_library__")
+            .is_some_and(|track| track["providerId"] != "__local_library__")
             && !online_allowed
             && !inactive_edit
             && matches!(

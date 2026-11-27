@@ -36,8 +36,8 @@ void main() {
       'capabilities': ['search'],
     });
     final playlist = await library.createPlaylist('Preserved');
-    final numeric = Track(platform: 'QQ音乐', id: 42, title: 'Number');
-    final string = Track(platform: 'QQ音乐', id: '42', title: 'String');
+    final numeric = Track(providerId: 'QQ音乐', id: 42, title: 'Number');
+    final string = Track(providerId: 'QQ音乐', id: '42', title: 'String');
     await library.addToPlaylist(playlist, numeric);
     await library.addToPlaylist(playlist, string);
     expect(
@@ -46,8 +46,8 @@ void main() {
     );
     final originalQueue = jsonEncode({
       'queue': [
-        {'platform': 'QQ音乐', 'id': 42, 'title': 'QQ音乐'},
-        {'platform': 'unknown', 'id': '42'},
+        {'providerId': 'QQ音乐', 'kind': 'music', 'id': 42, 'title': 'QQ音乐'},
+        {'providerId': 'unknown', 'kind': 'music', 'id': '42'},
       ],
     });
     SharedPreferences.setMockInitialValues({
@@ -61,7 +61,7 @@ void main() {
     });
     await PluginIdentityMigration.run([provider]);
     final restored = await library.playlistTracks(playlist);
-    expect(restored.map((t) => t.platform).toSet(), {provider.id});
+    expect(restored.map((t) => t.providerId).toSet(), {provider.id});
     expect(restored.map((t) => t.id).toSet(), {42, '42'});
     expect((await db.query('plugin_identity_migration_backup')), hasLength(2));
     final prefs = await SharedPreferences.getInstance();
@@ -70,19 +70,19 @@ void main() {
       originalQueue,
     );
     final queue = jsonDecode(prefs.getString('player.state.v1')!) as Map;
-    expect(queue['queue'][0]['platform'], provider.id);
+    expect(queue['queue'][0]['providerId'], provider.id);
     expect(queue['queue'][0]['title'], 'QQ音乐');
-    expect(queue['queue'][1]['platform'], 'unknown');
+    expect(queue['queue'][1]['providerId'], 'unknown');
     await PluginIdentityMigration.run([provider]);
     expect((await db.query('plugin_identity_migration_backup')), hasLength(2));
 
-    final integral = Track(platform: provider.id, id: 7.0, title: 'Integral');
-    final integer = Track(platform: provider.id, id: 7, title: 'Integer');
+    final integral = Track(providerId: provider.id, id: 7.0, title: 'Integral');
+    final integer = Track(providerId: provider.id, id: 7, title: 'Integer');
     await library.toggleFavorite(integral);
     expect(await library.isFavorite(integer), isTrue);
     expect(
       await library.isFavorite(
-        Track(platform: provider.id, id: '7', title: 'String'),
+        Track(providerId: provider.id, id: '7', title: 'String'),
       ),
       isFalse,
     );
@@ -90,11 +90,11 @@ void main() {
     // Two old owners targeting the same exact new owner must not be merged.
     await library.addToPlaylist(
       playlist,
-      Track(platform: 'old-A', id: 'collision', title: 'A'),
+      Track(providerId: 'old-A', id: 'collision', title: 'A'),
     );
     await library.addToPlaylist(
       playlist,
-      Track(platform: 'old-B', id: 'collision', title: 'B'),
+      Track(providerId: 'old-B', id: 'collision', title: 'B'),
     );
     await prefs.setString(
       'plugins.sources.v1',
@@ -112,7 +112,7 @@ void main() {
     final collided = (await library.playlistTracks(playlist))
         .where((t) => t.id == 'collision')
         .toList();
-    expect(collided.map((t) => t.platform).toSet(), {'old-A', 'old-B'});
+    expect(collided.map((t) => t.providerId).toSet(), {'old-A', 'old-B'});
     expect(
       jsonDecode(prefs.getString('plugins.identityMigration.v2')!)['old-A'],
       isNull,
@@ -122,9 +122,13 @@ void main() {
     // Exercise every uniqueness constraint and keep string IDs separate.
     Future<void> stat(String owner, Object id, int count, int time) async {
       await db.insert('listening_stats', {
-        'platform': owner,
+        'provider_id': owner,
         'track_key': jsonEncode(['music', id]),
-        'track_json': jsonEncode({'platform': owner, 'id': id}),
+        'track_json': jsonEncode({
+          'providerId': owner,
+          'kind': 'music',
+          'id': id,
+        }),
         'play_count': count,
         'listened_ms': count * 1000,
         'last_played_at': time,
@@ -138,9 +142,13 @@ void main() {
       final old = owner == 'legacy-qq';
       for (final table in ['favorites', 'history']) {
         await db.insert(table, {
-          'platform': owner,
+          'provider_id': owner,
           'track_key': jsonEncode(['music', 99]),
-          'track_json': jsonEncode({'platform': owner, 'id': 99}),
+          'track_json': jsonEncode({
+            'providerId': owner,
+            'kind': 'music',
+            'id': 99,
+          }),
           if (table == 'favorites') 'added_at': old ? 100 : 200,
           if (table == 'history') 'played_at': old ? 100 : 200,
         });
@@ -148,9 +156,13 @@ void main() {
       await db.insert('playlist_tracks', {
         'playlist_id': playlist,
         'position': old ? 4 : 9,
-        'platform': owner,
+        'provider_id': owner,
         'track_key': jsonEncode(['music', 99]),
-        'track_json': jsonEncode({'platform': owner, 'id': 99}),
+        'track_json': jsonEncode({
+          'providerId': owner,
+          'kind': 'music',
+          'id': 99,
+        }),
         'manual': old ? 1 : 0,
         'source_keys': jsonEncode([
           jsonEncode([owner, old ? 'old' : 'new']),
@@ -184,7 +196,7 @@ void main() {
     expect(
       await db.query(
         'listening_stats',
-        where: 'platform = ?',
+        where: 'provider_id = ?',
         whereArgs: ['legacy-qq'],
       ),
       hasLength(2),
@@ -198,7 +210,7 @@ void main() {
     });
     var stats = await db.query(
       'listening_stats',
-      where: 'platform = ?',
+      where: 'provider_id = ?',
       whereArgs: [provider.id],
     );
     expect(stats, hasLength(2));
@@ -237,7 +249,7 @@ void main() {
     await PluginIdentityMigration.run([provider]);
     stats = await db.query(
       'listening_stats',
-      where: 'platform = ? AND track_key = ?',
+      where: 'provider_id = ? AND track_key = ?',
       whereArgs: [provider.id, '["music",99]'],
     );
     expect(stats.single['play_count'], 5);
@@ -245,22 +257,22 @@ void main() {
     // Explicit user selection can recover the previously ambiguous old owners.
     await stat('old-A', 99, 1, 400);
     await stat('old-B', 99, 2, 500);
-    await prefs.setString('home.platform.v1', 'old-A');
+    await prefs.setString('home.provider.v2', 'old-A');
     await prefs.setString(
-      'search.selection.v1',
-      jsonEncode({'pluginId': 'old-A'}),
+      'search.selection.v2',
+      jsonEncode({'providerId': 'old-A'}),
     );
     final oldSort =
-        'collection.sort.v1.${jsonEncode(['remote', 'old-A', 'sheet', '42'])}';
+        'collection.sort.v2.${jsonEncode(['remote', 'old-A', 'sheet', '42'])}';
     final newSort =
-        'collection.sort.v1.${jsonEncode(['remote', provider.id, 'sheet', '42'])}';
+        'collection.sort.v2.${jsonEncode(['remote', provider.id, 'sheet', '42'])}';
     await prefs.setString(oldSort, 'custom');
     await prefs.setStringList('$newSort.custom', [
-      jsonEncode([provider.id, 'keep']),
+      jsonEncode([provider.id, 'music', 'keep']),
     ]);
     await prefs.setStringList('$oldSort.custom', [
-      jsonEncode(['old-A', 99]),
-      jsonEncode(['old-A', '99']),
+      jsonEncode(['old-A', 'music', 99]),
+      jsonEncode(['old-A', 'music', '99']),
     ]);
     await db.update(
       'playlists',
@@ -284,7 +296,7 @@ void main() {
     });
     stats = await db.query(
       'listening_stats',
-      where: 'platform = ? AND track_key = ?',
+      where: 'provider_id = ? AND track_key = ?',
       whereArgs: [provider.id, '["music",99]'],
     );
     expect(stats.single['play_count'], 8);
@@ -292,17 +304,17 @@ void main() {
     final explicitMembers = (await library.playlistTracks(playlist))
         .where((track) => track.id == 'collision');
     expect(explicitMembers, hasLength(1));
-    expect(explicitMembers.single.platform, provider.id);
-    expect(prefs.getString('home.platform.v1'), provider.id);
+    expect(explicitMembers.single.providerId, provider.id);
+    expect(prefs.getString('home.provider.v2'), provider.id);
     expect(
-      jsonDecode(prefs.getString('search.selection.v1')!)['pluginId'],
+      jsonDecode(prefs.getString('search.selection.v2')!)['providerId'],
       provider.id,
     );
     expect(prefs.getString(newSort), 'custom');
     expect(prefs.getStringList('$newSort.custom'), [
-      jsonEncode([provider.id, 'keep']),
-      jsonEncode([provider.id, 99]),
-      jsonEncode([provider.id, '99']),
+      jsonEncode([provider.id, 'music', 'keep']),
+      jsonEncode([provider.id, 'music', 99]),
+      jsonEncode([provider.id, 'music', '99']),
     ]);
     final metadata = jsonDecode(
       (await db.query(
@@ -326,7 +338,7 @@ void main() {
     expect(
       (await db.query(
         'listening_stats',
-        where: 'platform = ? AND track_key = ?',
+        where: 'provider_id = ? AND track_key = ?',
         whereArgs: [provider.id, '["music",99]'],
       )).single['play_count'],
       8,
@@ -342,9 +354,13 @@ void main() {
     await db.update(
       'listening_stats',
       {
-        'track_json': jsonEncode({'platform': 'damaged-owner', 'id': '100'}),
+        'track_json': jsonEncode({
+          'providerId': 'damaged-owner',
+          'kind': 'music',
+          'id': '100',
+        }),
       },
-      where: 'platform = ?',
+      where: 'provider_id = ?',
       whereArgs: ['damaged-owner'],
     );
     var rejectedHookCalled = false;
@@ -361,7 +377,7 @@ void main() {
     expect(
       await db.query(
         'listening_stats',
-        where: 'platform = ?',
+        where: 'provider_id = ?',
         whereArgs: ['damaged-owner'],
       ),
       hasLength(1),
@@ -370,12 +386,17 @@ void main() {
     // remain recoverable even though the compatibility backup keeps the first.
     for (final owner in ['reuse-A', 'reuse-B']) {
       await db.rawInsert(
-        'INSERT INTO favorites(rowid,platform,track_key,track_json,added_at) VALUES(?,?,?,?,?)',
+        'INSERT INTO favorites(rowid,provider_id,track_key,track_json,added_at) VALUES(?,?,?,?,?)',
         [
           99999,
           owner,
           '["music",1000]',
-          jsonEncode({'platform': owner, 'id': 1000, 'title': owner}),
+          jsonEncode({
+            'providerId': owner,
+            'kind': 'music',
+            'id': 1000,
+            'title': owner,
+          }),
           1,
         ],
       );

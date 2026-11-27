@@ -32,7 +32,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.input.fixture',s
       final sheet = await bridge.callEntry(plugin.id, '__importMusicSheet', [
         'url',
       ]) as Map;
-      expect(sheet['platform'], plugin.id);
+      expect(sheet['ownerId'], plugin.id);
       expect(sheet['description'], 'Provider description');
       expect(sheet['musicList'], hasLength(1));
       expect(sheet['musicList'][0]['id'], 42);
@@ -41,14 +41,14 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.input.fixture',s
           await bridge.callEntry(plugin.id, '__playById', [' MID ', []]) as Map;
       expect(resolved['track']['id'], 'MID');
       expect(resolved['track']['songmid'], 'MID');
-      expect(resolved['track']['platform'], plugin.id);
+      expect(resolved['track']['providerId'], plugin.id);
       final reused = await bridge.callEntry(plugin.id, '__playById', [
         'MID',
         [resolved['track']],
       ]) as Map;
       expect(reused['queueIndex'], 0);
       expect(reused['track']['id'], 'MID');
-      expect(reused['track']['platform'], plugin.id);
+      expect(reused['track']['providerId'], plugin.id);
       await expectLater(
         bridge.callEntry(plugin.id, '__importMusicSheet', ['empty']),
         throwsA(isA<RustBridgeException>()),
@@ -87,7 +87,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.input.fixture',s
       expect(find.byType(TextField), findsOneWidget);
       expect(
         (await SharedPreferences.getInstance()).getString(
-          'musicInput.importPlugin',
+          'musicInput.importProvider.v2',
         ),
         bridge.pluginCatalog.single.id,
       );

@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   final track = Track(
-    platform: 'qq',
+    providerId: 'qq',
     id: '1',
     title: '烟火里的尘埃',
     artists: const ['郁欢'],
@@ -38,7 +38,7 @@ void main() {
 
   test('cleans illegal characters and dangling separators', () {
     final dirty = Track(
-      platform: 'x',
+      providerId: 'x',
       id: 2,
       title: 'a/b:c',
       artists: const ['x*y'],
@@ -61,7 +61,7 @@ void main() {
 
   test('truncates on grapheme boundary and utf8 byte cap', () {
     final long = Track(
-      platform: 'x',
+      providerId: 'x',
       id: 1,
       title: List.filled(100, '歌').join(),
     );

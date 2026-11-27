@@ -15,7 +15,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late PluginDiscovery discovery;
   const artist = MusicEntity(
-    platform: 'test.artist.fixture',
+    providerId: 'test.artist.fixture',
     kind: SearchKind.artist,
     raw: {'id': 7, 'name': 'Singer', 'singermid': 'KEEP'},
   );
@@ -66,7 +66,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.artist.fixture',
       expect(first.$3.albumCount, 125);
       expect(first.$3.artistSongCount, 603);
       expect(first.$1.single.kind, SearchKind.album);
-      expect(first.$1.single.platform, artist.platform);
+      expect(first.$1.single.providerId, artist.providerId);
       expect(first.$1.single.id, 1);
       final second = await discovery.artistAlbums(songs.$1, first.$4);
       expect(second.$3.albumCount, 125);
@@ -82,7 +82,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.artist.fixture',
     'artist totals stay distinct and reject ambiguous generic works counts',
     () {
       MusicEntity entity(Map<String, dynamic> raw) =>
-          MusicEntity(platform: 'fixture', kind: SearchKind.artist, raw: raw);
+          MusicEntity(providerId: 'fixture', kind: SearchKind.artist, raw: raw);
       expect(entity({'worksNum': 45}).artistSongCount, isNull);
       expect(entity({'albumCount': 45}).trackCount, isNull);
       expect(entity({'songCount': '603', 'albumCount': '45'}).trackCount, 603);
@@ -143,7 +143,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.artist.fixture',
         MaterialApp(
           home: CollectionPage(
             entity: MusicEntity(
-              platform: artist.platform,
+              providerId: artist.providerId,
               kind: artist.kind,
               raw: {...artist.raw, 'noSongTotal': true},
             ),

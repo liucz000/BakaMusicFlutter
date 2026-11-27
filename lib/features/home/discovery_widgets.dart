@@ -254,7 +254,7 @@ class DiscoveryChartTile extends StatelessWidget {
                       Text(
                         entity.description.isEmpty
                             ? RustBridge.instance
-                                      .installedPluginInfo(entity.platform)
+                                      .installedPluginInfo(entity.providerId)
                                       ?.displayName ??
                                   ''
                             : entity.description,

@@ -40,7 +40,7 @@ void main() {
   test('legacy tasks default to audio; video identity and labels survive copy/restore', () {
     final task = DownloadTask(
       id: 'mv:1',
-      track: Track(platform: 'test', id: 1, title: 'MV'),
+      track: Track(providerId: 'test', id: 1, title: 'MV'),
       url: '',
       quality: '1080p_hfr',
       qualityLabel: '1080P 高帧率',
@@ -164,7 +164,7 @@ void main() {
     );
     final platform = bridge.pluginCatalog.single.id;
     Track track(String id) =>
-        Track(platform: platform, id: id, title: id, raw: {'mv': id});
+        Track(providerId: platform, id: id, title: id, raw: {'mv': id});
     final service = await DownloadService.open(
       QualityResolver(bridge, preferredQuality: '128k'),
       bridge,

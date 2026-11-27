@@ -7,7 +7,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Track track(int i, {String platform = 'test'}) =>
-    Track(platform: platform, id: i, title: 'Song $i');
+    Track(providerId: platform, id: i, title: 'Song $i');
 
 void main() {
   for (final brightness in Brightness.values) {

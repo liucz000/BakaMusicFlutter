@@ -5,7 +5,7 @@ void main() {
   MusicEntity entity(
     Map<String, dynamic> raw, {
     SearchKind kind = SearchKind.album,
-  }) => MusicEntity(platform: '平台', kind: kind, raw: raw);
+  }) => MusicEntity(providerId: '平台', kind: kind, raw: raw);
 
   test('album search displays provider date without changing metadata', () {
     final raw = {'artist': '<em>歌手</em>', 'date': ' 2026-09-11 '};

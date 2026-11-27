@@ -27,7 +27,7 @@ void main() {
     final library = _Library()..artwork = 'file:///cache/cover.png';
     final resolver = LocalMediaResolver(library);
     final track = Track(
-      platform: Track.localPlatform,
+      providerId: Track.localProviderId,
       id: 'track',
       title: 'Old',
       artwork: 'https://old.invalid/cover',

@@ -1,4 +1,4 @@
-//! Original platform permits cover initialization, execution and publication.
+//! Original caller permits cover initialization, execution and publication.
 use super::*;
 use baka_core::workspace::{NetworkCapability, Permit};
 use serde::Deserialize;
@@ -12,14 +12,17 @@ struct Envelope {
     permit: Option<Permit>,
 }
 
-pub(super) fn decode(platform: &str, input: &str) -> Result<(Vec<Value>, Option<Permit>), String> {
+pub(super) fn decode(
+    provider_id: &str,
+    input: &str,
+) -> Result<(Vec<Value>, Option<Permit>), String> {
     let value: Value = serde_json::from_str(input).map_err(|e| format!("bad args_json: {e}"))?;
     if value.is_array() {
         return serde_json::from_value(value)
             .map(|args| (args, None))
             .map_err(|e| format!("bad args_json: {e}"));
     }
-    if platform.is_empty() {
+    if provider_id.is_empty() {
         return Err("bad args_json: expected array".into());
     }
     let envelope: Envelope =
@@ -29,7 +32,7 @@ pub(super) fn decode(platform: &str, input: &str) -> Result<(Vec<Value>, Option<
 
 pub(super) fn call(
     engine: &BakaEngine,
-    platform: &str,
+    provider_id: &str,
     entry: &str,
     args: &[Value],
     permit: Option<&Permit>,
@@ -39,16 +42,17 @@ pub(super) fn call(
         .workspace
         .admit_platform(NetworkCapability::Plugin, permit)?;
     let guard = request.guard();
-    let result = engine
-        .rt
-        .block_on(request.run(execute(engine, platform, entry, args, &guard)))?;
+    let result =
+        engine
+            .rt
+            .block_on(request.run(execute(engine, provider_id, entry, args, &guard)))?;
     let json = serde_json::to_string(&result).map_err(|e| e.to_string())?;
     guard.publish(|| to_c_string(json))
 }
 
 async fn execute(
     engine: &BakaEngine,
-    platform: &str,
+    provider_id: &str,
     entry: &str,
     args: &[Value],
     guard: &baka_plugin_host::workspace_transport::WorkspaceRequestGuard,
@@ -71,7 +75,7 @@ async fn execute(
         })?
     };
     if entry == "__musicShare" {
-        let host = if let Some(slot) = hosts.get(platform) {
+        let host = if let Some(slot) = hosts.get(provider_id) {
             Some(slot.get(engine.rt.clone()).await?)
         } else {
             None
@@ -83,9 +87,9 @@ async fn execute(
         .await);
     }
     let host = hosts
-        .get(platform)
+        .get(provider_id)
         .cloned()
-        .ok_or_else(|| format!("provider `{platform}` is not loaded"))?;
+        .ok_or_else(|| format!("provider `{provider_id}` is not loaded"))?;
 
     let slot = host;
 
@@ -151,7 +155,7 @@ async fn execute(
         if args.len() != 1 || !args[0].is_object() {
             return Err("media.video requires one named request".into());
         }
-        super::plugin_media::video(engine, &hosts, &bindings, platform, &args[0], false).await?
+        super::plugin_media::video(engine, &hosts, &bindings, provider_id, &args[0], false).await?
     } else if matches!(entry, "media.resolve" | "media.license") {
         if args.len() != 1 || !args[0].is_object() {
             return Err("plugin capability requires one named request object".into());
@@ -161,7 +165,7 @@ async fn execute(
                 engine,
                 &hosts,
                 &bindings,
-                platform,
+                provider_id,
                 &args[0],
                 std::time::Duration::from_secs(30),
                 guard,
@@ -172,7 +176,7 @@ async fn execute(
                 engine,
                 &hosts,
                 &bindings,
-                platform,
+                provider_id,
                 entry,
                 &args[0],
                 std::time::Duration::from_secs(30),
@@ -183,20 +187,20 @@ async fn execute(
         media_args = vec![named];
         result
     } else if entry == "__importMusicSheet" {
-        music_input::import(&host, platform, args).await?
+        music_input::import(&host, provider_id, args).await?
     } else if entry == "__playById" {
         let music_platform = slot.metadata["id"]
             .as_str()
-            .ok_or("missing plugin platform")?;
+            .ok_or("missing plugin providerId")?;
         music_input::resolve_id(&host, music_platform, args).await?
     } else if entry == "__qualityChoices" {
         quality_request::resolve(&host, args).await?
     } else if entry == "comments.list" {
         comment_request::resolve(&host, args).await?
     } else if entry == "__mvDownloadSource" {
-        super::plugin_media::video(engine,&hosts,&bindings,platform,&serde_json::json!({"entity":args.first().filter(|v|v.is_object()).ok_or("missing video entity")?,"quality":args.get(1)}),true).await?
+        super::plugin_media::video(engine,&hosts,&bindings,provider_id,&serde_json::json!({"entity":args.first().filter(|v|v.is_object()).ok_or("missing video entity")?,"quality":args.get(1)}),true).await?
     } else if entry == "__mvQualityChoices" {
-        super::plugin_media::video_choices(engine, &hosts, &bindings, platform, args).await?
+        super::plugin_media::video_choices(engine, &hosts, &bindings, provider_id, args).await?
     } else {
         if args.len() != 1 || !args[0].is_object() {
             return Err("plugin capability requires one named request object".into());

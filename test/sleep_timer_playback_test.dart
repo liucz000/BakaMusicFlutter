@@ -129,7 +129,7 @@ void main() {
       expect(player.position, const Duration(seconds: 42));
       expect(audio.plays, 0);
       final pending = player.playQueue([
-        Track(platform: 'test', id: 2, title: 'Pending'),
+        Track(providerId: 'test', id: 2, title: 'Pending'),
       ]);
       await resolver.started.future;
       await expire();

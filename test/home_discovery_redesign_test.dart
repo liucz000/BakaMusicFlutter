@@ -412,13 +412,13 @@ playlists:async({tag,cursor},sdk)=>{
     await mount(
       tester,
       page: DiscoveryBrowsePage(
-        platform: platform,
+        providerId: platform,
         session: session,
         isEnd: true,
         initialItems: [
           for (var i = 0; i < 30; i++)
             MusicEntity(
-              platform: platform,
+              providerId: platform,
               kind: SearchKind.sheet,
               raw: {'id': 'wallpaper-$i', 'title': 'Sheet $i'},
             ),
@@ -450,11 +450,11 @@ playlists:async({tag,cursor},sdk)=>{
     await mount(
       tester,
       page: DiscoveryBrowsePage(
-        platform: platform,
+        providerId: platform,
         session: session,
         initialItems: [
           for (final raw in result!.items)
-            MusicEntity(platform: platform, kind: SearchKind.sheet, raw: raw),
+            MusicEntity(providerId: platform, kind: SearchKind.sheet, raw: raw),
         ],
       ),
     );
@@ -500,11 +500,11 @@ playlists:async({tag,cursor},sdk)=>{
     await mount(
       tester,
       page: DiscoveryBrowsePage(
-        platform: platform,
+        providerId: platform,
         session: session,
         initialItems: [
           for (final raw in result!.items)
-            MusicEntity(platform: platform, kind: SearchKind.sheet, raw: raw),
+            MusicEntity(providerId: platform, kind: SearchKind.sheet, raw: raw),
         ],
       ),
     );
@@ -601,11 +601,11 @@ playlists:async({tag,cursor},sdk)=>{
     await mount(
       tester,
       page: DiscoveryBrowsePage(
-        platform: platform,
+        providerId: platform,
         session: session,
         initialItems: [
           MusicEntity(
-            platform: platform,
+            providerId: platform,
             kind: SearchKind.sheet,
             raw: const {'id': 'wallpaper', 'title': 'Wallpaper fixture'},
           ),
@@ -672,7 +672,7 @@ charts:()=>({items:[{id:'chart',title:'Provider chart',type:'chart'}],nextCursor
       });
       await mount(
         tester,
-        page: DiscoveryBrowsePage(platform: providerId, charts: charts),
+        page: DiscoveryBrowsePage(providerId: providerId, charts: charts),
       );
       void expectLabel(String name) {
         expect(
@@ -706,7 +706,7 @@ charts:()=>({items:[{id:'chart',title:'Provider chart',type:'chart'}],nextCursor
           : tester
                 .widget<DiscoverySheetCard>(find.byType(DiscoverySheetCard))
                 .entity;
-      expect(entity.platform, providerId);
+      expect(entity.providerId, providerId);
       expect(entity.id, charts ? 'chart' : 'playlist');
 
       await tester.runAsync(() => install('Renamed provider'));

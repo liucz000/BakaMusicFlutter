@@ -151,7 +151,7 @@ void main() {
               loads++;
               return [
                 for (var i = 0; i < 3000; i++)
-                  Track(platform: 'fixture', id: i, title: 'Song $i'),
+                  Track(providerId: 'fixture', id: i, title: 'Song $i'),
               ];
             },
           ),
@@ -189,7 +189,7 @@ void main() {
     tester,
   ) async {
     addTearDown(tester.view.reset);
-    final track = Track(platform: 'fixture', id: 1, title: 'Song');
+    final track = Track(providerId: 'fixture', id: 1, title: 'Song');
     var loads = 0;
     (Track, String)? selected;
     void open(BuildContext context) async {

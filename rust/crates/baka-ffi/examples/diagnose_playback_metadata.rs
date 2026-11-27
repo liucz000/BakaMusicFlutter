@@ -73,7 +73,7 @@ fn duplicate_metadata() -> Value {
         engine,
         "__playbackResolve",
         json!([{
-            "platform":"test","track":{"id":1},"preferred":"128k","fallback":false
+            "providerId":"test","track":{"providerId":"test","kind":"music","id":1},"preferred":"128k","fallback":false
         }]),
     );
     let calls = call(engine, "count", json!([]));

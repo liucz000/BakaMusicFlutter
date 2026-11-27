@@ -107,11 +107,11 @@ impl CurrentStream {
         self.chain.parse::<u64>().is_ok_and(|v| v > 0)
             && !self.playback_session.is_empty()
             && self.playback_session.len() <= 128
-            && self.track["platform"]
+            && self.track["providerId"]
                 .as_str()
                 .is_some_and(|v| !v.is_empty() && v != "__local_library__")
-            && self.track.as_object().is_some_and(|value| value.len() == 2)
-            && (self.track["id"].is_string() || self.track["id"].is_number())
+            && self.track.as_object().is_some_and(|value| value.len() == 3)
+            && crate::entity_snapshot::canonicalize(&self.track).is_ok()
     }
     fn presentation(&self) -> Value {
         json!({"playbackSession":self.playback_session,"track":self.track})
@@ -857,7 +857,7 @@ mod tests {
             permit.clone(),
             7,
             "player-1".into(),
-            json!({"platform":"test","id":3}),
+            json!({"providerId":"test","kind":"music","id":3}),
         );
         let event = Transition::ContinueStream { stream };
         let prepared = state.prepare(event.clone()).unwrap();
@@ -897,7 +897,7 @@ mod tests {
                         permit.clone(),
                         1,
                         "p".into(),
-                        json!({"platform":"test","id":"track"}),
+                        json!({"providerId":"test","kind":"music","id":"track"}),
                     ),
                 },
             );
@@ -916,7 +916,7 @@ mod tests {
                     permit.clone(),
                     1,
                     "p".into(),
-                    json!({"platform":"test","id":1}),
+                    json!({"providerId":"test","kind":"music","id":1}),
                 ),
             },
         );
@@ -936,7 +936,7 @@ mod tests {
                     permit.clone(),
                     1,
                     "p".into(),
-                    json!({"platform":"test","id":1}),
+                    json!({"providerId":"test","kind":"music","id":1}),
                 ),
             },
         );

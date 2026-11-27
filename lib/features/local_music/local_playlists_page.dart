@@ -561,7 +561,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       snapshot.tracks
           .map(
             (entry) => Track(
-              platform: Track.localPlatform,
+              providerId: Track.localProviderId,
               id: entry.asset.trackId,
               title: entry.metadata?.title ?? tr('未读取标题'),
               artists: entry.metadata?.artists ?? const [],
@@ -646,7 +646,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     }
     await widget.onPlay(
       Track(
-        platform: Track.localPlatform,
+        providerId: Track.localProviderId,
         id: entry.asset.trackId,
         title: entry.metadata?.title ?? tr('未读取标题'),
         artists: entry.metadata?.artists ?? const [],
@@ -669,7 +669,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   Track _memberTrack(LocalPlaylistEntry item) => _playbackTrack(item.track);
 
   Track _playbackTrack(LocalMetadataEntry entry) => Track(
-    platform: Track.localPlatform,
+    providerId: Track.localProviderId,
     id: entry.asset.trackId,
     title: entry.metadata?.title ?? tr('未读取标题'),
     artists: entry.metadata?.artists ?? const [],
@@ -951,9 +951,9 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                             await Navigator.of(context).push(
                               AdaptivePageRoute<void>(
                                 builder: (_) => CollectionPage(
-                                  entity: MusicEntity(
+                                  entity: MusicEntity.local(
                                     kind: SearchKind.sheet,
-                                    platform: Track.localPlatform,
+                                    ownerId: Track.localProviderId,
                                     raw: {
                                       'id': 'local-history',
                                       'title': tr('最近播放'),

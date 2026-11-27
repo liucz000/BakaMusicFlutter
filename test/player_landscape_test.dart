@@ -145,7 +145,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late _PlayingAudioPlayer audio;
   final track = Track(
-    platform: 'test.player.landscape',
+    providerId: 'test.player.landscape',
     id: 1,
     title: 'Long track title / 横屏测试歌曲标题',
     artists: ['Long artist / 演唱者'],
@@ -1014,7 +1014,7 @@ lyrics:{get:async({entity:track})=>({rawLrc:track.lyric??Array.from({length:60},
       await tester.pumpAndSettle();
       expect(opens, 0);
       expect(played.single.id, 'home-track');
-      expect(played.single.platform, Track.localPlatform);
+      expect(played.single.providerId, Track.localProviderId);
       expect(played.single.raw['assetId'], 'home-asset');
       expect(played.single.title, 'Home song');
       library.offline = true;
@@ -1069,7 +1069,7 @@ lyrics:{get:async({entity:track})=>({rawLrc:track.lyric??Array.from({length:60},
       addTearDown(tester.view.reset);
       PlayerCoverSettings.instance.value = PlayerCoverStyle.immersive;
       PlayerService.instance.currentTrack.value = Track(
-        platform: track.platform,
+        providerId: track.providerId,
         id: 98,
         title: 'Overlapping fixture',
         raw: {
@@ -1125,7 +1125,7 @@ lyrics:{get:async({entity:track})=>({rawLrc:track.lyric??Array.from({length:60},
     addTearDown(tester.view.reset);
     PlayerCoverSettings.instance.value = PlayerCoverStyle.immersive;
     PlayerService.instance.currentTrack.value = Track(
-      platform: track.platform,
+      providerId: track.providerId,
       id: 99,
       title: 'Waiting fixture',
       raw: {
@@ -1318,11 +1318,20 @@ lyrics:{get:async({entity:track})=>({rawLrc:track.lyric??Array.from({length:60},
             const ValueKey('immersive-lyrics-favorite'),
           );
           final before = tester.widget<ImmersiveLyricsHeader>(header).favorite;
-          await tester.tap(favorite);
-          await tester.runAsync(() async {
-            await Future<void>.delayed(const Duration(milliseconds: 100));
-          });
-          await tester.pump();
+          final revision = LibraryService.instance.favoritesRevision.value;
+          await tester.runAsync(() => tester.tap(favorite));
+          for (var attempt = 0; attempt < 250; attempt++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            await tester.pump();
+            final value = tester.widget<ImmersiveLyricsHeader>(header);
+            if (LibraryService.instance.favoritesRevision.value > revision &&
+                value.onFavorite != null &&
+                value.favorite == !before) {
+              break;
+            }
+          }
           expect(
             tester.widget<ImmersiveLyricsHeader>(header).favorite,
             !before,
@@ -1412,7 +1421,7 @@ lyrics:{get:async({entity:track})=>({rawLrc:track.lyric??Array.from({length:60},
           {'id': 'artist-b', 'name': 'Artist B', 'avatar': artwork},
         ],
         'album': {'id': 'album-10', 'mid': 'album-mid', 'name': '海风与远方'},
-      }, platform: track.platform);
+      }, providerId: track.providerId);
       player.currentTrack.value = current;
       final operations = [audio.plays, audio.pauses, audio.seeks, audio.stops];
       await mount(tester, const Size(844, 390));

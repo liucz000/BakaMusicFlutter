@@ -443,7 +443,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  String _trackKey(Track? t) => t == null ? '' : '${t.platform}:${t.id}';
+  String _trackKey(Track? t) => t == null ? '' : '${t.providerId}:${t.id}';
 
   void _onTrackChanged() {
     final track = _player.currentTrack.value;

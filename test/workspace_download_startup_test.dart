@@ -74,7 +74,19 @@ void main() {
       request.response.add(payload);
       await request.response.close();
     });
-    final track = Track(platform: 'test.fixture', id: 1, title: 'Restored');
+    final track = Track(
+      providerId: 'test.fixture',
+      id: 1,
+      title: 'Restored',
+      raw: {
+        'customBusinessField': {'id': 'opaque', 'platform': 'opaque platform'},
+        'providerData': {
+          'qualityCode': ['custom', 7],
+          'token': 'temporary secret',
+          'transport': {'url': 'https://temporary.invalid', 'retryHint': 3},
+        },
+      },
+    );
     final task = DownloadTask(
       id: 'restored-task',
       track: track,
@@ -211,11 +223,19 @@ void main() {
     expect(policy.snapshot!.networkAllowed, false);
     expect(runtime.operational, true);
     expect(owner.tasksNotifier.value.single.state, DownloadTaskState.queued);
+    expect(owner.tasksNotifier.value.single.track.raw['customBusinessField'], {
+      'id': 'opaque',
+      'platform': 'opaque platform',
+    });
+    expect(owner.tasksNotifier.value.single.track.raw['providerData'], {
+      'qualityCode': ['custom', 7],
+      'transport': {'retryHint': 3},
+    });
     expect(resolver.calls, 0);
     expect(requests, 0);
     expect(
       await owner.enqueue(
-        Track(platform: 'test.fixture', id: 2, title: 'Blocked'),
+        Track(providerId: 'test.fixture', id: 2, title: 'Blocked'),
       ),
       false,
     );

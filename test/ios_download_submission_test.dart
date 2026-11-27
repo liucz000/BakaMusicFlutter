@@ -109,7 +109,7 @@ void main() {
     });
     expect(
       await service.enqueue(
-        Track(platform: 'org.example.fixture', id: 1, title: 'song'),
+        Track(providerId: 'org.example.fixture', id: 1, title: 'song'),
         quality: '128k',
       ),
       isTrue,

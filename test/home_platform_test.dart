@@ -46,7 +46,7 @@ void main() {
       expect(selected(), 'test.second');
       final id = bridge.pluginFor('test.second')!.id;
       expect(
-        (await SharedPreferences.getInstance()).getString('home.platform.v1'),
+        (await SharedPreferences.getInstance()).getString('home.provider.v2'),
         id,
       );
       await tester.pumpWidget(const SizedBox());

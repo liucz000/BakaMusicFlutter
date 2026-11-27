@@ -9,7 +9,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Track candidate(int id) => Track(
-  platform: 'KG',
+  providerId: 'KG',
   id: id,
   title: '親親表哥 / A long alternative version of this song',
   artists: ['罗大佑'],

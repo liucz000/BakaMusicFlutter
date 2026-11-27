@@ -39,7 +39,8 @@ class NativeCollectionOrder {
     }
   });
 
-  static String identity(Track track) => jsonEncode([track.platform, track.id]);
+  static String identity(Track track) =>
+      jsonEncode([track.providerId, 'music', track.id]);
 
   // Loading a saved order must not block a route animation. Send only identity
   // strings, not thousands of provider metadata maps, and retain Track objects.

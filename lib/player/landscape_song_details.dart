@@ -224,7 +224,7 @@ class _LandscapeSongDetailsState extends State<LandscapeSongDetails> {
     final album = entity == null
         ? null
         : MusicEntity(
-            platform: identity!.platform,
+            providerId: identity!.providerId,
             kind: SearchKind.album,
             raw: entity,
           );
@@ -313,7 +313,7 @@ class _LandscapeSongDetailsState extends State<LandscapeSongDetails> {
     final artwork = entity == null
         ? null
         : MusicEntity(
-            platform: identity!.platform,
+            providerId: identity!.providerId,
             kind: SearchKind.artist,
             raw: entity,
           ).artwork;

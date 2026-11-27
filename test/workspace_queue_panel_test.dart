@@ -179,13 +179,13 @@ void main() {
     await player.clearQueue(workspace: WorkspaceMode.online);
     await player.playQueue([
       Track(
-        platform: Track.localPlatform,
+        providerId: Track.localProviderId,
         id: 'a',
         title: 'Local One',
         raw: {'assetId': 'asset-a'},
       ),
       Track(
-        platform: Track.localPlatform,
+        providerId: Track.localProviderId,
         id: 'b',
         title: 'Local Two',
         raw: {'assetId': 'asset-b'},
@@ -194,7 +194,7 @@ void main() {
     for (var i = 1; i <= 3; i++) {
       await player.insertNext(
         Track(
-          platform: 'test',
+          providerId: 'test',
           id: i,
           title: 'Remote $i',
           artwork: i == 1 ? 'https://example.test/cover' : null,
@@ -424,7 +424,7 @@ void main() {
       expect(player.queueNotifier.value.workspace, WorkspaceMode.local);
       expect(player.workspaceDraft(WorkspaceMode.online).current!.id, 3);
       final receipt = await player.insertNext(
-        Track(platform: 'test', id: 4, title: 'Remote 4'),
+        Track(providerId: 'test', id: 4, title: 'Remote 4'),
       );
       expect(receipt.intoDraft, true);
       expect(
@@ -530,8 +530,8 @@ void main() {
       // through its production edit path; cold-start migration is device proof.
       await policy.unlock(confirmed: true);
       for (final track in [
-        Track(platform: 'test', id: 'legacy-a', title: 'Saved one'),
-        Track(platform: 'test', id: 'legacy-b', title: 'Saved two'),
+        Track(providerId: 'test', id: 'legacy-a', title: 'Saved one'),
+        Track(providerId: 'test', id: 'legacy-b', title: 'Saved two'),
       ]) {
         await player.insertNext(track);
       }
@@ -621,7 +621,7 @@ void main() {
       await player.stop();
       await policy.unlock(confirmed: true);
       await player.insertNext(
-        Track(platform: 'test', id: 'saved-dock', title: 'Saved draft'),
+        Track(providerId: 'test', id: 'saved-dock', title: 'Saved draft'),
       );
       await policy.switchMode(WorkspaceMode.online);
       final plays = audio.plays, installs = audio.sources.length;

@@ -187,7 +187,7 @@ void main() {
       final audio = ControlledAudioPlayer();
       final handler = BakaAudioHandler(audioPlayer: audio);
       final track = Track(
-        platform: 'test',
+        providerId: 'test',
         id: 1,
         title: '歌曲',
         artists: ['歌手'],
@@ -232,7 +232,9 @@ void main() {
       expect(item.artUri, original.artUri);
       expect(item.artHeaders, original.artHeaders);
       expect(item.duration, original.duration);
-      handler.updateTrackMetadata(Track(platform: 'test', id: 1, title: '新歌名'));
+      handler.updateTrackMetadata(
+        Track(providerId: 'test', id: 1, title: '新歌名'),
+      );
       expect(handler.mediaItem.value!.title, '整行歌词');
       handler.setBluetoothLyric(null);
       expect(handler.mediaItem.value!.title, '新歌名');

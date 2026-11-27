@@ -682,7 +682,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         snapshot.tracks
             .map(
               (entry) => Track(
-                platform: Track.localPlatform,
+                providerId: Track.localProviderId,
                 id: entry.asset.trackId,
                 title: entry.metadata?.title ?? tr('未读取标题'),
                 artists: entry.metadata?.artists ?? const [],
@@ -770,7 +770,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       }
       await onPlay(
         Track(
-          platform: Track.localPlatform,
+          providerId: Track.localProviderId,
           id: entry.asset.trackId,
           title: metadata?.title ?? tr('未读取标题'),
           artists: metadata?.artists ?? const [],
@@ -792,7 +792,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   }
 
   Track _playbackTrack(LocalMetadataEntry entry) => Track(
-    platform: Track.localPlatform,
+    providerId: Track.localProviderId,
     id: entry.asset.trackId,
     title: entry.metadata?.title ?? tr('未读取标题'),
     artists: entry.metadata?.artists ?? const [],
@@ -1045,7 +1045,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   );
 
   Track _collectionTrack(LocalMetadataEntry entry) => Track(
-    platform: Track.localPlatform,
+    providerId: Track.localProviderId,
     id: entry.asset.trackId,
     title: entry.metadata?.title ?? tr('未读取标题'),
     artists: entry.metadata?.artists ?? const [],
@@ -1085,7 +1085,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         : [
             for (final item in _index!)
               Track(
-                platform: Track.localPlatform,
+                providerId: Track.localProviderId,
                 id: item['trackId'],
                 title: item['title'] as String,
                 raw: {'assetId': item['assetId']},

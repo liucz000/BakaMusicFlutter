@@ -19,7 +19,7 @@ class LyricSearchProbes {
   var _disposed = false;
 
   Future<LyricText?> load(Track track, {bool retry = false}) {
-    final key = jsonEncode([track.platform, track.toPluginJson()]);
+    final key = jsonEncode([track.providerId, track.toPluginJson()]);
     if (retry) _results.remove(key);
     return _results.putIfAbsent(key, () {
       final lane = _nextLane++ % _lanes.length;

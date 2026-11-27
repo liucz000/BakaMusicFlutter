@@ -166,7 +166,7 @@ void main() {
       });
       final tracks = [
         for (var id = 1; id <= 3; id++)
-          Track(platform: 'test.switch-diagnosis', id: id, title: 'Song $id'),
+          Track(providerId: 'test.switch-diagnosis', id: id, title: 'Song $id'),
       ];
       final initial = service.playQueue(tracks);
       (await resolver.request(0)).succeed();
@@ -336,9 +336,9 @@ void main() {
       (await resolver.request(12)).succeed();
       await pausedId;
       expect(service.currentTrack.value?.id, 'slow-paused');
-      expect(service.currentTrack.value?.platform, 'test.switch-diagnosis');
+      expect(service.currentTrack.value?.providerId, 'test.switch-diagnosis');
       expect(
-        service.currentTrack.value?.toPluginJson()['platform'],
+        service.currentTrack.value?.toPluginJson()['providerId'],
         'test.switch-diagnosis',
       );
       expect(service.queueLength, 4);

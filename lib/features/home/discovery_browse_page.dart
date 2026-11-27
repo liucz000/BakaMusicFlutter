@@ -17,7 +17,7 @@ import 'discovery_widgets.dart';
 class DiscoveryBrowsePage extends StatefulWidget {
   const DiscoveryBrowsePage({
     super.key,
-    required this.platform,
+    required this.providerId,
     this.charts = false,
     this.session,
     this.initialItems = const [],
@@ -25,7 +25,7 @@ class DiscoveryBrowsePage extends StatefulWidget {
     this.isEnd = false,
     this.onSessionChanged,
   });
-  final String platform;
+  final String providerId;
   final bool charts, isEnd;
   final RecommendationSession? session;
   final ValueChanged<RecommendationSession>? onSessionChanged;
@@ -100,7 +100,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
     try {
       final permit = await request.permit();
       if (!mounted || !request.current || generation != _generation) return;
-      if (!_bridge.platforms.contains(widget.platform)) {
+      if (!_bridge.platforms.contains(widget.providerId)) {
         setState(() {
           _items = [];
           _groups = [];
@@ -109,7 +109,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
       }
       if (widget.charts) {
         final page = await _discovery
-            .chartPage(widget.platform, cursor, workspacePermit: permit)
+            .chartPage(widget.providerId, cursor, workspacePermit: permit)
             .timeout(const Duration(seconds: 25));
         if (!mounted || !request.current || generation != _generation) return;
         setState(() {
@@ -130,13 +130,13 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
         final session =
             _session ??
             await _discovery.recommendationTags(
-              widget.platform,
+              widget.providerId,
               workspacePermit: permit,
             );
         if (!mounted || !request.current || generation != _generation) return;
         final result = await _discovery
             .recommendationPage(
-              widget.platform,
+              widget.providerId,
               session.selected,
               cursor,
               workspacePermit: permit,
@@ -153,7 +153,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
             for (final raw in result.items)
               if (seen.add(raw['id']))
                 MusicEntity(
-                  platform: widget.platform,
+                  providerId: widget.providerId,
                   kind: SearchKind.sheet,
                   raw: raw,
                 ),
@@ -235,7 +235,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
                           children: [
                             Text(
                               _bridge
-                                      .installedPluginInfo(widget.platform)
+                                      .installedPluginInfo(widget.providerId)
                                       ?.displayName ??
                                   '',
                               key: const ValueKey('discovery-platform-label'),
@@ -321,7 +321,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
                               itemCount: _groups[index].items.length,
                               itemBuilder: (context, itemIndex) {
                                 final entity = MusicEntity(
-                                  platform: widget.platform,
+                                  providerId: widget.providerId,
                                   kind: SearchKind.sheet,
                                   raw: {
                                     ..._groups[index].items[itemIndex],

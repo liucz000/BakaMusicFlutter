@@ -37,6 +37,26 @@ import 'ios_download_storage.dart';
 import 'native_download_coordinator.dart';
 import '../plugins/plugin_contract.dart' show normalizeEntityId;
 
+Object? _downloadMetadata(Object? value) => switch (value) {
+  Map() => <String, dynamic>{
+    for (final entry in value.entries)
+      if (!const {
+        'url',
+        'headers',
+        'cookie',
+        'token',
+        'ekey',
+        'permit',
+        'lease',
+        'authorization',
+        'signedurl',
+      }.contains(entry.key.toString().toLowerCase()))
+        entry.key.toString(): _downloadMetadata(entry.value),
+  },
+  List() => value.map(_downloadMetadata).toList(),
+  _ => value,
+};
+
 class DownloadAdmissionException implements Exception {
   const DownloadAdmissionException(
     this.code,
@@ -249,18 +269,8 @@ class DownloadTask {
 
   Map<String, dynamic> toJson() => {
     'id': id,
-    'track': <String, dynamic>{
-      ...track.raw,
-      'id': track.id,
-      'title': track.title,
-      'artists': [
-        for (final artist in track.artists) {'name': artist},
-      ],
-      if (track.album != null) 'album': {'name': track.album},
-      if (track.durationMs != null) 'duration': track.durationMs,
-      if (track.artwork != null) 'artwork': track.artwork,
-    },
-    'platform': track.platform,
+    'track': track.toPluginJson(),
+    'providerId': track.providerId,
     'quality': quality,
     if (isVideo) 'kind': 'video',
     if (qualityLabel != null) 'qualityLabel': qualityLabel,
@@ -281,6 +291,23 @@ class DownloadTask {
     bool legacy = false,
   }) {
     final rawTrack = Map<String, dynamic>.from(json['track'] as Map);
+    final providerId = legacy
+        ? rawTrack['providerId'] ?? json['providerId'] ?? json['platform']
+        : rawTrack['providerId'];
+    if (providerId is! String ||
+        providerId.isEmpty ||
+        (rawTrack['providerId'] != null &&
+            rawTrack['providerId'] != providerId) ||
+        (json['providerId'] != null && json['providerId'] != providerId) ||
+        (legacy &&
+            json['platform'] != null &&
+            json['platform'] != providerId) ||
+        (!legacy &&
+            (json.containsKey('platform') ||
+                rawTrack.containsKey('platform') ||
+                rawTrack['kind'] != 'music'))) {
+      throw const FormatException('invalid_download_entity');
+    }
     final stateName = json['state']?.toString() ?? '';
     final state = DownloadTaskState.values.firstWhere(
       (value) => value.name == stateName,
@@ -306,10 +333,7 @@ class DownloadTask {
       throw const FormatException('invalid_generation');
     return DownloadTask(
       id: json['id'].toString(),
-      track: Track.fromJson(
-        rawTrack,
-        platform: json['platform']?.toString() ?? 'local',
-      ),
+      track: Track.fromJson(rawTrack, providerId: providerId),
       url: json['url']?.toString() ?? '',
       quality: json['quality']?.toString() ?? '',
       requestedQuality: json['requestedQuality'] as String?,
@@ -777,7 +801,7 @@ class DownloadService {
 
   String _resourceKey(Track track, {String kind = 'audio', String? quality}) =>
       jsonEncode([
-        track.platform,
+        track.providerId,
         normalizeEntityId(track.id),
         kind,
         if (kind == 'video') quality,
@@ -828,7 +852,7 @@ class DownloadService {
     var queued = 0, skipped = 0, failed = 0;
     for (final track in tracks) {
       try {
-        if (track.platform == '本地') {
+        if (track.providerId == '本地') {
           skipped++;
         } else if (await _enqueueNative(
           track,
@@ -848,31 +872,10 @@ class DownloadService {
     return (queued: queued, skipped: skipped, failed: failed);
   }
 
-  Map<String, dynamic> _safeTrack(Track track) => {
-    'id': normalizeEntityId(track.id),
-    'title': track.title,
-    'artists': [
-      for (final artist in track.artists) {'name': artist},
-    ],
-    if (track.album != null) 'album': {'name': track.album},
-    if (track.artwork != null) 'artwork': track.artwork,
-    if (track.durationMs != null) 'duration': track.durationMs,
-    for (final key in [
-      'hash',
-      'songmid',
-      'album_id',
-      'album_audio_id',
-      'kg_song_id',
-      'encodeSongId',
-      'mvVid',
-      'videoId',
-      'qualities',
-    ])
-      if (track.raw[key] is String ||
-          track.raw[key] is num ||
-          key == 'qualities' && track.raw[key] is Map)
-        key: track.raw[key],
-  };
+  // Native admission validates this safety policy as a second boundary. Keep
+  // unknown business fields while excluding secrets and temporary transport.
+  Map<String, dynamic> _safeTrack(Track track) =>
+      _downloadMetadata(track.toPluginJson()) as Map<String, dynamic>;
 
   Map<String, dynamic> _jobInput(
     Track track, {
@@ -884,7 +887,7 @@ class DownloadService {
     final options = settingsNotifier.value.postprocess;
     return {
       'entity': {
-        'providerId': track.platform,
+        'providerId': track.providerId,
         'kind': 'music',
         'id': normalizeEntityId(track.id),
       },
@@ -1296,7 +1299,7 @@ class DownloadService {
         _liveTracks[id] ??
         Track.fromJson(
           Map<String, dynamic>.from(job['track'] as Map),
-          platform: (job['entity'] as Map)['providerId'] as String,
+          providerId: (job['entity'] as Map)['providerId'] as String,
         );
     _tasks[id] = DownloadTask(
       id: id,
@@ -1422,7 +1425,7 @@ class DownloadService {
       await _dependencyRechecks;
       await _backgroundEventChain;
       if (_running.any(
-        (id) => aliases.containsKey(_tasks[id]?.track.platform),
+        (id) => aliases.containsKey(_tasks[id]?.track.providerId),
       )) {
         throw StateError(tr('请先暂停或取消此来源的下载，等待任务停止后重试'));
       }
@@ -1447,15 +1450,15 @@ class DownloadService {
             Map<String, dynamic>.from(legacy[index] as Map),
             legacy: true,
           );
-          final next = aliases[old.track.platform];
+          final next = aliases[old.track.providerId];
           if (next == null) continue;
-          final track = Track.fromJson(
-            old.track.toPluginJson(),
-            platform: next,
-          );
+          final track = Track.fromJson({
+            ...old.track.toPluginJson(),
+            'providerId': next,
+          }, providerId: next);
           legacyRecords.add({
             'legacyId': '$index:${old.id}',
-            'oldProviderId': old.track.platform,
+            'oldProviderId': old.track.providerId,
             'job': _jobInput(
               track,
               quality: old.requestedQuality ?? old.quality,
@@ -1720,7 +1723,7 @@ class DownloadService {
         final admission = await _bridge.callEntry('', '__downloadAdmission', [
           {
             'taskLease': lease,
-            'providerId': task.track.platform,
+            'providerId': task.track.providerId,
             'kind': task.isVideo ? 'video' : 'audio',
           },
         ]) as Map;
@@ -2185,12 +2188,12 @@ class DownloadService {
       final job = _nativeJobs[task.id];
       if (job?['phase'] != 'blocked') continue;
       final kind = task.isVideo ? 'video' : 'audio';
-      final key = '${task.track.platform}:$kind';
+      final key = '${task.track.providerId}:$kind';
       final snapshot = checked[key] ??= await _bridge.callEntry(
         '',
         '__downloadDependencies',
         [
-          {'providerId': task.track.platform, 'kind': kind},
+          {'providerId': task.track.providerId, 'kind': kind},
         ],
       ) as Map;
       if (snapshot['dependencyRevision'] ==

@@ -110,7 +110,7 @@ void main() {
           (_) async => null,
         );
   });
-  final track = Track(platform: 'test', id: 1, title: 'Song');
+  final track = Track(providerId: 'test', id: 1, title: 'Song');
   final source = MediaSource(
     url: 'https://example.test/audio',
     headers: {'Referer': 'https://example.test'},
@@ -261,7 +261,7 @@ void main() {
           'id': 1,
           'title': 'Song',
           ...metadata,
-        }, platform: 'qq');
+        }, providerId: 'qq');
         final loading = handler.playTrack(searchTrack, source);
         await player.loadStarted.future;
         expect(handler.mediaItem.value?.duration, const Duration(seconds: 269));
@@ -309,7 +309,7 @@ void main() {
       player.loaded.complete(const Duration(minutes: 3));
       await loading;
       handler.updateTrackMetadata(
-        Track(platform: 'test', id: 1, title: 'Updated'),
+        Track(providerId: 'test', id: 1, title: 'Updated'),
       );
       expect(handler.mediaItem.value?.title, 'Updated');
       expect(
@@ -327,7 +327,7 @@ void main() {
     'local media artwork rejects remote metadata and preserves device covers',
     () async {
       Track local(String url) => Track(
-        platform: Track.localPlatform,
+        providerId: Track.localProviderId,
         id: 'local-art',
         title: 'Local',
         artwork: url,
@@ -348,7 +348,7 @@ void main() {
       const remote = 'https://example.test/online.jpg';
       expect(
         artworkUrlForTrack(
-          Track(platform: 'test', id: 1, title: 'Online', artwork: remote),
+          Track(providerId: 'test', id: 1, title: 'Online', artwork: remote),
         ),
         remote,
       );
@@ -467,7 +467,7 @@ void main() {
         ),
       );
       final original = Track(
-        platform: 'test.source-install',
+        providerId: 'test.source-install',
         id: 7,
         title: 'Song',
       );
@@ -505,7 +505,8 @@ void main() {
       ]) as Map;
       expect(prepared['networkAllowed'], false);
       expect((prepared['currentStream'] as Map)['track'], {
-        'platform': original.platform,
+        'providerId': original.providerId,
+        'kind': 'music',
         'id': original.id,
       });
     },

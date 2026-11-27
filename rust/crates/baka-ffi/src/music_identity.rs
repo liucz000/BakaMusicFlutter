@@ -20,6 +20,13 @@ fn text(v: &Value) -> Option<String> {
 fn pick(v: &Value, keys: &[&str]) -> Option<String> {
     keys.iter().find_map(|k| text(&v[*k]))
 }
+fn typed_id(v: &Value, keys: &[&str]) -> Option<Value> {
+    keys.iter().find_map(|key| {
+        baka_core::plugin_contract::EntityId::try_from(v[*key].clone())
+            .ok()
+            .map(Value::from)
+    })
+}
 fn put(m: &mut Map<String, Value>, k: &str, v: &Option<String>) {
     if let Some(v) = v {
         m.insert(k.into(), json!(v));
@@ -65,6 +72,7 @@ const TOP_MID: &[&str] = &[
 struct Artist {
     name: Option<String>,
     id: Option<String>,
+    entity_id: Option<Value>,
     mid: Option<String>,
     avatar: Option<String>,
 }
@@ -79,6 +87,21 @@ fn singer(v: &Value) -> Option<Artist> {
         return None;
     }
     let a = Artist {
+        entity_id: typed_id(
+            v,
+            &[
+                "id",
+                "singerid",
+                "singerId",
+                "singer_id",
+                "singerID",
+                "artistId",
+                "artistid",
+                "artist_id",
+                "author_id",
+                "authorId",
+            ],
+        ),
         name: pick(
             v,
             &["name", "singerName", "artist", "author_name", "authorName"],
@@ -157,6 +180,7 @@ fn artists(v: &Value) -> Vec<Artist> {
         let first = Artist {
             name: text(&v["artist"]),
             id: pick(v, TOP_ID),
+            entity_id: typed_id(v, TOP_ID),
             mid: pick(v, TOP_MID),
             avatar: None,
         };
@@ -165,6 +189,7 @@ fn artists(v: &Value) -> Vec<Artist> {
         }
     } else if !a.iter().any(|a| a.id.is_some() || a.mid.is_some()) {
         a[0].id = pick(v, TOP_ID);
+        a[0].entity_id = typed_id(v, TOP_ID);
         a[0].mid = pick(v, TOP_MID);
     }
     if a.len() == 1 {
@@ -180,6 +205,7 @@ fn artists(v: &Value) -> Vec<Artist> {
                     .map(|i| Artist {
                         name: names.get(i).cloned(),
                         id: ids.get(i).cloned(),
+                        entity_id: ids.get(i).cloned().map(Value::String),
                         mid: if i == 0 { first.mid.clone() } else { None },
                         avatar: if i == 0 { first.avatar.clone() } else { None },
                     })
@@ -212,15 +238,15 @@ fn truthy(v: &Value) -> bool {
 }
 
 pub fn metadata(v: &Value) -> Value {
-    let platform = match &v["platform"] {
+    let provider_id = match &v["providerId"] {
         Value::String(s) => s.clone(),
         Value::Null => String::new(),
         x => text(x).unwrap_or_default(),
     };
     // The host supplies the installed plugin's name separately from its opaque
     // registry ID. Copies are public metadata; navigation must retain the ID.
-    let display_platform = text(&v["platformName"]).unwrap_or_else(|| platform.clone());
-    let navigable = !platform.trim().is_empty() && platform != "本地";
+    let display_name = text(&v["providerName"]).unwrap_or_else(|| provider_id.clone());
+    let navigable = !provider_id.trim().is_empty() && provider_id != "本地";
     let id = pick(v, &["id", "songid", "songId"]);
     let mid = pick(v, &["songmid", "songMid", "mid", "media_mid", "mediaMid"]);
     let hash = pick(v, &["hash", "FileHash", "fileHash"]);
@@ -229,7 +255,10 @@ pub fn metadata(v: &Value) -> Value {
         &["copyrightId", "copyright_id", "contentId", "content_id"],
     );
     let mut song = Map::new();
-    song.insert("platform".into(), json!(display_platform));
+    song.insert("providerId".into(), json!(provider_id));
+    if display_name != provider_id {
+        song.insert("providerName".into(), json!(display_name));
+    }
     put(&mut song, "name", &text(&v["title"]));
     put(&mut song, "id", &id);
     put(&mut song, "mid", &mid);
@@ -249,7 +278,7 @@ pub fn metadata(v: &Value) -> Value {
     let song_title = label(
         &format!(
             "ID: {}",
-            text(&json!(display_platform)).unwrap_or("unknown".into())
+            text(&json!(display_name)).unwrap_or("unknown".into())
         ),
         &p,
     );
@@ -275,8 +304,16 @@ pub fn metadata(v: &Value) -> Value {
     let artist_copy = if a.is_empty() {
         String::new()
     } else if a.iter().any(|a| a.id.is_some() || a.mid.is_some()) {
-        json!({"platform":display_platform,"artists":a.iter().map(artist_row).collect::<Vec<_>>()})
-            .to_string()
+        let mut copy = Map::new();
+        copy.insert("providerId".into(), json!(provider_id));
+        if display_name != provider_id {
+            copy.insert("providerName".into(), json!(display_name));
+        }
+        copy.insert(
+            "artists".into(),
+            json!(a.iter().map(artist_row).collect::<Vec<_>>()),
+        );
+        Value::Object(copy).to_string()
     } else {
         name
     };
@@ -285,14 +322,16 @@ pub fn metadata(v: &Value) -> Value {
         if !navigable { return None; }
         let mid = a.mid.clone().or_else(|| a.id.clone().filter(|s| qq_mid(s)));
         let mut avatar = a.avatar.clone().filter(|s| !s.contains("5639395138885805"));
-        if avatar.is_none() && platform.to_lowercase().contains("qq") && let Some(mid) = mid.as_ref().filter(|s| qq_mid(s)) { avatar = Some(format!("https://y.gtimg.cn/music/photo_new/T001R500x500M000{mid}.jpg")); }
-        let mut entity = json!({"id":id,"name":a.name.as_deref().unwrap_or(""),"platform":platform.trim(),"avatar":avatar.unwrap_or_default()});
+        if avatar.is_none() && provider_id.to_lowercase().contains("qq") && let Some(mid) = mid.as_ref().filter(|s| qq_mid(s)) { avatar = Some(format!("https://y.gtimg.cn/music/photo_new/T001R500x500M000{mid}.jpg")); }
+        let mut entity = json!({"id":a.entity_id.clone().unwrap_or_else(|| json!(id)),"kind":"artist","name":a.name.as_deref().unwrap_or(""),"providerId":provider_id.trim(),"avatar":avatar.unwrap_or_default()});
         if let Some(mid) = mid { entity["singerMID"] = json!(mid); entity["mid"] = json!(mid); }
-        let mut copy = Map::new(); copy.insert("platform".into(),json!(display_platform)); copy.insert("name".into(),json!(a.name.as_deref().unwrap_or(""))); put(&mut copy,"artistId",&a.id); if a.mid != a.id { put(&mut copy,"artistMid",&a.mid); }
+        let mut copy = Map::new(); copy.insert("providerId".into(),json!(provider_id)); if display_name != provider_id { copy.insert("providerName".into(),json!(display_name)); } copy.insert("name".into(),json!(a.name.as_deref().unwrap_or(""))); put(&mut copy,"artistId",&a.id); if a.mid != a.id { put(&mut copy,"artistMid",&a.mid); }
         Some(json!({"title":label(a.name.as_deref().unwrap_or("未知作者"),&pairs(&a.id,&a.mid)),"copy":Value::Object(copy).to_string(),"entity":entity}))
     }).collect();
     let album_id =
         pick(v, &["albumid", "albumId", "album_id", "AlbumID"]).or_else(|| text(&v["album"]["id"]));
+    let album_entity_id = typed_id(v, &["albumid", "albumId", "album_id", "AlbumID"])
+        .or_else(|| typed_id(&v["album"], &["id"]));
     let album_mid =
         pick(v, &["albummid", "albumMid", "album_mid"]).or_else(|| text(&v["album"]["mid"]));
     let album_name = v["album"]
@@ -303,18 +342,21 @@ pub fn metadata(v: &Value) -> Value {
         album_name.clone().unwrap_or_default()
     } else {
         let mut m = Map::new();
-        m.insert("platform".into(), json!(display_platform));
+        m.insert("providerId".into(), json!(provider_id));
+        if display_name != provider_id {
+            m.insert("providerName".into(), json!(display_name));
+        }
         put(&mut m, "album", &album_name);
         put(&mut m, "albumId", &album_id);
         put(&mut m, "albumMid", &album_mid);
         Value::Object(m).to_string()
     };
     let album_entity = album_id.as_ref().or(album_mid.as_ref()).filter(|_| navigable).map(|id| {
-        let mut m = json!({"id":id,"platform":platform.trim(),"title":album_name.as_deref().unwrap_or(""),"description":""});
+        let mut m = json!({"id":album_entity_id.clone().unwrap_or_else(|| json!(id)),"kind":"album","providerId":provider_id.trim(),"title":album_name.as_deref().unwrap_or(""),"description":""});
         if let Some(s) = text(&v["artist"]) { m["artist"] = json!(s); }
         if let Some(s) = text(&v["artwork"]) { m["artwork"] = json!(s); }
         if let Some(mid) = &album_mid { m["albumMID"] = json!(mid); m["albummid"] = json!(mid); }
-        if let Some(id) = &album_id { m["albumId"] = json!(id); } m
+        if let Some(id) = &album_id { m["albumId"] = album_entity_id.clone().unwrap_or_else(|| json!(id)); } m
     });
     json!({"song":{"title":song_title,"copy":Value::Object(song).to_string()},"artist":{"title":format!("作者: {artist_title}"),"copy":artist_copy,"children":children},"album":{"title":format!("专辑: {}",label(album_name.as_deref().unwrap_or("未知专辑"),&pairs(&album_id,&album_mid))),"copy":album_copy,"visible":truthy(&v["album"]),"entity":album_entity}})
 }
@@ -325,7 +367,7 @@ mod tests {
     #[test]
     fn plugin_name_labels_copies_without_changing_navigation_identity() {
         let track = json!({
-            "platform":"registry-id", "platformName":" 网易云音乐 ",
+            "providerId":"registry-id", "providerName":" 网易云音乐 ",
             "id":287398, "title":"我不难过",
             "singerList":[{"id":8326,"name":"孙燕姿"}],
             "album":"未完成", "albumId":100
@@ -339,17 +381,16 @@ mod tests {
             &result["album"]["copy"],
         ] {
             let value: Value = serde_json::from_str(copy.as_str().unwrap()).unwrap();
-            assert_eq!(value["platform"], "网易云音乐");
-            assert!(!copy.as_str().unwrap().contains("registry-id"));
+            assert_eq!(value["providerId"], "registry-id");
         }
         assert_eq!(
-            result["artist"]["children"][0]["entity"]["platform"],
+            result["artist"]["children"][0]["entity"]["providerId"],
             "registry-id"
         );
-        assert_eq!(result["album"]["entity"]["platform"], "registry-id");
+        assert_eq!(result["album"]["entity"]["providerId"], "registry-id");
         for name in [Value::Null, json!("  ")] {
             let mut legacy = track.clone();
-            legacy["platformName"] = name;
+            legacy["providerName"] = name;
             assert_eq!(
                 metadata(&legacy)["song"]["title"],
                 "ID: registry-id (id: 287398)"
@@ -427,8 +468,8 @@ mod share_tests {
     use super::*;
     #[test]
     fn sharing_uses_explicit_provider_metadata_and_never_display_names() {
-        for platform in ["qq", "网易云音乐", "org.bakamusic.wy", "bilibili"] {
-            let track = json!({"platform":platform,"id":42,"title":"Song","artist":"Singer"});
+        for provider_id in ["qq", "网易云音乐", "org.bakamusic.wy", "bilibili"] {
+            let track = json!({"providerId":provider_id,"id":42,"title":"Song","artist":"Singer"});
             assert!(share_payload(&track, None).get("url").is_none());
             assert_eq!(share_payload(&track, None)["message"], "Song - Singer");
         }
@@ -452,12 +493,16 @@ mod share_tests {
         );
         for id in [43, 44] {
             assert_eq!(
-                resolve_share(Some(&host), &json!({"platform":"org.bakamusic.wy","id":id})).await["url"],
+                resolve_share(
+                    Some(&host),
+                    &json!({"providerId":"org.bakamusic.wy","id":id})
+                )
+                .await["url"],
                 Value::Null
             );
         }
         assert_eq!(
-            resolve_share(None, &json!({"platform":"wy","id":1})).await["url"],
+            resolve_share(None, &json!({"providerId":"wy","id":1})).await["url"],
             Value::Null
         );
     }

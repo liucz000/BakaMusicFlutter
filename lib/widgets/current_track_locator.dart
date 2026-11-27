@@ -82,11 +82,12 @@ class _CurrentTrackLocatorState extends State<CurrentTrackLocator> {
     if (index != null) {
       return index >= 0 && index < widget.tracks.length ? index : -1;
     }
-    final identity = (current.platform, current.id);
+    final identity = (current.providerId, current.id);
     if (_lookupIdentity == identity) return _lookupIndex;
     _lookupIdentity = identity;
     return _lookupIndex = widget.tracks.indexWhere(
-      (track) => track.platform == current.platform && track.id == current.id,
+      (track) =>
+          track.providerId == current.providerId && track.id == current.id,
     );
   }
 

@@ -143,3 +143,7 @@ Keep the V2 execution contract strict while admitting original LX documents thro
 ## Independent V2 authoring documentation
 
 Developer tutorials and the installable skill live in the sibling `baka-plugin-dev` repository; the Electron application keeps entry references only. Verify authoring claims against the actual QuickJS host and finished public `baka-plugins/plugins/v2` sources, while internal application design/history stays beside the implementation. Native source admission requires an exact first line without a UTF-8 BOM. The current native storage shim maps a missing `Option<String>` to `undefined` inside a handler even though the top-level JSON bridge can normalize it to `null`; authoring code must normalize missing values with `?? null`, and declarations/fixtures must not mask this difference.
+
+## Versioned application identity storage
+
+Keep one flat canonical entity identity at durable boundaries. Collection SQL ownership and imported remote metadata ownership are distinct; validate aliases only within their modeled boundary. Retain complete pre-upgrade recovery rows, and prove rollback/retry plus typed duplicate coalescing. Android system SQLite can predate column-rename support: preserve rowids, schema objects and AUTOINCREMENT high-water marks when rebuilding tables. Never rewrite opaque nested provider metadata. Current preferences block legacy fallback even when malformed or explicitly default.

@@ -147,7 +147,7 @@ void main() {
     track = LocalMediaResolver.track(entry, title: '重启后保留的歌曲');
     final saved = jsonEncode({
       'queue': [
-        {'platform': track.platform, 'raw': track.toPluginJson()},
+        {'platform': track.providerId, 'raw': track.toPluginJson()},
       ],
       'index': 0,
       'positionMs': 12000,
@@ -334,7 +334,7 @@ void main() {
         await PlayerService.instance.handler.pause();
         final prefs = await SharedPreferences.getInstance();
         final saved = jsonDecode(prefs.getString('player.local.state.v1')!);
-        expect(saved['queue'].single['raw']['assetId'], track.raw['assetId']);
+        expect(saved['queue'].single['assetId'], track.raw['assetId']);
       });
       await runTask(tester, () async {
         expect(await original.length(), 8044);

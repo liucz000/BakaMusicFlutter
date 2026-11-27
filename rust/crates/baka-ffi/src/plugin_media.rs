@@ -387,7 +387,7 @@ mod tests {
         fixture.bind("test.first").unwrap();
         let engine = unsafe { &*fixture.0 };
         let args = [
-            json!({"platform":"cc.baka.qq","track":{"id":"0042","secret":"private"},"preferred":"128k","fallback":true}),
+            json!({"providerId":"cc.baka.qq","track":{"providerId":"cc.baka.qq","kind":"music","id":"0042","secret":"private"},"preferred":"128k","fallback":true}),
         ];
         let first = engine
             .rt
@@ -403,7 +403,7 @@ mod tests {
             true
         );
         let explicit_default = [
-            json!({"platform":"cc.baka.qq","track":{"id":"0042","secret":"private"},"preferred":"128k"}),
+            json!({"providerId":"cc.baka.qq","track":{"providerId":"cc.baka.qq","kind":"music","id":"0042","secret":"private"},"preferred":"128k"}),
         ];
         assert_eq!(
             engine
@@ -413,7 +413,7 @@ mod tests {
             true
         );
         let restricted = [
-            json!({"platform":"cc.baka.qq","track":{"id":"0042","secret":"private"},"preferred":"128k","fallback":false}),
+            json!({"providerId":"cc.baka.qq","track":{"providerId":"cc.baka.qq","kind":"music","id":"0042","secret":"private"},"preferred":"128k","fallback":false}),
         ];
         assert_eq!(
             engine
@@ -429,10 +429,10 @@ mod tests {
             .unwrap();
         assert_eq!(second["cacheHit"], false);
         assert_eq!(second["source"]["url"], "https://example.test/second.mp3");
-        assert_eq!(second["platform"], "cc.baka.qq");
+        assert_eq!(second["providerId"], "cc.baka.qq");
         assert_eq!(second["track"], args[0]["track"]);
         let unavailable = [
-            json!({"platform":"test.missing","track":{"id":42},"preferred":"128k","fallback":true}),
+            json!({"providerId":"test.missing","track":{"providerId":"test.missing","kind":"music","id":42},"preferred":"128k","fallback":true}),
         ];
         assert!(
             engine

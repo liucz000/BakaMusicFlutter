@@ -33,7 +33,11 @@ impl Listening {
         let event = input["event"].as_str().ok_or("missing listening event")?;
         match event {
             "begin" => {
-                self.track = input.get("track").cloned();
+                self.track = input
+                    .get("track")
+                    .filter(|v| !v.is_null())
+                    .map(baka_core::entity_snapshot::canonicalize)
+                    .transpose()?;
                 self.last = position;
                 self.pending = 0;
                 self.playing = input["playing"] == true;
@@ -80,7 +84,7 @@ mod tests {
     #[test]
     fn seek_pause_and_finish_count_only_played_time() {
         let mut s = Listening::default();
-        s.event(&json!({"event":"begin","track":{"id":1},"playing":true}))
+        s.event(&json!({"event":"begin","track":{"providerId":"test.fixture","kind":"music","id":1},"playing":true}))
             .unwrap();
         s.event(&json!({"event":"position","positionMs":1000}))
             .unwrap();

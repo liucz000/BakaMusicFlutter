@@ -27,7 +27,7 @@ void main() {
         ),
       );
       final result = await TrackShareService.share(
-        Track(platform: 'wy', id: 42, title: 'Song', artists: ['A']),
+        Track(providerId: 'wy', id: 42, title: 'Song', artists: ['A']),
       );
       expect(result, TrackShareResult.opened);
       expect(sent, {

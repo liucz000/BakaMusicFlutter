@@ -15,7 +15,13 @@ fn call(engine: *mut BakaEngine, entry: &str, args: Value) -> Value {
         .ok()
         .map(|request| request.guard().cache_scope())
         .filter(|value| value.is_object());
-    let args=if !entry.starts_with("__") && args.as_array().is_some_and(Vec::is_empty) {json!([{}])} else if entry=="recognition.identify" {json!([{"value":args[0]}])} else {args};
+    let args = if !entry.starts_with("__") && args.as_array().is_some_and(Vec::is_empty) {
+        json!([{}])
+    } else if entry == "recognition.identify" {
+        json!([{"value":args[0]}])
+    } else {
+        args
+    };
     let args = if permit.is_some() {
         json!({"args":args,"workspacePermit":permit})
     } else {
@@ -85,7 +91,7 @@ fn playback_resolver_prepares_sixteen_channel_audio_with_software_flac_disabled(
         engine,
         "__playbackResolve",
         json!([{
-            "platform":"test.fixture","track":{"id":1},"preferred":"128k","fallback":false,"softwareFlac":false
+            "providerId":"test.fixture","track":{"providerId":"test.fixture","kind":"music","id":1},"preferred":"128k","fallback":false,"softwareFlac":false
         }]),
     );
     let source = &resolved["source"];
@@ -129,7 +135,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceI
         (Value::Null, "flac"),
         (json!(""), "flac"),
     ] {
-        let request = json!([{"platform":"test.fixture","track":{"id":1,"actual":actual},
+        let request = json!([{"providerId":"test.fixture","track":{"providerId":"test.fixture","kind":"music","id":1,"actual":actual},
             "preferred":"flac","fallback":false}]);
         for hit in [false, true] {
             let resolved = call(engine, "__playbackResolve", request.clone());
@@ -159,8 +165,8 @@ let requested=[]; module.exports={manifest:{apiVersion:2,kind:'provider',id:'tes
             engine,
             "__playbackResolve",
             json!([{
-                "platform":"test.fixture",
-                "track":{"id":quality,"expected":quality,"qualities":{"128k":{}}},
+                "providerId":"test.fixture",
+                "track":{"providerId":"test.fixture","kind":"music","id":quality,"expected":quality,"qualities":{"128k":{}}},
                 "preferred":quality,
                 "fallback":false
             }]),
@@ -231,7 +237,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceI
         resolve_failure(
             address as *mut BakaEngine,
             json!({
-                "platform":"test.fixture","track":{"id":1,"origin":origin},"preferred":"128k","fallback":false,"token":token
+                "providerId":"test.fixture","track":{"providerId":"test.fixture","kind":"music","id":1,"origin":origin},"preferred":"128k","fallback":false,"token":token
             }),
         )
     });
@@ -241,7 +247,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceI
         engine,
         "__playbackResolve",
         json!([{
-            "platform":"test.fixture","track":{"id":2},"preferred":"128k","fallback":false,"token":token
+            "providerId":"test.fixture","track":{"providerId":"test.fixture","kind":"music","id":2},"preferred":"128k","fallback":false,"token":token
         }]),
     );
     assert!(old.join().unwrap().contains("Playback request superseded"));
@@ -258,7 +264,7 @@ let calls=0; module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fix
             qualities:{flac:{size:42,hash:null}},source:{flac:{size:84,url:null}}})},media:{resolve:async({entity:t,quality:q},sdk) =>{
             calls++;
             if(!t.token) throw Error('metadata token required');
-            if(t.id!==42 || t.platform!=='Test' || t.qualities.flac.hash!=='HASH'
+            if(t.id!==42 || t.providerId!=='test.fixture' || t.qualities.flac.hash!=='HASH'
                 || t.source.flac.url!=='https://example.test/original')
                 throw Error('metadata refresh erased playback source fields');
             return {url:'https://example.test/audio.mp3'};
@@ -271,7 +277,7 @@ let calls=0; module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fix
         engine,
         "__playbackResolve",
         json!([{
-            "platform":"test.fixture","track":{"id":42,"platform":"Test",
+            "providerId":"test.fixture","track":{"providerId":"test.fixture","kind":"music","id":42,
                 "qualities":{"flac":{"hash":"HASH"}},
                 "source":{"flac":{"url":"https://example.test/original"}}},
             "preferred":"flac","fallback":false
@@ -315,19 +321,25 @@ fn bound_resolver_retains_context_and_probe_does_not_consume_plugin_budget() {
     let server = native
         .rt
         .spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let manifest=json!({"apiVersion":2,"kind":"provider","id":"cc.baka.qq","sourceId":"qq.v1","name":"Fixture","author":"Tests","version":"1.0.0","capabilities":["media.prepare"],"supportedQualities":["flac","128k"]});
-    let provider="// @baka-provider 2\nmodule.exports={manifest:".to_owned()+&manifest.to_string()+",handlers:{media:{prepare:({entity,quality})=>({owner:entity.id,quality})}}};";
-    let resolver_manifest=json!({"apiVersion":2,"kind":"resolver","id":"test.resolver","sources":["qq.v1"],"name":"Resolver","author":"Tests","version":"1.0.0","capabilities":["media.resolve"]});
-    let resolver="// @baka-provider 2\nmodule.exports={manifest:".to_owned()+&resolver_manifest.to_string()+",handlers:{media:{resolve:({providerId,sourceId,entity,quality,context})=>{if(providerId!=='cc.baka.qq'||sourceId!=='qq.v1'||context.owner!==entity.id||context.quality!==quality)throw Error('binding context lost');return {url:"+&json!(url).to_string()+",quality}}}}};";
+    let manifest = json!({"apiVersion":2,"kind":"provider","id":"cc.baka.qq","sourceId":"qq.v1","name":"Fixture","author":"Tests","version":"1.0.0","capabilities":["media.prepare"],"supportedQualities":["flac","128k"]});
+    let provider = "// @baka-provider 2\nmodule.exports={manifest:".to_owned()
+        + &manifest.to_string()
+        + ",handlers:{media:{prepare:({entity,quality})=>({owner:entity.id,quality})}}};";
+    let resolver_manifest = json!({"apiVersion":2,"kind":"resolver","id":"test.resolver","sources":["qq.v1"],"name":"Resolver","author":"Tests","version":"1.0.0","capabilities":["media.resolve"]});
+    let resolver = "// @baka-provider 2\nmodule.exports={manifest:".to_owned()
+        + &resolver_manifest.to_string()
+        + ",handlers:{media:{resolve:({providerId,sourceId,entity,quality,context})=>{if(providerId!=='cc.baka.qq'||sourceId!=='qq.v1'||context.owner!==entity.id||context.quality!==quality)throw Error('binding context lost');return {url:"
+        + &json!(url).to_string()
+        + ",quality}}}}};";
     let input=CString::new(json!({"plugins":[{"id":"cc.baka.qq","enabled":true,"variables":{},"source":provider},{"id":"test.resolver","enabled":true,"variables":{},"source":resolver}],"bindings":[{"providerId":"cc.baka.qq","resolverId":"test.resolver"}]}).to_string()).unwrap();
-    result(unsafe{reload_plugins_impl(engine,input.as_ptr(),false)}.unwrap());
+    result(unsafe { reload_plugins_impl(engine, input.as_ptr(), false) }.unwrap());
     native.plugin_network.configure(None, true).unwrap();
     let started = Instant::now();
     let resolved = call(
         engine,
         "__playbackResolve",
         json!([{
-            "platform":"cc.baka.qq","track":{"id":1},"preferred":"flac",
+            "providerId":"cc.baka.qq","track":{"providerId":"cc.baka.qq","kind":"music","id":1},"preferred":"flac",
             "fallback":false
         }]),
     );
@@ -357,7 +369,7 @@ let infoStarted=false; module.exports={manifest:{apiVersion:2,kind:'provider',id
         call(
             address as *mut BakaEngine,
             "__musicInfo",
-            json!([{"id":1}]),
+            json!([{"providerId":"test.fixture","kind":"music","id":1}]),
         )
     });
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -370,7 +382,7 @@ let infoStarted=false; module.exports={manifest:{apiVersion:2,kind:'provider',id
         engine,
         "__playbackResolve",
         json!([{
-            "platform":"test.fixture", "track":{"id":1,"title":"Original"},
+            "providerId":"test.fixture", "track":{"providerId":"test.fixture","kind":"music","id":1,"title":"Original"},
             "preferred":"flac", "fallback":false
         }]),
     );
@@ -389,7 +401,8 @@ let infoStarted=false; module.exports={manifest:{apiVersion:2,kind:'provider',id
 fn ffi_requests_do_not_hold_a_global_network_lock() {
     let engine = engine();
     let address = engine as usize;
-    let slow = std::thread::spawn(move || call(address as *mut BakaEngine, "auth.login", json!([])));
+    let slow =
+        std::thread::spawn(move || call(address as *mut BakaEngine, "auth.login", json!([])));
     let deadline = Instant::now() + Duration::from_secs(2);
     while call(engine, "auth.logout", json!([])) != true {
         assert!(Instant::now() < deadline);
@@ -406,8 +419,8 @@ fn ffi_requests_do_not_hold_a_global_network_lock() {
 fn native_prefetch_is_bounded_and_reused_by_next_track() {
     let engine = engine();
     let tracks = json!([
-        {"platform":"test.fixture","raw":{"id":1,"title":"One"}},
-        {"platform":"test.fixture","raw":{"id":2,"title":"Two"}}
+        {"providerId":"test.fixture","kind":"music","id":1,"title":"One"},
+        {"providerId":"test.fixture","kind":"music","id":2,"title":"Two"}
     ]);
     call(
         engine,
@@ -453,7 +466,14 @@ fn concurrent_ffi_results_remain_isolated_across_threads() {
     let workers: Vec<_> = (0..24)
         .map(|n| {
             std::thread::spawn(move || {
-                assert_eq!(call(address as *mut BakaEngine, "recognition.identify", json!([n])), n);
+                assert_eq!(
+                    call(
+                        address as *mut BakaEngine,
+                        "recognition.identify",
+                        json!([n])
+                    ),
+                    n
+                );
             })
         })
         .collect();
@@ -470,8 +490,8 @@ fn local_identity_never_uses_online_resolution_or_prefetch() {
         engine,
         "__playbackQueue",
         json!([{"command":"replace","index":0,"tracks":[
-            {"platform":"test.fixture","raw":{"id":1,"title":"Online"}},
-            {"platform":"__local_library__","raw":{"id":"track","assetId":"asset","title":"Local"}}
+            {"providerId":"test.fixture","kind":"music","id":1,"title":"Online"},
+            {"providerId":"__local_library__","kind":"music","id":"track","assetId":"asset","title":"Local"}
         ]}]),
     );
     let token = call(engine, "__playbackBegin", json!([]));
@@ -487,8 +507,8 @@ fn local_identity_never_uses_online_resolution_or_prefetch() {
     let platform = CString::new("").unwrap();
     let entry = CString::new("__playbackResolve").unwrap();
     let args = CString::new(
-        json!([{"platform":"__local_library__",
-        "track":{"id":"track"},"fallback":true}])
+        json!([{"providerId":"__local_library__",
+        "track":{"providerId":"test.fixture","kind":"music","id":"track"},"fallback":true}])
         .to_string(),
     )
     .unwrap();
@@ -531,7 +551,7 @@ fn resolve_failure(engine: *mut BakaEngine, request: Value) -> String {
 #[test]
 fn workspace_resolution_requires_original_stream_permit_and_scopes_cached_sources() {
     let engine = engine();
-    let mut request = json!({"platform":"test.fixture","track":{"id":1,"title":"Original"},"preferred":"128k","fallback":false});
+    let mut request = json!({"providerId":"test.fixture","track":{"providerId":"test.fixture","kind":"music","id":1,"title":"Original"},"preferred":"128k","fallback":false});
     assert_eq!(
         call(engine, "__playbackResolve", json!([request.clone()]))["cacheHit"],
         false
@@ -605,7 +625,7 @@ fn workspace_revocation_cancels_native_audio_preparation_before_response_headers
     let worker = std::thread::spawn(move || {
         resolve_failure(
             address as *mut BakaEngine,
-            json!({"platform":"test.fixture","track":{"id":1},"preferred":"128k","fallback":false,"softwareFlac":true,"permit":permit}),
+            json!({"providerId":"test.fixture","track":{"providerId":"test.fixture","kind":"music","id":1},"preferred":"128k","fallback":false,"softwareFlac":true,"permit":permit}),
         )
     });
     seen_rx.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -665,7 +685,7 @@ fn managed_ffi_playback_publishes_only_a_revocable_loopback_audio_source() {
     let source = call(
         engine,
         "__playbackResolve",
-        json!([{"platform":"test.fixture","track":{"id":1},
+        json!([{"providerId":"test.fixture","track":{"providerId":"test.fixture","kind":"music","id":1},
         "preferred":"128k","fallback":false,"permit":stream_permit(engine)}]),
     );
     let media = &source["source"];
@@ -813,7 +833,7 @@ fn installed_playback_selects_its_cached_chain_and_releases_only_its_session() {
             .unwrap()
     };
     let first = begin();
-    let request = |token, id, prefetch| json!({"platform":"test.fixture","track":{"id":id},"preferred":"128k","fallback":false,"token":token,"prefetch":prefetch,"permit":stream_permit(engine)});
+    let request = |token, id, prefetch| json!({"providerId":"test.fixture","track":{"providerId":"test.fixture","kind":"music","id":id},"preferred":"128k","fallback":false,"token":token,"prefetch":prefetch,"permit":stream_permit(engine)});
     let current = call(
         engine,
         "__playbackResolve",
@@ -826,7 +846,7 @@ fn installed_playback_selects_its_cached_chain_and_releases_only_its_session() {
         json!([request(first, 2, true)]),
     );
     let other = prefetch["source"]["url"].as_str().unwrap();
-    let identity = json!({"platform":"test.fixture","id":1});
+    let identity = json!({"providerId":"test.fixture","kind":"music","id":1});
     let acknowledgement =
         |token, track: Value, url: &str| json!([{"token":token,"track":track,"url":url}]);
     let continue_command = |op: &str, session: u64| {
@@ -852,7 +872,11 @@ fn installed_playback_selects_its_cached_chain_and_releases_only_its_session() {
         playback_owner_call(
             engine,
             "__playbackInstalled",
-            acknowledgement(first, json!({"platform":"test.fixture","id":2}), &url)
+            acknowledgement(
+                first,
+                json!({"providerId":"test.fixture","kind":"music","id":2}),
+                &url
+            )
         )
         .is_err()
     );
@@ -973,10 +997,10 @@ fn failed_installation_release_rejects_its_late_acknowledgement() {
     let source = call(
         engine,
         "__playbackResolve",
-        json!([{"platform":"test.fixture","track":{"id":1},"preferred":"128k","fallback":false,"token":token,"permit":stream_permit(engine)}]),
+        json!([{"providerId":"test.fixture","track":{"providerId":"test.fixture","kind":"music","id":1},"preferred":"128k","fallback":false,"token":token,"permit":stream_permit(engine)}]),
     );
     playback_owner_call(engine, "__playbackReleased", json!([{"token":token}])).unwrap();
-    assert!(playback_owner_call(engine,"__playbackInstalled",json!([{"token":token,"track":{"platform":"test.fixture","id":1},"url":source["source"]["url"]}])).is_err());
+    assert!(playback_owner_call(engine,"__playbackInstalled",json!([{"token":token,"track":{"providerId":"test.fixture","kind":"music","id":1},"url":source["source"]["url"]}])).is_err());
     unsafe { baka_engine_free(engine) };
 }
 
@@ -991,9 +1015,9 @@ fn concurrent_selection_cannot_leave_a_lease_for_the_previous_installed_song() {
         let source = call(
             engine,
             "__playbackResolve",
-            json!([{"platform":"test.fixture","track":{"id":1},"preferred":"128k","fallback":false,"token":token,"permit":stream_permit(engine)}]),
+            json!([{"providerId":"test.fixture","track":{"providerId":"test.fixture","kind":"music","id":1},"preferred":"128k","fallback":false,"token":token,"permit":stream_permit(engine)}]),
         );
-        playback_owner_call(engine,"__playbackInstalled",json!([{"token":token,"track":{"platform":"test.fixture","id":1},"url":source["source"]["url"]}])).unwrap();
+        playback_owner_call(engine,"__playbackInstalled",json!([{"token":token,"track":{"providerId":"test.fixture","kind":"music","id":1},"url":source["source"]["url"]}])).unwrap();
         let revision = workspace_command(engine, json!({"op":"snapshot"}))["revision"].clone();
         let command = json!([{"version":1,"command":{"op":"commit","revision":revision,"transition":{"type":"continueCurrent","playbackSession":token.as_u64().unwrap().to_string()}}}]);
         let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));

@@ -125,8 +125,10 @@ pub struct Album {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Track {
     pub id: RawId,
-    /// 来源插件的 name（不是 hash）。用于二次请求时路由回同一个插件。
-    pub platform: String,
+    /// Stable provider identity; display names never determine ownership.
+    #[serde(rename = "providerId")]
+    pub provider_id: String,
+    pub kind: String,
     pub title: String,
     #[serde(default)]
     pub artists: Vec<Artist>,

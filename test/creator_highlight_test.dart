@@ -5,7 +5,7 @@ void main() {
   test('album creator highlights are removed for display only', () {
     final raw = <String, dynamic>{'id': 1, 'artist': '<em>测试歌手</em>'};
     final entity = MusicEntity(
-      platform: '酷狗音乐',
+      providerId: '酷狗音乐',
       kind: SearchKind.album,
       raw: raw,
     );

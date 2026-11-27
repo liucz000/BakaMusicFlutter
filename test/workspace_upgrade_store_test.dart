@@ -68,7 +68,7 @@ void main() {
     // An existing library alone still triggers the same generic notice.
     await prefs.remove(WorkspaceUpgradeNoticeStore.preferenceKey);
     await database.database.insert('favorites', {
-      'platform': 'legacy',
+      'provider_id': 'legacy',
       'track_key': '1',
       'track_json': '{}',
       'added_at': 0,

@@ -71,7 +71,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.workspace.fixtur
       List.generate(
         3000,
         (i) => Track(
-          platform: 'test.workspace.fixture',
+          providerId: 'test.workspace.fixture',
           id: i,
           title: 'Song $i',
           artists: ['Artist'],
@@ -85,7 +85,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.workspace.fixtur
     await library.addToPlaylist(
       editId,
       Track(
-        platform: 'test.workspace.fixture',
+        providerId: 'test.workspace.fixture',
         id: 3001,
         title: 'Editable song',
       ),
@@ -187,7 +187,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.workspace.fixtur
     (tester) async {
       addTearDown(tester.view.reset);
       PlayerService.instance.currentTrack.value = Track(
-        platform: 'test.workspace.fixture',
+        providerId: 'test.workspace.fixture',
         id: 0,
         title: 'Song 0',
       );
@@ -311,7 +311,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.workspace.fixtur
           await open(tester, editId);
           final detail = tester.state(find.byType(CollectionPage));
           PlayerService.instance.currentTrack.value = Track(
-            platform: 'test.workspace.fixture',
+            providerId: 'test.workspace.fixture',
             id: 3001,
             title: 'Editable song',
           );
@@ -410,7 +410,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.workspace.fixtur
         showTrackActions(
           context,
           Track(
-            platform: 'test.workspace.fixture',
+            providerId: 'test.workspace.fixture',
             id: 'mv',
             title: 'MV navigation',
             raw: {'mvId': 'navigation'},

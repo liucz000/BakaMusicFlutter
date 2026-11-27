@@ -173,6 +173,9 @@ fn capture(
     Ok(Ok(snapshot))
 }
 pub(super) fn dependencies(engine: &BakaEngine, request: &Value) -> Result<Value, String> {
+    if request.get("platform").is_some() {
+        return Err("download_legacy_provider_alias".into());
+    }
     let provider = request["providerId"].as_str().ok_or("invalid_providerId")?;
     let _operation = engine
         .operation
@@ -188,6 +191,9 @@ pub(super) fn dependencies(engine: &BakaEngine, request: &Value) -> Result<Value
     }
 }
 pub(super) fn admission(engine: &BakaEngine, request: &Value) -> Result<Value, String> {
+    if request.get("platform").is_some() {
+        return Err("download_legacy_provider_alias".into());
+    }
     let lease = request["taskLease"]
         .as_str()
         .ok_or("workspace_download_invalid_lease")?;
@@ -344,7 +350,7 @@ pub(super) fn command_with_budget(
         .map_err(|_| "workspace_download_owner_poisoned")?
         .guard(lease)?;
     root.current_download()?;
-    let platform = request["platform"]
+    let provider_id = request["providerId"]
         .as_str()
         .ok_or("workspace_download_invalid_source")?;
     let kind = request["kind"]
@@ -366,9 +372,17 @@ pub(super) fn command_with_budget(
     if !valid {
         return Err("workspace_download_invalid_source".into());
     }
+    if request.get("platform").is_some() {
+        return Err("download_legacy_provider_alias".into());
+    }
+    let mut args = args.clone();
+    args[0] = baka_core::entity_snapshot::canonicalize(&args[0])?;
+    if args[0]["providerId"] != provider_id {
+        return Err("download_provider_identity_mismatch".into());
+    }
     let preflight = admission(
         engine,
-        &serde_json::json!({"taskLease":lease,"providerId":platform,"kind":kind}),
+        &serde_json::json!({"taskLease":lease,"providerId":provider_id,"kind":kind}),
     )?;
     if preflight["ok"] != true {
         return Err(preflight["error"]["code"]
@@ -399,7 +413,7 @@ pub(super) fn command_with_budget(
                 resolver,
                 bindings,
                 kind,
-                args,
+                &args,
                 &root,
                 snapshot.clone(),
             ),
@@ -611,7 +625,7 @@ mod snapshot_tests {
             .snapshot(&lease)
             .unwrap();
         assert!(Arc::ptr_eq(frozen.resolver.as_ref().unwrap(), &first));
-        assert_eq!(command(engine,&json!({"taskLease":lease,"platform":"cc.baka.qq","kind":"audio","args":[{"id":1},"128k"]})).unwrap_err(),"download_dependency_changed");
+        assert_eq!(command(engine,&json!({"taskLease":lease,"providerId":"cc.baka.qq","kind":"audio","args":[{"providerId":"cc.baka.qq","kind":"music","id":1},"128k"]})).unwrap_err(),"download_dependency_changed");
         // Repeated admission must not silently replace the frozen first binding.
         assert_eq!(
             admission(engine, &request).unwrap_err(),

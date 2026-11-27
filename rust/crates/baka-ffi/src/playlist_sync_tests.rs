@@ -9,8 +9,8 @@ use std::{
 struct Engine(*mut BakaEngine);
 impl Engine {
     fn new() -> Self {
-        let script="// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:['search']},handlers:{search:()=>({items:[],nextCursor:null})}}";
-        let source=CString::new(json!({"test.fixture":script}).to_string()).unwrap();
+        let script = "// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:['search']},handlers:{search:()=>({items:[],nextCursor:null})}}";
+        let source = CString::new(json!({"test.fixture":script}).to_string()).unwrap();
         let engine = Self(unsafe { baka_engine_new(source.as_ptr()) });
         assert!(!engine.0.is_null());
         let catalog = unsafe { baka_plugin_catalog(engine.0) };
@@ -60,11 +60,11 @@ impl Drop for Engine {
     }
 }
 fn invoke(engine: *mut BakaEngine, entry: &str, args: Value) -> Result<Value, String> {
-    let platform = CString::new("").unwrap();
+    let provider_id = CString::new("").unwrap();
     let entry = CString::new(entry).unwrap();
     let args = CString::new(args.to_string()).unwrap();
     let output =
-        unsafe { crate::call_impl(engine, platform.as_ptr(), entry.as_ptr(), args.as_ptr()) }?;
+        unsafe { crate::call_impl(engine, provider_id.as_ptr(), entry.as_ptr(), args.as_ptr()) }?;
     let text = unsafe { CString::from_raw(output) };
     serde_json::from_str(text.to_str().unwrap()).map_err(|e| e.to_string())
 }
@@ -85,18 +85,18 @@ impl Database {
             .unwrap()
             .to_owned();
         let db = Connection::open(&path).unwrap();
-        db.execute_batch("PRAGMA user_version=6; CREATE TABLE playlists(id TEXT PRIMARY KEY, metadata_json TEXT); CREATE TABLE playlist_tracks(rowid_index INTEGER PRIMARY KEY AUTOINCREMENT,playlist_id TEXT,platform TEXT,track_key TEXT,track_json TEXT,position INTEGER,manual INTEGER,source_keys TEXT,UNIQUE(playlist_id,platform,track_key));").unwrap();
+        db.execute_batch("PRAGMA user_version=7; CREATE TABLE playlists(id TEXT PRIMARY KEY, metadata_json TEXT); CREATE TABLE playlist_tracks(rowid_index INTEGER PRIMARY KEY AUTOINCREMENT,playlist_id TEXT,provider_id TEXT,track_key TEXT,track_json TEXT,position INTEGER,manual INTEGER,source_keys TEXT,UNIQUE(playlist_id,provider_id,track_key));").unwrap();
         db.execute(
             "INSERT INTO playlists VALUES ('playlist',?1)",
             [json!({"importSources":[source()]}).to_string()],
         )
         .unwrap();
-        db.execute("INSERT INTO playlist_tracks(playlist_id,platform,track_key,track_json,position,manual,source_keys) VALUES ('playlist','test.fixture','[\"music\",1]',?1,0,0,?2)",params!["{\"id\":1,\"title\":\"Original\"}",json!([json!(["test.fixture","https://fixture/list"]).to_string()]).to_string()]).unwrap();
-        db.execute("INSERT INTO playlist_tracks(playlist_id,platform,track_key,track_json,position,manual,source_keys) VALUES ('playlist','test.fixture','[\"music\",\"manual\"]',?1,1,1,'[]')",["{\"id\":\"manual\",\"title\":\"Pinned\"}"]).unwrap();
+        db.execute("INSERT INTO playlist_tracks(playlist_id,provider_id,track_key,track_json,position,manual,source_keys) VALUES ('playlist','test.fixture','[\"music\",1]',?1,0,0,?2)",params!["{\"providerId\":\"test.fixture\",\"kind\":\"music\",\"id\":1,\"title\":\"Original\"}",json!([json!(["test.fixture","https://fixture/list"]).to_string()]).to_string()]).unwrap();
+        db.execute("INSERT INTO playlist_tracks(playlist_id,provider_id,track_key,track_json,position,manual,source_keys) VALUES ('playlist','test.fixture','[\"music\",\"manual\"]',?1,1,1,'[]')",["{\"providerId\":\"test.fixture\",\"kind\":\"music\",\"id\":\"manual\",\"title\":\"Pinned\"}"]).unwrap();
         Self { _dir: dir, path }
     }
     fn input(&self, session: &str) -> Value {
-        json!({"version":1,"session":session,"database":self.path,"playlist":"playlist","sources":[source()],"snapshots":[{"source":source(),"musicList":[{"platform":"test.fixture","id":2,"title":"Updated"}]}]})
+        json!({"version":1,"session":session,"database":self.path,"playlist":"playlist","sources":[source()],"snapshots":[{"source":source(),"musicList":[{"providerId":"test.fixture","kind":"music","id":2,"title":"Updated"}]}]})
     }
     fn rows(&self) -> Vec<(i64, String, String, i64)> {
         let db = Connection::open(&self.path).unwrap();
@@ -166,8 +166,14 @@ fn playlist_sync_native_commit_retains_pins_rows_and_noop_bytes() {
     assert_eq!(plan["removed"], 1);
     let after = db.rows();
     assert_eq!(after.len(), 2);
-    assert_eq!(after.iter().find(|r| r.1 == json!(["music","manual"]).to_string()).unwrap(), &before[1]);
-    assert!(after.iter().any(|r| r.1 == json!(["music",2]).to_string()));
+    assert_eq!(
+        after
+            .iter()
+            .find(|r| r.1 == json!(["music", "manual"]).to_string())
+            .unwrap(),
+        &before[1]
+    );
+    assert!(after.iter().any(|r| r.1 == json!(["music", 2]).to_string()));
     assert!(invoke(engine.0, "__playlistSyncCommit", json!([db.input(&id)])).is_err());
     let input = db.input(&engine.begin());
     let plan = invoke(engine.0, "__playlistSyncCommit", json!([input])).unwrap();

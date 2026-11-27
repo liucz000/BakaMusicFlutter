@@ -99,7 +99,7 @@ class BakaAudioHandler extends BaseAudioHandler {
   List<Track>? _systemQueueSource;
 
   static String systemMediaId(Track track) =>
-      'baka:${Uri.encodeComponent(track.platform)}:${Uri.encodeComponent(track.id.toString())}';
+      'baka:${Uri.encodeComponent(track.providerId)}:${Uri.encodeComponent(track.id.toString())}';
 
   void publishSystemQueue(List<Track> tracks, int index) {
     if (!identical(_systemQueueSource, tracks)) {
@@ -243,7 +243,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     final value = video.player?.value;
     final duration = value?.isInitialized == true ? value!.duration : null;
     final id =
-        'video:${track.platform}:${track.raw['videoId'] ?? track.raw['mv'] ?? track.id}';
+        'video:${track.providerId}:${track.raw['videoId'] ?? track.raw['mv'] ?? track.id}';
     final previous = mediaItem.value;
     if (previous?.id != id || previous?.duration != duration) {
       final artwork = track.isLocal
@@ -254,7 +254,7 @@ class BakaAudioHandler extends BaseAudioHandler {
           id: id,
           title: track.title,
           artist: track.artists.join(', '),
-          album: track.album ?? track.platform,
+          album: track.album ?? track.providerId,
           artUri: artwork == null ? null : Uri.tryParse(artwork),
           artHeaders: kArtworkRequestHeaders,
           duration: duration,
@@ -542,7 +542,7 @@ class BakaAudioHandler extends BaseAudioHandler {
         title: _bluetoothLyric ?? track.title,
         extras: {...?item.extras, '_bakaOriginalTitle': track.title},
         artist: track.artists.join(', '),
-        album: track.album ?? track.platform,
+        album: track.album ?? track.providerId,
         artUri: _artworkUri(track),
         artHeaders: kArtworkRequestHeaders,
       ),
@@ -571,7 +571,7 @@ class BakaAudioHandler extends BaseAudioHandler {
       extras: {'_bakaOriginalTitle': track.title},
       title: track.title,
       artist: track.artists.join(', '),
-      album: track.album ?? track.platform,
+      album: track.album ?? track.providerId,
       artUri: _artworkUri(track),
       artHeaders: kArtworkRequestHeaders,
       duration: track.durationMs == null || track.durationMs! <= 0
@@ -1163,7 +1163,7 @@ class PlayerService {
         !_needsSelectedSource &&
         _pendingPlaybackToken == null &&
         lease.playbackSession == _nativePlayToken?.toString() &&
-        lease.platform == track.platform &&
+        lease.providerId == track.providerId &&
         lease.trackId == track.id;
   }
 
@@ -1316,11 +1316,11 @@ class PlayerService {
     // Native queues were converted in place, including inactive workspace drafts.
     _queueCommand('snapshot');
     Track? updated(Track? track) {
-      if (track == null || !aliases.containsKey(track.platform)) return track;
-      return Track.fromJson(
-        track.toPluginJson(),
-        platform: aliases[track.platform]!,
-      );
+      if (track == null || !aliases.containsKey(track.providerId)) return track;
+      return Track.fromJson({
+        ...track.toPluginJson(),
+        'providerId': aliases[track.providerId]!,
+      }, providerId: aliases[track.providerId]!);
     }
 
     currentTrack.value = updated(currentTrack.value);
@@ -1424,14 +1424,16 @@ class PlayerService {
   int lyricOffsetFor(Track track) =>
       RustBridge.instance.playbackQueue({
             'command': 'lyricOffsetGet',
-            'platform': track.platform,
+            'providerId': track.providerId,
+            'kind': 'music',
             'id': track.id,
           })['offsetMs']
           as int;
 
   Future<void> setLyricOffset(Track track, int offsetMs) async {
     _queueCommand('lyricOffset', {
-      'platform': track.platform,
+      'providerId': track.providerId,
+      'kind': 'music',
       'id': track.id,
       'offsetMs': offsetMs,
     });
@@ -1440,17 +1442,18 @@ class PlayerService {
 
   Future<void> updateLyricSource(Track track, Track? source) async {
     _queueCommand('lyricSource', {
-      'platform': track.platform,
+      'providerId': track.providerId,
+      'kind': 'music',
       'id': track.id,
       'source': source == null ? null : _nativeTrack(source),
     });
     lyricSourceRevision.value++;
     final current = currentTrack.value;
-    if (current?.platform == track.platform && current?.id == track.id) {
+    if (current?.providerId == track.providerId && current?.id == track.id) {
       final resolved = resolvedTrack.value ?? current!;
       resolvedTrack.value = Track.fromJson(
         resolved.toPluginJson(),
-        platform: resolved.platform,
+        providerId: resolved.providerId,
       );
     }
     await _persist();
@@ -1462,7 +1465,8 @@ class PlayerService {
     bool reset = false,
   }) async {
     _queueCommand(reset ? 'artworkReset' : 'artwork', {
-      'platform': track.platform,
+      'providerId': track.providerId,
+      'kind': 'music',
       'id': track.id,
       'artwork': url,
     });
@@ -1473,7 +1477,7 @@ class PlayerService {
           : handler.mediaItem.value;
       final current = currentTrack.value!;
       if (item != null &&
-          current.platform == track.platform &&
+          current.providerId == track.providerId &&
           current.id == track.id) {
         handler.publishMusicMediaItem(
           item.copyWith(artUri: _artworkUri(current)),
@@ -1502,7 +1506,8 @@ class PlayerService {
                           for (final track in _queue)
                             {
                               ...track.toPluginJson(),
-                              'platform': track.platform,
+                              'providerId': track.providerId,
+                              'kind': 'music',
                             },
                         ],
                       ])
@@ -1512,10 +1517,10 @@ class PlayerService {
       if (token != _playToken) return;
       final track = Track.fromJson(
         (result['track'] as Map).cast<String, dynamic>(),
-        platform: pluginId,
+        providerId: pluginId,
       );
       final existing = _queue.indexWhere(
-        (t) => t.platform == pluginId && t.id == track.id,
+        (t) => t.providerId == pluginId && t.id == track.id,
       );
       if (workspaceQueues) {
         _queueCommand('selectTrack', {'track': _nativeTrack(track)});
@@ -1615,10 +1620,7 @@ class PlayerService {
     return PlayerQueueSnapshot(
       tracks: [
         for (final item in state['tracks'] as List)
-          Track.fromJson(
-            (item['raw'] as Map).cast<String, dynamic>(),
-            platform: item['platform'] as String,
-          ),
+          Track.fromSnapshot((item as Map).cast<String, dynamic>()),
       ],
       currentIndex: state['index'] as int,
       workspace: mode,
@@ -2146,10 +2148,7 @@ class PlayerService {
     });
     if (result == null) return;
     final item = result['track'] as Map;
-    final track = Track.fromJson(
-      (item['raw'] as Map).cast<String, dynamic>(),
-      platform: item['platform'] as String,
-    );
+    final track = Track.fromSnapshot(item.cast<String, dynamic>());
     final milliseconds = result['milliseconds'] as int;
     _statsWriteTail = _statsWriteTail.then((_) async {
       try {
@@ -2160,10 +2159,7 @@ class PlayerService {
     });
   }
 
-  static Map<String, dynamic> _nativeTrack(Track track) => {
-    'platform': track.platform,
-    'raw': track.toPluginJson(),
-  };
+  static Map<String, dynamic> _nativeTrack(Track track) => track.toPluginJson();
 
   String _queueCommand(String command, [Map<String, dynamic> args = const {}]) {
     final state = RustBridge.instance.playbackQueue({
@@ -2191,10 +2187,7 @@ class PlayerService {
     if (tracks != null) {
       _queue = List<Track>.unmodifiable(
         tracks.map(
-          (item) => Track.fromJson(
-            (item['raw'] as Map).cast<String, dynamic>(),
-            platform: item['platform'] as String,
-          ),
+          (item) => Track.fromSnapshot((item as Map).cast<String, dynamic>()),
         ),
       );
     }

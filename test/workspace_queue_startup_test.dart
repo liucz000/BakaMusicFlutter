@@ -85,6 +85,31 @@ class _Resolver extends QualityResolver {
   }
 }
 
+void _expectMigratedDraft(String? actual, String? previous) {
+  final old = jsonDecode(previous!) as Map;
+  final current = jsonDecode(actual!) as Map;
+  expect(current['version'], 2);
+  expect(current['checkpointId'], isA<String>());
+  expect(current['queue'], [
+    for (final item in old['queue'] as List)
+      if (item['raw'] is Map)
+        {...item['raw'] as Map, 'providerId': item['platform'], 'kind': 'music'}
+      else
+        item,
+  ]);
+  for (final key in ['index', 'positionMs', 'loopMode', 'shuffle']) {
+    expect(
+      current[key],
+      old[key] ??
+          (key == 'loopMode'
+              ? 'off'
+              : key == 'shuffle'
+              ? false
+              : 0),
+    );
+  }
+}
+
 void main() {
   runWorkspaceQueueStartupTest();
 }
@@ -103,7 +128,7 @@ void runWorkspaceQueueStartupTest({
       final local = jsonEncode({
         'queue': [
           {
-            'platform': Track.localPlatform,
+            'platform': Track.localProviderId,
             'raw': {
               'id': 'local-track',
               'assetId': 'local-asset',
@@ -201,7 +226,7 @@ void runWorkspaceQueueStartupTest({
         jsonDecode(prefs.getString(ownerKey)!)['positionMs'],
         savedPosition.inMilliseconds,
       );
-      expect(prefs.getString(otherKey), otherDraft);
+      _expectMigratedDraft(prefs.getString(otherKey), otherDraft);
       if (online) await policy.switchMode(WorkspaceMode.online);
       expect(player.currentTrack.value!.id, localOwner ? 'local-track' : 2);
       expect(player.position, savedPosition);
@@ -237,7 +262,7 @@ void runWorkspaceQueueStartupTest({
         expect(player.currentTrack.value!.id, 'local-track');
         expect(player.queueNotifier.value.tracks, hasLength(1));
         expect(player.position, savedPosition);
-        expect(prefs.getString(otherKey), otherDraft);
+        _expectMigratedDraft(prefs.getString(otherKey), otherDraft);
         return;
       } else {
         resolver.gate.complete();
@@ -270,7 +295,7 @@ void runWorkspaceQueueStartupTest({
         )['workspace'],
         owner.name,
       );
-      expect(prefs.getString(otherKey), otherDraft);
+      _expectMigratedDraft(prefs.getString(otherKey), otherDraft);
     },
   );
 }

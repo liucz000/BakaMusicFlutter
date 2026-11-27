@@ -745,7 +745,10 @@ mod tests {
         let prefetch_task =
             tokio::spawn(prefetch.run(std::future::pending::<Result<(), String>>()));
         let stream = guard
-            .current_stream("player-1".into(), json!({"platform":"test","id":1}))
+            .current_stream(
+                "player-1".into(),
+                json!({"providerId":"test","kind":"music","id":1}),
+            )
             .unwrap();
         transition(&gate, json!({"type":"continueStream","stream":stream}));
         assert!(!gate.allowed());
@@ -812,13 +815,19 @@ mod tests {
             .admit(NetworkCapability::Stream)
             .unwrap()
             .guard()
-            .current_stream("player".into(), json!({"platform":"test","id":1}))
+            .current_stream(
+                "player".into(),
+                json!({"providerId":"test","kind":"music","id":1}),
+            )
             .unwrap();
         let revision = command(&gate, json!({"op":"snapshot"}))["revision"].clone();
         assert!(gate.command(json!({"version":1,"command":{"op":"prepare","transition":{"type":"continueStream","stream":foreign}}})).is_err());
         let guard = gate.admit(NetworkCapability::Stream).unwrap().guard();
         let stream = guard
-            .current_stream("player".into(), json!({"platform":"test","id":1}))
+            .current_stream(
+                "player".into(),
+                json!({"providerId":"test","kind":"music","id":1}),
+            )
             .unwrap();
         drop(guard);
         assert!(gate.command(json!({"version":1,"command":{"op":"commit","revision":revision,"transition":{"type":"continueStream","stream":stream}}})).is_err());

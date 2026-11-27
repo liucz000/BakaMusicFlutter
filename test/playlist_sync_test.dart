@@ -97,12 +97,12 @@ void main() {
     expect(
       await library.addToPlaylist(
         id,
-        Track.fromJson({'id': 1}, platform: plugin),
+        Track.fromJson({'id': 1}, providerId: plugin),
       ),
       isFalse,
     );
     await library.addTracksToPlaylist(id, [
-      Track.fromJson({'id': 'manual'}, platform: plugin),
+      Track.fromJson({'id': 'manual'}, providerId: plugin),
     ]);
     await snapshot([3, '3']);
     final first = library.syncImportedPlaylist(id);

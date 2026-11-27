@@ -30,16 +30,18 @@ List<Map<String, Object?>> _encodeImportedPlaylistRows(
 ) => [
   for (final item in (sheet['musicList'] as List).cast<Map>())
     {
-      'platform': sheet['platform'] as String,
+      'provider_id': item['providerId'] as String,
       'track_key': jsonEncode(['music', normalizeEntityId(item['id'])]),
-      'track_json': jsonEncode(item),
+      'track_json': jsonEncode(
+        Track.fromSnapshot(Map<String, dynamic>.from(item)).toPluginJson(),
+      ),
     },
 ];
 
 List<Map<String, Object?>> _encodePlaylistTrackRows(List<Track> tracks) => [
   for (final track in tracks)
     {
-      'platform': track.platform,
+      'provider_id': track.providerId,
       'track_key': jsonEncode(['music', normalizeEntityId(track.id)]),
       'track_json': jsonEncode(track.toPluginJson()),
     },
@@ -58,10 +60,7 @@ List<Map<String, dynamic>> _cloudBackupSheets(
           : [
               for (final item
                   in (sheet['musicList'] as List).cast<Map<String, dynamic>>())
-                Track.fromJson(
-                  item,
-                  platform: item['platform'].toString(),
-                ).toPluginJson(),
+                Track.fromSnapshot(item).toPluginJson(),
             ],
     },
 ];
@@ -69,7 +68,7 @@ List<Map<String, dynamic>> _cloudBackupSheets(
 class PlaylistSummary {
   PlaylistSummary({
     required this.id,
-    required this.platform,
+    required this.ownerId,
     required this.title,
     required this.trackCount,
     required this.createdAt,
@@ -78,7 +77,7 @@ class PlaylistSummary {
   });
 
   final String id;
-  final String platform;
+  final String ownerId;
   final String title;
   final int trackCount;
   final int createdAt;
@@ -169,8 +168,8 @@ class LibraryService {
     while (true) {
       final rows = await _database.query(
         'favorites',
-        where: 'platform = ? AND track_key > ?',
-        whereArgs: [Track.localPlatform, cursor],
+        where: 'provider_id = ? AND track_key > ?',
+        whereArgs: [Track.localProviderId, cursor],
         orderBy: 'track_key',
         limit: 100,
       );
@@ -213,8 +212,8 @@ class LibraryService {
         }
         await _database.delete(
           'favorites',
-          where: 'platform = ? AND track_key = ?',
-          whereArgs: [Track.localPlatform, cursor],
+          where: 'provider_id = ? AND track_key = ?',
+          whereArgs: [Track.localProviderId, cursor],
         );
       }
     }
@@ -248,10 +247,13 @@ class LibraryService {
 
   Database get _database => _db.database;
 
-  Track _trackFromJson(String json, String platform) => Track.fromJson(
-    jsonDecode(json) as Map<String, dynamic>,
-    platform: platform,
-  );
+  Track _trackFromJson(String json, String providerId) {
+    final track = Track.fromSnapshot(jsonDecode(json) as Map<String, dynamic>);
+    if (track.providerId != providerId) {
+      throw const FormatException('Stored track ownership mismatch');
+    }
+    return track;
+  }
 
   String _trackKey(Track t) => jsonEncode(['music', normalizeEntityId(t.id)]);
 
@@ -263,8 +265,8 @@ class LibraryService {
     }
     final rows = await _database.query(
       'favorites',
-      where: 'platform = ? AND track_key = ?',
-      whereArgs: [track.platform, _trackKey(track)],
+      where: 'provider_id = ? AND track_key = ?',
+      whereArgs: [track.providerId, _trackKey(track)],
       limit: 1,
     );
     return rows.isNotEmpty;
@@ -286,15 +288,15 @@ class LibraryService {
     final key = _trackKey(track);
     final exists = await db.query(
       'favorites',
-      where: 'platform = ? AND track_key = ?',
-      whereArgs: [track.platform, key],
+      where: 'provider_id = ? AND track_key = ?',
+      whereArgs: [track.providerId, key],
       limit: 1,
     );
     if (exists.isNotEmpty) {
       await db.delete(
         'favorites',
-        where: 'platform = ? AND track_key = ?',
-        whereArgs: [track.platform, key],
+        where: 'provider_id = ? AND track_key = ?',
+        whereArgs: [track.providerId, key],
       );
       favoritesRevision.value++;
       return false;
@@ -306,7 +308,7 @@ class LibraryService {
       final now = DateTime.now().millisecondsSinceEpoch;
       final previous = (latest.single['latest'] as int?) ?? 0;
       await txn.insert('favorites', {
-        'platform': track.platform,
+        'provider_id': track.providerId,
         'track_key': key,
         'track_json': jsonEncode(track.toPluginJson()),
         'added_at': now > previous ? now : previous + 1,
@@ -319,7 +321,7 @@ class LibraryService {
   Future<List<Track>> favorites() async {
     final rows = await _database.query(
       'favorites',
-      columns: ['platform', 'track_json'],
+      columns: ['provider_id', 'track_json'],
       orderBy: 'added_at DESC',
     );
     return decodeLibraryTracks(rows);
@@ -337,8 +339,8 @@ class LibraryService {
     }
     await _database.delete(
       'favorites',
-      where: 'platform = ? AND track_key = ?',
-      whereArgs: [track.platform, _trackKey(track)],
+      where: 'provider_id = ? AND track_key = ?',
+      whereArgs: [track.providerId, _trackKey(track)],
     );
     favoritesRevision.value++;
   }
@@ -349,17 +351,15 @@ class LibraryService {
     final db = _database;
     final now = DateTime.now().millisecondsSinceEpoch;
     await db.insert('history', {
-      'platform': track.platform,
+      'provider_id': track.providerId,
       'track_key': _trackKey(track),
-      'track_json': jsonEncode(
-        track.isLocal ? track.toPluginJson() : track.raw,
-      ),
+      'track_json': jsonEncode(track.toPluginJson()),
       'played_at': now,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
     // 历史上限 500 条。
     await db.execute(
-      'DELETE FROM history WHERE (platform, played_at) IN '
-      '(SELECT platform, played_at FROM history ORDER BY played_at DESC LIMIT -1 OFFSET 500)',
+      'DELETE FROM history WHERE rowid IN '
+      '(SELECT rowid FROM history ORDER BY played_at DESC LIMIT -1 OFFSET 500)',
     );
     listeningRevision.value++;
   }
@@ -367,8 +367,8 @@ class LibraryService {
   Future<List<Track>> history({int limit = 100, bool localOnly = false}) async {
     final rows = await _database.query(
       'history',
-      where: localOnly ? 'platform = ?' : null,
-      whereArgs: localOnly ? [Track.localPlatform] : null,
+      where: localOnly ? 'provider_id = ?' : null,
+      whereArgs: localOnly ? [Track.localProviderId] : null,
       orderBy: 'played_at DESC',
       limit: limit,
     );
@@ -378,8 +378,8 @@ class LibraryService {
   Future<void> removeFromHistory(Track track) async {
     await _database.delete(
       'history',
-      where: 'platform = ? AND track_key = ?',
-      whereArgs: [track.platform, _trackKey(track)],
+      where: 'provider_id = ? AND track_key = ?',
+      whereArgs: [track.providerId, _trackKey(track)],
     );
     listeningRevision.value++;
   }
@@ -400,13 +400,13 @@ class LibraryService {
         '''
         UPDATE listening_stats
         SET track_json = ?, play_count = play_count + 1, last_played_at = ?
-        WHERE platform = ? AND track_key = ?
+        WHERE provider_id = ? AND track_key = ?
       ''',
-        [jsonEncode(track.toPluginJson()), now, track.platform, key],
+        [jsonEncode(track.toPluginJson()), now, track.providerId, key],
       );
       if (changed == 0) {
         await txn.insert('listening_stats', {
-          'platform': track.platform,
+          'provider_id': track.providerId,
           'track_key': key,
           'track_json': jsonEncode(track.toPluginJson()),
           'play_count': 1,
@@ -428,19 +428,19 @@ class LibraryService {
         '''
         UPDATE listening_stats
         SET track_json = ?, listened_ms = listened_ms + ?, last_played_at = ?
-        WHERE platform = ? AND track_key = ?
+        WHERE provider_id = ? AND track_key = ?
       ''',
         [
           jsonEncode(track.toPluginJson()),
           milliseconds,
           now,
-          track.platform,
+          track.providerId,
           key,
         ],
       );
       if (changed == 0) {
         await txn.insert('listening_stats', {
-          'platform': track.platform,
+          'provider_id': track.providerId,
           'track_key': key,
           'track_json': jsonEncode(track.toPluginJson()),
           'play_count': 0,
@@ -460,12 +460,12 @@ class LibraryService {
              COALESCE(SUM(play_count), 0) AS play_count,
              COALESCE(SUM(listened_ms), 0) AS listened_ms
       FROM listening_stats
-      ${localOnly ? 'WHERE platform = ?' : ''}
-    ''', localOnly ? [Track.localPlatform] : [])).single;
+      ${localOnly ? 'WHERE provider_id = ?' : ''}
+    ''', localOnly ? [Track.localProviderId] : [])).single;
     final topRows = await _database.query(
       'listening_stats',
-      where: localOnly ? 'platform = ?' : null,
-      whereArgs: localOnly ? [Track.localPlatform] : null,
+      where: localOnly ? 'provider_id = ?' : null,
+      whereArgs: localOnly ? [Track.localProviderId] : null,
       orderBy: 'play_count DESC, listened_ms DESC, last_played_at DESC',
       limit: 1,
     );
@@ -477,7 +477,7 @@ class LibraryService {
       try {
         topTrack = _trackFromJson(
           row['track_json'] as String,
-          row['platform'] as String,
+          row['provider_id'] as String,
         );
       } catch (_) {
         // 单条旧数据损坏时，总计仍可正常展示。
@@ -495,8 +495,14 @@ class LibraryService {
   // ---- 歌单 ----
 
   Future<String> saveImportedPlaylist(Map<String, dynamic> sheet) async {
-    final platform = sheet['platform'] as String;
-    final id = 'import:${jsonEncode([platform, sheet['id']])}';
+    if (sheet.containsKey('platform')) {
+      throw const FormatException('Legacy imported playlist ownership');
+    }
+    final ownerId = sheet['ownerId'] as String;
+    if (ownerId.trim().isEmpty) {
+      throw const FormatException('Imported playlist owner is empty');
+    }
+    final id = 'import:${jsonEncode([ownerId, sheet['id']])}';
     final metadata = Map<String, dynamic>.of(sheet)
       ..remove('musicList')
       ..remove('importOwnership');
@@ -508,7 +514,7 @@ class LibraryService {
     await _database.transaction((txn) async {
       await txn.insert('playlists', {
         'id': id,
-        'platform': platform,
+        'owner_id': ownerId,
         'title': sheet['title'],
         'created_at': DateTime.now().millisecondsSinceEpoch,
         'sort': await _nextPlaylistSort(txn, prepend: true),
@@ -688,8 +694,8 @@ class LibraryService {
     for (final row in plan['deleted'] as List) {
       batch.delete(
         'playlist_tracks',
-        where: 'playlist_id = ? AND platform = ? AND track_key = ?',
-        whereArgs: [id, row['platform'], row['track_key']],
+        where: 'playlist_id = ? AND provider_id = ? AND track_key = ?',
+        whereArgs: [id, row['provider_id'], row['track_key']],
       );
     }
     for (final row in plan['inserted'] as List) {
@@ -702,8 +708,8 @@ class LibraryService {
       batch.update(
         'playlist_tracks',
         Map<String, Object?>.from(row as Map),
-        where: 'playlist_id = ? AND platform = ? AND track_key = ?',
-        whereArgs: [id, row['platform'], row['track_key']],
+        where: 'playlist_id = ? AND provider_id = ? AND track_key = ?',
+        whereArgs: [id, row['provider_id'], row['track_key']],
       );
     }
     if ((plan['inserted'] as List).isNotEmpty ||
@@ -726,7 +732,7 @@ class LibraryService {
     await _database.transaction(
       (txn) async => txn.insert('playlists', {
         'id': id,
-        'platform': 'baka',
+        'owner_id': 'baka',
         'title': normalizedTitle,
         'created_at': DateTime.now().millisecondsSinceEpoch,
         'sort': await _nextPlaylistSort(txn, prepend: prepend),
@@ -745,7 +751,7 @@ class LibraryService {
 
   Future<List<PlaylistSummary>> playlists() async {
     final rows = await _database.rawQuery(r'''
-      SELECT p.id, p.platform, p.title, p.created_at, p.metadata_json,
+      SELECT p.id, p.owner_id, p.title, p.created_at, p.metadata_json,
              COUNT(t.rowid_index) AS track_count
       FROM playlists p
       LEFT JOIN playlist_tracks t ON t.playlist_id = p.id
@@ -762,7 +768,7 @@ class LibraryService {
           (r) => PlaylistSummary(
             fallbackArtwork: artworks[r['id']],
             id: r['id'] as String,
-            platform: r['platform'] as String,
+            ownerId: r['owner_id'] as String,
             title: r['title'] as String,
             trackCount: r['track_count'] as int? ?? 0,
             createdAt: r['created_at'] as int,
@@ -817,7 +823,7 @@ class LibraryService {
     return _database.transaction((txn) async {
       final added = await _prependPlaylistRows(txn, playlistId, [
         {
-          'platform': track.platform,
+          'provider_id': track.providerId,
           'track_key': _trackKey(track),
           'track_json': jsonEncode(track.toPluginJson()),
         },
@@ -851,8 +857,8 @@ class LibraryService {
       // pointing at an earlier successful insert on the same connection.
       batch.rawQuery('SELECT changes() AS added');
       batch.rawUpdate(
-        'UPDATE playlist_tracks SET manual = 1 WHERE playlist_id = ? AND platform = ? AND track_key = ? AND manual = 0',
-        [playlistId, row['platform'], row['track_key']],
+        'UPDATE playlist_tracks SET manual = 1 WHERE playlist_id = ? AND provider_id = ? AND track_key = ? AND manual = 0',
+        [playlistId, row['provider_id'], row['track_key']],
       );
     }
     final results = await batch.commit();
@@ -877,7 +883,7 @@ class LibraryService {
     final rows = await _database.query(
       'playlist_tracks',
       // Sync provenance can be large and is not needed to display/play songs.
-      columns: ['platform', 'track_json'],
+      columns: ['provider_id', 'track_json'],
       where: 'playlist_id = ?',
       orderBy: 'position, rowid_index',
       whereArgs: [playlistId],
@@ -888,8 +894,8 @@ class LibraryService {
   Future<void> removeFromPlaylist(String playlistId, Track track) =>
       _database.delete(
         'playlist_tracks',
-        where: 'playlist_id = ? AND platform = ? AND track_key = ?',
-        whereArgs: [playlistId, track.platform, _trackKey(track)],
+        where: 'playlist_id = ? AND provider_id = ? AND track_key = ?',
+        whereArgs: [playlistId, track.providerId, _trackKey(track)],
       );
 
   Future<void> renamePlaylist(String playlistId, String title) async {
@@ -974,7 +980,7 @@ class LibraryService {
       final tracks = backupCustomOrder(
         preferences,
         await playlistTracks(id),
-        platform: p['platform'] as String,
+        ownerId: p['owner_id'] as String,
         id: id,
       );
       sheets.add({
@@ -982,7 +988,7 @@ class LibraryService {
           ...(jsonDecode(p['metadata_json'] as String) as Map)
               .cast<String, dynamic>(),
         'id': id,
-        'platform': 'baka',
+        'ownerId': 'baka',
         'title': p['title'],
         // Exported array is authoritative, not stale desktop display metadata.
         'sortType': 'None',
@@ -994,39 +1000,35 @@ class LibraryService {
           'importOwnership': [
             for (final row in await _database.query(
               'playlist_tracks',
-              columns: ['platform', 'track_json', 'manual', 'source_keys'],
+              columns: ['provider_id', 'track_json', 'manual', 'source_keys'],
               where: 'playlist_id = ?',
               whereArgs: [id],
             ))
               {
-                'platform': row['platform'],
+                'providerId': row['provider_id'],
+                'kind': 'music',
                 'id': (jsonDecode(row['track_json'] as String) as Map)['id'],
                 'manual': row['manual'] == 1,
                 'sourceKeys': jsonDecode(row['source_keys'] as String),
               },
           ],
-        'musicList': [
-          for (final t in tracks)
-            {...t.raw, 'id': t.id, 'platform': t.platform},
-        ],
+        'musicList': [for (final t in tracks) t.toPluginJson()],
       });
     }
     // 收藏作为独立歌单导出（与 MusicFree 的「我喜欢」互通）。
     final favs = backupCustomOrder(
       preferences,
       await favorites(),
-      platform: 'baka',
+      ownerId: 'baka',
       id: favoritePlaylistId,
     );
     if (favs.isNotEmpty) {
       sheets.add({
         'id': favoritePlaylistId,
-        'platform': 'baka',
+        'ownerId': 'baka',
         'title': '我喜欢',
         'sortType': 'None',
-        'musicList': [
-          for (final t in favs) {...t.raw, 'id': t.id, 'platform': t.platform},
-        ],
+        'musicList': [for (final t in favs) t.toPluginJson()],
       });
     }
     return createBackupPayload(
@@ -1080,7 +1082,7 @@ class LibraryService {
     for (final sheet in parsed.musicSheets) {
       final musicList = (sheet['musicList'] as List)
           .whereType<Map<String, dynamic>>()
-          .map((m) => Track.fromJson(m, platform: m['platform'].toString()))
+          .map(Track.fromSnapshot)
           .toList();
       if (sheet['id'] == favoritePlaylistId) {
         await _database.transaction((txn) async {
@@ -1094,7 +1096,7 @@ class LibraryService {
           for (var i = 0; i < musicList.length; i++) {
             final track = musicList[i];
             batch.insert('favorites', {
-              'platform': track.platform,
+              'provider_id': track.providerId,
               'track_key': _trackKey(track),
               'track_json': jsonEncode(track.toPluginJson()),
               'added_at': base + musicList.length - i - 1,
@@ -1116,7 +1118,7 @@ class LibraryService {
       await _database.transaction((txn) async {
         await txn.insert('playlists', {
           'id': newId,
-          'platform': 'baka',
+          'owner_id': 'baka',
           'title': title?.isNotEmpty == true ? title : '导入的歌单',
           'created_at': DateTime.now().millisecondsSinceEpoch,
           'sort': await _nextPlaylistSort(txn),
@@ -1145,12 +1147,13 @@ class LibraryService {
 
 Future<List<Track>> decodeLibraryTracks(List<Map<String, Object?>> rows) =>
     Isolate.run(
-      () => rows
-          .map(
-            (r) => Track.fromJson(
-              jsonDecode(r['track_json'] as String) as Map<String, dynamic>,
-              platform: r['platform'] as String,
-            ),
-          )
-          .toList(),
+      () => rows.map((r) {
+        final track = Track.fromSnapshot(
+          jsonDecode(r['track_json'] as String) as Map<String, dynamic>,
+        );
+        if (track.providerId != r['provider_id']) {
+          throw const FormatException('Stored track ownership mismatch');
+        }
+        return track;
+      }).toList(),
     );

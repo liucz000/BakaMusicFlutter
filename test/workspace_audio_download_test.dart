@@ -209,7 +209,7 @@ void main() {
               : _noPostprocess,
         );
         final track = Track(
-          platform: 'test.fixture',
+          providerId: 'test.fixture',
           id: phase == 'body' ? '歌词:${'长' * 400}' : phase,
           title: 'Song',
           artwork: phase == 'cover' ? '$base/cover' : null,
@@ -258,7 +258,7 @@ void main() {
         expect(session.active, isFalse);
         expect(
           await service.enqueue(
-            Track(platform: 'test.fixture', id: 2, title: 'blocked'),
+            Track(providerId: 'test.fixture', id: 2, title: 'blocked'),
           ),
           isFalse,
         );

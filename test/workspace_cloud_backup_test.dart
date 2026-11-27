@@ -66,27 +66,34 @@ void main() {
       [
         {
           'id': 'favorite',
-          'platform': 'baka',
+          'ownerId': 'baka',
           'title': '收藏',
           'musicList': [
-            {'platform': 'fixture', 'id': 1, 'name': '原始收藏'},
-            {'platform': 'fixture', 'id': '2', 'title': '第二首'},
+            {'providerId': 'fixture', 'kind': 'music', 'id': 1, 'name': '原始收藏'},
+            {
+              'providerId': 'fixture',
+              'kind': 'music',
+              'id': '2',
+              'title': '第二首',
+            },
           ],
         },
         {
           'id': 'list',
-          'platform': 'baka',
+          'ownerId': 'baka',
           'title': ' Restored ',
           'importSources': [source],
           'importOwnership': [
             {
-              'platform': 'fixture',
+              'providerId': 'fixture',
+              'kind': 'music',
               'id': 1,
               'manual': false,
               'sourceKeys': [sourceKey],
             },
             {
-              'platform': 'fixture',
+              'providerId': 'fixture',
+              'kind': 'music',
               'id': '2',
               'manual': true,
               'sourceKeys': [],
@@ -94,15 +101,22 @@ void main() {
           ],
           'musicList': [
             {
-              'platform': 'fixture',
+              'providerId': 'fixture',
+              'kind': 'music',
               'id': 1,
               'name': '歌曲',
               'artists': [
                 {'name': '歌手'},
               ],
             },
-            {'platform': 'fixture', 'id': '2', 'title': '第二首', 'extra': true},
-            {'platform': 'fixture', 'id': 1, 'title': '重复'},
+            {
+              'providerId': 'fixture',
+              'kind': 'music',
+              'id': '2',
+              'title': '第二首',
+              'extra': true,
+            },
+            {'providerId': 'fixture', 'kind': 'music', 'id': 1, 'title': '重复'},
           ],
         },
       ],
@@ -203,7 +217,7 @@ void main() {
       createBackupPayload([
         {
           'id': 'offline',
-          'platform': 'baka',
+          'ownerId': 'baka',
           'title': 'Offline',
           'musicList': [],
         },

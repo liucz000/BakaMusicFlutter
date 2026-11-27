@@ -54,7 +54,7 @@ void main() {
       'id': 1,
       'title': 'fixture',
       'artist': 'Fixture',
-    }, platform: 'fixture.calls');
+    }, providerId: 'fixture.calls');
     final operations = <Future<Object?> Function()>[
       () => bridge.callEntry('fixture.calls', 'auth.status', [
         {'mode': 'count'},

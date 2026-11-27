@@ -109,13 +109,13 @@ void main() {
         Track.fromJson({
           'id': id,
           'title': 'Song $id',
-        }, platform: 'test.backup-active'),
+        }, providerId: 'test.backup-active'),
     ]);
     await library.toggleFavorite(
       Track.fromJson({
         'id': 'favorite',
         'title': 'Favorite',
-      }, platform: 'test.backup-active'),
+      }, providerId: 'test.backup-active'),
     );
     audio = ControlledAudioPlayer()
       ..loaded.complete(const Duration(minutes: 3));

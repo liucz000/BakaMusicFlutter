@@ -19,8 +19,10 @@ void main() {
         'tracks': [
           for (var i = 0; i < 4; i++)
             {
-              'platform': 'test',
-              'raw': {'id': i, 'title': 'Song $i'},
+              'providerId': 'test',
+              'kind': 'music',
+              'id': i,
+              'title': 'Song $i',
             },
         ],
         'index': 2,
@@ -46,7 +48,7 @@ void main() {
   );
 
   test('queue snapshot exposes current track', () {
-    final tracks = [Track(platform: 'test', id: 1, title: 'One')];
+    final tracks = [Track(providerId: 'test', id: 1, title: 'One')];
     expect(
       PlayerQueueSnapshot(tracks: tracks, currentIndex: 0).current?.title,
       'One',
@@ -69,8 +71,10 @@ void main() {
         'tracks': [
           for (var i = 0; i < 3; i++)
             {
-              'platform': 'test',
-              'raw': {'id': i, 'title': 'Song $i'},
+              'providerId': 'test',
+              'kind': 'music',
+              'id': i,
+              'title': 'Song $i',
             },
         ],
         'index': 1,
@@ -78,11 +82,11 @@ void main() {
       final beforeCurrent = command('remove', 0);
       expect(beforeCurrent['index'], 0);
       expect(beforeCurrent['action'], 'none');
-      expect((beforeCurrent['tracks'] as List).first['raw']['id'], 1);
+      expect((beforeCurrent['tracks'] as List).first['id'], 1);
       final current = command('remove', 0);
       expect(current['index'], 0);
       expect(current['action'], 'play');
-      expect((current['tracks'] as List).single['raw']['id'], 2);
+      expect((current['tracks'] as List).single['id'], 2);
       final last = command('remove', 0);
       expect(last['tracks'], isEmpty);
       expect(last['action'], 'stop');
@@ -96,8 +100,10 @@ void main() {
       final bridge = await RustBridge.ensure({});
       final tracks = [
         {
-          'platform': Track.localPlatform,
-          'raw': {'id': 'original', 'assetId': 'asset'},
+          'providerId': Track.localProviderId,
+          'kind': 'music',
+          'id': 'original',
+          'assetId': 'asset',
         },
       ];
       Map<String, dynamic> command(String name) =>

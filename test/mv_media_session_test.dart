@@ -18,9 +18,9 @@ void main() {
   late BakaAudioHandler handler;
   late MvPlaybackController video;
   late FakeVideoPlatform platform;
-  final song = Track(platform: 'fixture', id: 1, title: 'Song');
+  final song = Track(providerId: 'fixture', id: 1, title: 'Song');
   final mv = Track(
-    platform: 'fixture',
+    providerId: 'fixture',
     id: 2,
     title: 'MV title',
     artists: ['MV artist'],
@@ -111,7 +111,7 @@ void main() {
     await video.load();
     handler.setBluetoothLyric('Old song lyric');
     handler.updateTrackMetadata(
-      Track(platform: 'fixture', id: 1, title: 'Updated song'),
+      Track(providerId: 'fixture', id: 1, title: 'Updated song'),
     );
     handler.setSelectionState(pending: true, playing: false);
     handler.refreshLocalizedControls();

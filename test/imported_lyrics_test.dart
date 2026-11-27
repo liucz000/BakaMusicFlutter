@@ -41,7 +41,7 @@ void main() {
         'title': 'Song',
         'artist': 'Singer',
         'token': 'preserved',
-      }, platform: originalPlatform);
+      }, providerId: originalPlatform);
       final originalLyrics = await bridge.getLyric(imported);
       expect(originalLyrics.rawLrc, contains('imported lyrics'));
       expect(originalLyrics.parsedLines, isNotEmpty);
@@ -53,7 +53,7 @@ module.exports={manifest:{apiVersion:2,id:'fixture.resolver',kind:'resolver',sou
       await bridge.bindResolver(originalPlatform, 'fixture.resolver');
       final media = await QualityResolver(bridge).resolveDetailed(imported);
       expect(media.requestedTrack, same(imported));
-      expect(media.resolvedTrack.platform, originalPlatform);
+      expect(media.resolvedTrack.providerId, originalPlatform);
       expect(media.resolvedTrack.id, 42);
       final lyrics = await bridge.getLyric(media.resolvedTrack);
       expect(lyrics.rawLrc, contains('imported lyrics'));

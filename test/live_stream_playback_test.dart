@@ -141,8 +141,8 @@ void main() {
       await db.database.close();
       await directory.delete(recursive: true);
     });
-    final station = Track(platform: 'test', id: 1, title: 'Radio');
-    final other = Track(platform: 'test', id: 2, title: 'Other');
+    final station = Track(providerId: 'test', id: 1, title: 'Radio');
+    final other = Track(providerId: 'test', id: 2, title: 'Other');
     await service.playQueue([station, other]);
     expect(audio.plays, 1);
     audio.states.add(ProcessingState.completed);

@@ -148,7 +148,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
     'multi-artist lyric keyword and context use the same separator',
     () async {
       final target = Track(
-        platform: 'test.search.lyrics',
+        providerId: 'test.search.lyrics',
         id: '123',
         title: '测试歌曲',
         artists: ['测试歌手甲', '测试歌手乙'],
@@ -172,7 +172,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
   test('lyric search carries milliseconds and only same-platform song identity through the runtime', () async {
     final discovery = PluginDiscovery(bridge);
     final target = Track(
-      platform: 'test.search.lyrics',
+      providerId: 'test.search.lyrics',
       id: '123',
       title: 'My Heart Will Go On',
       artists: ['Celine Dion'],
@@ -201,7 +201,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
       'album_audio_id': '123',
     });
     final other = Track(
-      platform: 'test.search.songs',
+      providerId: 'test.search.songs',
       id: '999',
       title: target.title,
       artists: target.artists,
@@ -239,12 +239,12 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
     'associated lyrics and LRC export restore to the default source',
     () async {
       final original = Track(
-        platform: 'test.search.songs',
+        providerId: 'test.search.songs',
         id: 'original',
         title: 'Original lyric',
       );
       final source = Track(
-        platform: 'test.search.both',
+        providerId: 'test.search.both',
         id: 'source',
         title: 'Replacement lyric',
       );
@@ -293,19 +293,19 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
     'lyric target initializes artist - title and forwards context from the page',
     (tester) async {
       final prefs = await SharedPreferences.getInstance();
-      final previous = prefs.getString('search.lyricSelection.v1');
+      final previous = prefs.getString('search.lyricSelection.v2');
       addTearDown(() async {
         if (previous == null) {
-          await prefs.remove('search.lyricSelection.v1');
+          await prefs.remove('search.lyricSelection.v2');
         } else {
-          await prefs.setString('search.lyricSelection.v1', previous);
+          await prefs.setString('search.lyricSelection.v2', previous);
         }
       });
       tester.view.physicalSize = const Size(390, 820);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final target = Track(
-        platform: 'test.search.lyrics',
+        providerId: 'test.search.lyrics',
         id: '123',
         title: 'My Heart Will Go On',
         artists: ['Celine Dion'],
@@ -401,14 +401,14 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
       final prefs = await SharedPreferences.getInstance();
       final ordinary = jsonEncode({
         'kind': 'music',
-        'pluginId': bridge.pluginFor('test.search.songs')!.id,
+        'providerId': bridge.pluginFor('test.search.songs')!.id,
       });
-      await prefs.setString('search.selection.v1', ordinary);
+      await prefs.setString('search.selection.v2', ordinary);
       await prefs.setString(
-        'search.lyricSelection.v1',
+        'search.lyricSelection.v2',
         jsonEncode({
           'kind': 'music',
-          'pluginId': bridge.pluginFor('test.search.lyrics')!.id,
+          'providerId': bridge.pluginFor('test.search.lyrics')!.id,
         }),
       );
       await tester.pumpWidget(view(query: 'Only lyrics', lyrics: true));
@@ -417,7 +417,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
       expect(selected(tester, true), 'test.search.lyrics');
       expect(find.text('Only lyrics:lyric:Lyrics'), findsOneWidget);
       expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
-      expect(prefs.getString('search.selection.v1'), ordinary);
+      expect(prefs.getString('search.selection.v2'), ordinary);
 
       await tester.tap(
         find.byKey(const ValueKey('search-tab-test.search.songs')),
@@ -454,10 +454,10 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
       addTearDown(tester.view.reset);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
-        'search.lyricSelection.v1',
+        'search.lyricSelection.v2',
         jsonEncode({
           'kind': 'music',
-          'pluginId': bridge.pluginFor('test.search.lyrics')!.id,
+          'providerId': bridge.pluginFor('test.search.lyrics')!.id,
         }),
       );
       await tester.pumpWidget(view(query: 'Wide lyrics', lyrics: true));
@@ -513,9 +513,9 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
       expect(find.text('second:album:Albums'), findsOneWidget);
       expect(find.text('first:album:Albums'), findsNothing);
       final prefs = await SharedPreferences.getInstance();
-      expect(jsonDecode(prefs.getString('search.selection.v1')!), {
+      expect(jsonDecode(prefs.getString('search.selection.v2')!), {
         'kind': 'album',
-        'pluginId': bridge.pluginFor('test.search.albums')!.id,
+        'providerId': bridge.pluginFor('test.search.albums')!.id,
       });
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(view());
@@ -544,10 +544,10 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
       addTearDown(tester.view.reset);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
-        'search.selection.v1',
+        'search.selection.v2',
         jsonEncode({
           'kind': 'music',
-          'pluginId': bridge.pluginFor('test.search.songs')!.id,
+          'providerId': bridge.pluginFor('test.search.songs')!.id,
         }),
       );
       await tester.pumpWidget(view(query: 'Wide song', cover: true));
@@ -583,10 +583,10 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
         addTearDown(tester.view.reset);
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(
-          'search.selection.v1',
+          'search.selection.v2',
           jsonEncode({
             'kind': 'music',
-            'pluginId': bridge.pluginFor('test.search.songs')!.id,
+            'providerId': bridge.pluginFor('test.search.songs')!.id,
           }),
         );
         await tester.pumpWidget(view(query: 'Wide filters'));
@@ -643,10 +643,10 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
     addTearDown(tester.view.reset);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      'search.selection.v1',
+      'search.selection.v2',
       jsonEncode({
         'kind': 'music',
-        'pluginId': bridge.pluginFor('test.search.songs')!.id,
+        'providerId': bridge.pluginFor('test.search.songs')!.id,
       }),
     );
     await tester.pumpWidget(view(query: 'Keyboard filters'));
@@ -769,10 +769,10 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
       addTearDown(tester.view.reset);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
-        'search.selection.v1',
+        'search.selection.v2',
         jsonEncode({
           'kind': 'album',
-          'pluginId': bridge.pluginFor('test.search.both')!.id,
+          'providerId': bridge.pluginFor('test.search.both')!.id,
         }),
       );
       await tester.pumpWidget(view());

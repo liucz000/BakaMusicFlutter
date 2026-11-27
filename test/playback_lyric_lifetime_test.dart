@@ -98,7 +98,7 @@ void main() {
         await server.close();
       });
       final track = Track(
-        platform: 'test.lyric-lifetime',
+        providerId: 'test.lyric-lifetime',
         id: 1,
         title: 'Line',
         raw: {'api': 'http://127.0.0.1:${server.port}/lyric'},
