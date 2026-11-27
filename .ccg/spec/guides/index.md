@@ -106,6 +106,10 @@ regression undetected. Include legacy response alternatives such as complete
 inline playlist lists and original metadata vocabularies; fixtures modeled only
 on the replacement API do not prove preservation of the original behavior.
 
+Plugin release versions follow the user's decimal carry rule: after `1.0.9`
+comes `1.1.0`, rather than `1.0.10`. Increment the version of each changed
+package and keep distribution metadata and documented versions synchronized.
+
 ## User-confirmed plugin upgrade recovery
 
 Do not execute provider identity conversion merely because a new package imports or restores. Keep retired installations visible and stopped until the user selects a successor; persist the selected destination before crossing library/download/preferences stores so interrupted retries cannot split ownership. Prove typed business identity before coalescing SQLite unique rows, preserve all originals (including reused rowids), and drain/suppress old queue persistence while rewriting both native active and inactive drafts. Source-to-source LX adaptation remains a V2 artifact: initialize it in an observed revocable host before retiring enabled originals; disabled originals compile without executing, then refresh source/quality metadata on explicit enable. Preserve the original install identity across same-format remote updates.
