@@ -1,4 +1,4 @@
-import 'package:flutter_miuix/miuix.dart' show MiuixCheckbox, MiuixScaffold;
+import 'package:flutter_miuix/miuix.dart' show MiuixScaffold;
 import 'package:baka_music/l10n/app_locale.dart';
 
 import 'dart:async';
@@ -763,10 +763,12 @@ class _PluginsPageState extends State<PluginsPage> {
                   child: SizedBox.square(
                     dimension: 44,
                     child: Center(
-                      child: MiuixCheckbox(
+                      child: Checkbox(
                         key: ValueKey('plugin-select-$id'),
                         value: _selected.contains(id),
-                        enabled: !_busy,
+                        shape: const CircleBorder(),
+                        activeColor: colors.primary,
+                        checkColor: colors.onPrimary,
                         onChanged: _busy
                             ? null
                             : (value) => setState(() {
@@ -1375,7 +1377,11 @@ class _PluginsPageState extends State<PluginsPage> {
                                   itemCount: visible.length,
                                   proxyDecorator: (child, index, animation) =>
                                       Material(
-                                        color: colors.surfaceContainerLow,
+                                        color: WallpaperScope.surface(
+                                          context,
+                                          colors.surfaceContainerLow,
+                                        ),
+                                        borderRadius: BorderRadius.circular(12),
                                         child: child,
                                       ),
                                   onReorderItem: (oldIndex, newIndex) =>

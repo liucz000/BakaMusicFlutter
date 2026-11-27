@@ -115,7 +115,12 @@ void main() {
         ),
       );
       await showPage(tester, width);
-      expect(find.byType(MiuixCheckbox), findsNWidgets(2));
+      expect(find.byType(Checkbox), findsNWidgets(2));
+      for (final checkbox in tester.widgetList<Checkbox>(
+        find.byType(Checkbox),
+      )) {
+        expect(checkbox.shape, isA<CircleBorder>());
+      }
       expect(find.byTooltip('全选'), findsOneWidget);
       expect(find.text('全选'), findsNothing);
       expect(find.byIcon(Icons.select_all_rounded), findsOneWidget);

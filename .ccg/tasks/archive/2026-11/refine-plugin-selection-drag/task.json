@@ -1,0 +1,12 @@
+{
+  "id": "refine-plugin-selection-drag",
+  "title": "Round plugin selection controls and keep drag previews translucent",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived",
+  "createdAt": "2026-11-27T18:33:12.643159+00:00",
+  "branch": "main"
+}
