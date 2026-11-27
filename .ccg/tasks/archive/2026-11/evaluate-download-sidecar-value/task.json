@@ -1,0 +1,13 @@
+{
+  "id": "evaluate-download-sidecar-value",
+  "title": "使用 value-realization 评估下载完成后保留旁车凭据的产品价值",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "product",
+  "currentPhase": "completed",
+  "nextAction": "评估已完成并归档，产品代码未修改",
+  "createdAt": "2026-11-27T22:14:12Z",
+  "branch": "main",
+  "completedAt": "2026-11-27T22:16:08Z"
+}
