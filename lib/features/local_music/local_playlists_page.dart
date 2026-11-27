@@ -13,6 +13,7 @@ import 'dart:async';
 
 import '../../widgets/music_search_decoration.dart';
 import '../collections/collection_page.dart';
+import '../collections/collection_track_filter.dart';
 import '../library/library_playlist_editor.dart';
 import '../../services/player_service.dart';
 import '../../ui/adaptive/adaptive_detail_workspace.dart';
@@ -78,6 +79,10 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   int _alphaGeneration = 0;
   List<LocalPlaylist> _playlists = const [];
   List<LocalPlaylistEntry> _entries = const [];
+  int _memberDataRevision = 0;
+  late final _memberTrackView = CollectionTrackView<LocalPlaylistEntry>(
+    materialize: (entry) => _playbackTrack(entry.track),
+  );
   LocalPlaylist? _selected;
   bool _loading = true, _busy = false, _failed = false;
   int _request = 0;
@@ -91,8 +96,8 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   bool _opening = false;
   List<Track> _history = const [];
   ListeningStatsSummary _stats = ListeningStatsSummary.empty;
-  bool _listeningFailed = false;
-  int _listeningRequest = 0;
+  bool _historyFailed = false, _statsFailed = false;
+  int _historyRequest = 0, _statsRequest = 0;
 
   int? _favoriteCount;
   bool _favoritesFailed = false;
@@ -125,27 +130,54 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
 
   void _favoritesChanged() => unawaited(_loadFavoriteCount());
 
-  Future<void> _loadListening() async {
+  Future<void> _loadHistory() async {
     if (!widget.root) {
       return;
     }
-    final request = ++_listeningRequest;
+    final request = ++_historyRequest;
     try {
       final library = await LibraryService.open();
       final history = await library.history(localOnly: true);
-      final stats = await library.listeningStatsSummary(localOnly: true);
-      if (mounted && request == _listeningRequest) {
+      if (mounted && request == _historyRequest) {
         setState(() {
           _history = history;
-          _stats = stats;
-          _listeningFailed = false;
+          _historyFailed = false;
         });
       }
     } catch (_) {
-      if (mounted && request == _listeningRequest) {
-        setState(() => _listeningFailed = true);
+      if (mounted && request == _historyRequest) {
+        setState(() => _historyFailed = true);
       }
     }
+  }
+
+  Future<void> _loadListeningStats() async {
+    if (!widget.root) {
+      return;
+    }
+    final request = ++_statsRequest;
+    try {
+      final library = await LibraryService.open();
+      final stats = await library.listeningStatsSummary(localOnly: true);
+      if (mounted && request == _statsRequest) {
+        setState(() {
+          _stats = stats;
+          _statsFailed = false;
+        });
+      }
+    } catch (_) {
+      if (mounted && request == _statsRequest) {
+        setState(() => _statsFailed = true);
+      }
+    }
+  }
+
+  Future<void> _loadInitialListening() async {
+    // Keep the first two reads on the same serialized SQLite queue. Later
+    // history and duration notifications are independent and can refresh
+    // their own section without making either query wait on the other.
+    await _loadHistory();
+    await _loadListeningStats();
   }
 
   ({String trackId, String assetId})? get _addTarget {
@@ -164,10 +196,11 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     _detailArtwork = widget.initialArtwork;
     _name.text = _selected?.title ?? '';
     if (widget.root) {
+      LibraryService.historyRevision.addListener(_historyChanged);
       LibraryService.listeningRevision.addListener(_listeningChanged);
       LocalLibraryService.favoritesRevision.addListener(_favoritesChanged);
     }
-    unawaited(_loadListening());
+    unawaited(_loadInitialListening());
     unawaited(_loadFavoriteCount());
     _load(reset: true).then((_) {
       if (!mounted || widget.initialPlaylist == null) return;
@@ -182,12 +215,17 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   void didUpdateWidget(LocalPlaylistsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.root != widget.root) {
+      LibraryService.historyRevision.removeListener(_historyChanged);
       LibraryService.listeningRevision.removeListener(_listeningChanged);
       LocalLibraryService.favoritesRevision.removeListener(_favoritesChanged);
       if (widget.root) {
+        LibraryService.historyRevision.addListener(_historyChanged);
         LibraryService.listeningRevision.addListener(_listeningChanged);
         LocalLibraryService.favoritesRevision.addListener(_favoritesChanged);
-        unawaited(_loadListening());
+        unawaited(_loadInitialListening());
+      } else {
+        _historyRequest++;
+        _statsRequest++;
       }
     }
     if (oldWidget.root != widget.root || oldWidget.library != widget.library) {
@@ -198,18 +236,20 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     }
   }
 
-  void _listeningChanged() {
-    unawaited(_loadListening());
-  }
+  void _historyChanged() => unawaited(_loadHistory());
+
+  void _listeningChanged() => unawaited(_loadListeningStats());
 
   @override
   void dispose() {
+    LibraryService.historyRevision.removeListener(_historyChanged);
     LibraryService.listeningRevision.removeListener(_listeningChanged);
     LocalLibraryService.favoritesRevision.removeListener(_favoritesChanged);
     _favoriteCountRequest++;
     LocalLibraryService.playlistsRevision.removeListener(_playlistsChanged);
     _request++;
-    _listeningRequest++;
+    _historyRequest++;
+    _statsRequest++;
     _name.dispose();
     _scroll.dispose();
     _editor.dispose();
@@ -232,16 +272,14 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       return;
     }
     final selected = _selected;
-    final query = _detailFilter.text.trim().toLowerCase();
-    final members = _entries
-        .where((e) => collectionTrackMatches(_memberTrack(e), query))
-        .toList();
+    final memberView = selected == null ? null : _memberTrackSnapshot();
+    final members = memberView?.visibleEntries ?? const <LocalPlaylistEntry>[];
     final playlists = List<LocalPlaylist>.of(_playlists);
     try {
       final result = await NativeCollectionOrder.alphabetic(
         selected == null
             ? playlists.map((e) => e.title).toList()
-            : members.map((e) => _memberTrack(e).title).toList(),
+            : memberView!.visibleTracks.map((track) => track.title).toList(),
       );
       if (!mounted || generation != _alphaGeneration) return;
       setState(() {
@@ -311,6 +349,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
         setState(() {
           _selected = summary;
           _entries = items;
+          _memberDataRevision++;
         });
         final coverEntry = items.firstOrNull;
         if (coverEntry != null && coverEntry.track.asset.available) {
@@ -622,11 +661,10 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       final playable = {
         for (final track in snapshot.tracks) track.asset.id: track,
       };
-      final query = _detailFilter.text.trim();
+      final memberView = _memberTrackSnapshot(playback: true);
       final tracks = [
-        for (final member in _entries)
-          if (playable.containsKey(member.track.asset.id) &&
-              collectionTrackMatches(_memberTrack(member), query))
+        for (final member in memberView.visibleEntries)
+          if (playable.containsKey(member.track.asset.id))
             _playbackTrack(playable[member.track.asset.id]!),
       ];
       final startIndex = tracks.indexWhere(
@@ -666,8 +704,6 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     ),
   );
 
-  Track _memberTrack(LocalPlaylistEntry item) => _playbackTrack(item.track);
-
   Track _playbackTrack(LocalMetadataEntry entry) => Track(
     providerId: Track.localProviderId,
     id: entry.asset.trackId,
@@ -678,13 +714,23 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     raw: {'assetId': entry.asset.id, 'localQuality': entry.metadata?.quality},
   );
 
+  CollectionTrackViewSnapshot<LocalPlaylistEntry> _memberTrackSnapshot({
+    bool playback = false,
+  }) => _memberTrackView.update(
+    entries: _entries,
+    revision: _memberDataRevision,
+    locale: activeLanguage,
+    query: playback
+        ? _detailFilter.text.trim()
+        : _detailFilter.text.trim().toLowerCase(),
+  );
+
   Widget _collectionDetail(BuildContext context, LocalPlaylist selected) {
     final disabled = _loading || _busy;
     final embedded = DetailPaneScope.embeddedOf(context);
-    final query = _detailFilter.text.trim().toLowerCase();
-    final entries = _entries
-        .where((entry) => collectionTrackMatches(_memberTrack(entry), query))
-        .toList();
+    final memberView = _memberTrackSnapshot();
+    final entries = memberView.visibleEntries;
+    final tracks = memberView.visibleTracks;
     return CollectionPageFrame(
       child: Stack(
         children: [
@@ -708,7 +754,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
             loadedCount: _entries.length,
             playCount: selected.trackCount,
             itemCount: entries.length,
-            tracks: entries.map(_memberTrack).toList(),
+            tracks: tracks,
             currentTrack: PlayerService.instance.currentTrack,
             closeButton: embedded,
             bottomClearance: embedded ? 16 : 80,
@@ -770,7 +816,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                     ),
                   ),
             itemBuilder: (context, index) =>
-                _playlistTrack(entries[index], selected),
+                _playlistTrack(entries[index], selected, tracks[index]),
             footer: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -796,7 +842,11 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     );
   }
 
-  Widget _playlistTrack(LocalPlaylistEntry item, LocalPlaylist selected) {
+  Widget _playlistTrack(
+    LocalPlaylistEntry item,
+    LocalPlaylist selected,
+    Track track,
+  ) {
     final disabled = _loading || _busy;
     return MusicTrackTile(
       leading: IconButton(
@@ -815,7 +865,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
           enabled: item.sourceAvailability == LocalSourceAvailability.available,
         ),
       ),
-      track: _memberTrack(item),
+      track: track,
       onTap:
           disabled ||
               !item.track.asset.available ||
@@ -842,7 +892,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
           : () async {
               await showTrackActions(
                 context,
-                _memberTrack(item),
+                track,
                 localLibrary: widget.library,
                 extraItems: [
                   BakaMenuItem(
@@ -970,7 +1020,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                                 ),
                               ),
                             );
-                            if (mounted) await _loadListening();
+                            if (mounted) await _loadHistory();
                           } finally {
                             _opening = false;
                           }
@@ -982,7 +1032,8 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                                 ? null
                                 : () {
                                     _load(reset: true);
-                                    _loadListening();
+                                    _loadHistory();
+                                    _loadListeningStats();
                                     _loadFavoriteCount();
                                   },
                             icon: const Icon(Icons.refresh_rounded),
@@ -1058,11 +1109,15 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                         ],
                       ).buildItems(context),
                       if (_loading || _busy) const LinearProgressIndicator(),
-                      if (_failed || _listeningFailed || _favoritesFailed)
+                      if (_failed ||
+                          _historyFailed ||
+                          _statsFailed ||
+                          _favoritesFailed)
                         TextButton(
                           onPressed: () {
                             _load();
-                            _loadListening();
+                            _loadHistory();
+                            _loadListeningStats();
                             _loadFavoriteCount();
                           },
                           child: Text(tr('重试')),

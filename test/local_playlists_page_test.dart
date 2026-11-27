@@ -21,6 +21,7 @@ import 'package:baka_music/features/local_music/local_workspace_shell.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
+import 'package:baka_music/widgets/music_track_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -228,6 +229,46 @@ class DelayedSongDetails extends Playlists {
       identityPending.future;
 }
 
+class SnapshotPlaylists extends Playlists {
+  List<LocalPlaylistEntry> entries = [];
+  List<Map<String, dynamic>>? playbackTracks;
+  @override
+  Future<List<LocalPlaylistEntry>> playlistPage(
+    String id, {
+    String afterPosition = '0',
+    int limit = 50,
+  }) async => afterPosition == '0' ? entries : [];
+
+  @override
+  Future<LocalPlaylistPlayback> playlistPlayback(String id) =>
+      playbackTracks == null
+      ? super.playlistPlayback(id)
+      : Future.value(
+          LocalPlaylistPlayback.fromJson({
+            'tracks': playbackTracks,
+            'skipped': 0,
+          }),
+        );
+}
+
+LocalPlaylistEntry namedMember(
+  String assetId,
+  String title, {
+  bool available = true,
+  String position = '1',
+}) => LocalPlaylistEntry.fromJson({
+  ...trackJson(assetId, available: available),
+  'metadata': {
+    'status': 'parsed',
+    'title': title,
+    'artists': ['Artist'],
+    'album': 'Album',
+    'durationMs': 123000,
+    'quality': 'lossless',
+  },
+  'position': position,
+});
+
 class Routes extends NavigatorObserver {
   Route<dynamic>? last;
   @override
@@ -427,6 +468,189 @@ String? favoriteCardValue(WidgetTester tester) => tester
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initializeLocalCollectionPlayer);
+
+  testWidgets(
+    'detail reuses materialized tracks across search and editor rebuilds',
+    (tester) async {
+      final library = SnapshotPlaylists()..titles['p'] = 'Saved';
+      library.entries = [
+        namedMember('a', '繁體音樂'),
+        namedMember('b', 'Other', position: '2'),
+      ];
+      await tester.pumpWidget(
+        host(
+          LocalPlaylistsPage(
+            library: library,
+            initialPlaylist: await library.playlist('p'),
+            onPlay: (_) async {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      CollectionView view() =>
+          tester.widget<CollectionView>(find.byType(CollectionView));
+      final original = view().tracks;
+      expect(original.map((track) => track.raw['assetId']), ['a', 'b']);
+      view().onSearch!();
+      await tester.pumpAndSettle();
+      expect(view().tracks, same(original));
+      final search = find.descendant(
+        of: find.byType(CollectionView),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(search, ' İ ');
+      await tester.pumpAndSettle();
+      expect(
+        view().tracks,
+        original.where(
+          (track) => collectionTrackMatches(track, ' İ '.trim().toLowerCase()),
+        ),
+      );
+      await tester.enterText(search, '繁体音乐');
+      await tester.pumpAndSettle();
+      final filtered = view().tracks;
+      expect(filtered, [original.first]);
+      expect(filtered.single, same(original.first));
+      view().onExtraAction!('rename');
+      await tester.pumpAndSettle();
+      expect(view().tracks, same(filtered));
+      await tester.enterText(
+        find.byKey(const ValueKey('local-playlist-name')),
+        'Unsaved',
+      );
+      expect(view().tracks, same(filtered));
+
+      library.entries = [
+        namedMember('a', 'Fresh title', available: false),
+        namedMember('b', 'Other', position: '2'),
+      ];
+      LocalLibraryService.playlistsRevision.value++;
+      await tester.pumpAndSettle();
+      expect(view().tracks, isEmpty);
+      await tester.tap(find.text('取消').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(search, 'fresh');
+      await tester.pumpAndSettle();
+      expect(view().tracks.single.title, 'Fresh title');
+      expect(view().tracks.single.id, original.first.id);
+      expect(view().tracks.single.raw['assetId'], 'a');
+      expect(view().tracks.single.raw['localQuality'], 'lossless');
+      final row = view().itemBuilder(
+        tester.element(find.byType(CollectionView)),
+        0,
+      ) as MusicTrackTile;
+      expect(row.track, same(view().tracks.single));
+      expect(row.onTap, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('detail locale change refreshes placeholder tracks and query', (
+    tester,
+  ) async {
+    final library = Playlists()..titles['p'] = 'Saved';
+    final playlist = await library.playlist('p');
+    Widget page() => host(
+      LocalPlaylistsPage(
+        library: library,
+        initialPlaylist: playlist,
+        onPlay: (_) async {},
+      ),
+    );
+    await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+    final original = tester
+        .widget<CollectionView>(find.byType(CollectionView))
+        .tracks;
+    activeLanguage = 'en';
+    addTearDown(() => activeLanguage = 'zh-Hans');
+    await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+    final translated = tester
+        .widget<CollectionView>(find.byType(CollectionView))
+        .tracks;
+    expect(translated, isNot(same(original)));
+    expect(translated.first.title, tr('未读取标题'));
+    expect(translated.first.title, isNot(original.first.title));
+    expect(translated.map((track) => track.raw['assetId']), ['a', 'b']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'sorted filtered queue keeps viewport order and fresh native metadata',
+    (tester) async {
+      final library = SnapshotPlaylists()..titles['p'] = 'Saved';
+      library.entries = [
+        namedMember('a', 'Z Song'),
+        namedMember('b', 'A Song', position: '2'),
+        namedMember('c', 'Other', position: '3'),
+      ];
+      library.playbackTracks = [
+        for (final id in ['a', 'b', 'c'])
+          {
+            ...trackJson(id),
+            'metadata': {
+              'status': 'parsed',
+              'title': 'Fresh $id',
+              'artists': ['Latest artist'],
+              'quality': 'SQ',
+            },
+          },
+      ];
+      final queued = <(List<Track>, int)>[];
+      await tester.pumpWidget(
+        host(
+          LocalPlaylistsPage(
+            library: library,
+            initialPlaylist: await library.playlist('p'),
+            onPlay: (_) async =>
+                fail('Queue-capable page must use the native snapshot'),
+            onPlayQueue: (tracks, {int startIndex = 0}) async =>
+                queued.add((tracks, startIndex)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      CollectionView view() =>
+          tester.widget<CollectionView>(find.byType(CollectionView));
+      view().onSearch!();
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(CollectionView),
+          matching: find.byType(TextField),
+        ),
+        'song',
+      );
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        view().onSort!('title');
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pumpAndSettle();
+      expect(view().tracks.map((track) => track.title), ['A Song', 'Z Song']);
+      expect(view().alphabeticSections, {'A': 0, 'Z': 1});
+      final row = view().itemBuilder(
+        tester.element(find.byType(CollectionView)),
+        1,
+      ) as MusicTrackTile;
+      await tester.runAsync(() async {
+        row.onTap!();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pumpAndSettle();
+      expect(queued, hasLength(1));
+      final result = queued.single;
+      expect(result.$1.map((track) => track.raw['assetId']), ['b', 'a']);
+      expect(result.$1.map((track) => track.title), ['Fresh b', 'Fresh a']);
+      expect(
+        result.$1.every((track) => track.raw['localQuality'] == 'SQ'),
+        isTrue,
+      );
+      expect(result.$2, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final brightness in Brightness.values) {
     for (final size in [const Size(390, 844), const Size(844, 390)]) {
