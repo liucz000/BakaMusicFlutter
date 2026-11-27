@@ -75,7 +75,8 @@ class _SettingsPageState extends State<SettingsPage> {
   String _version = '';
   DateTime? _iosRenewalDate;
   _BackupOperation? _backupOperation;
-  bool get _backupBusy => _backupOperation != null || _webdavSaving;
+  bool get _backupBusy =>
+      _backupOperation != null || _webdavSaving || _externalImportBusy;
   bool _webdavSaving = false;
   bool _showFileTemplateDialog = false;
   bool _showDirectoryDialog = false;
@@ -177,20 +178,25 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _drainExternalBackups() async {
-    if (!mounted || _externalImportBusy || _backupBusy) return;
+    if (!mounted || _backupBusy) return;
+    // takeWhere notifies listeners synchronously. Claim the operation before
+    // taking documents so a reentrant notification cannot start another drain.
+    _externalImportBusy = true;
     final documents = ExternalDocumentInbox.instance.takeWhere(
       (document) => document.extension == 'json',
     );
-    if (documents.isEmpty) return;
-    _externalImportBusy = true;
+    if (documents.isEmpty) {
+      _externalImportBusy = false;
+      return;
+    }
+    setState(() {});
+    var next = 0;
     try {
-      for (final document in documents) {
-        if (!mounted) {
-          ExternalDocumentInbox.instance.requeue([document]);
-          break;
-        }
+      while (mounted && next < documents.length) {
+        final document = documents[next];
         if (document.error != null) {
           widget.snackbarHost.showSnackbar(tr("文件读取失败：{0}", [document.error!]));
+          next++;
           continue;
         }
         final confirmed = await showDialog<bool>(
@@ -210,6 +216,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
         );
+        if (!mounted) break;
+        next++;
         if (confirmed != true) {
           await document.delete();
           continue;
@@ -224,6 +232,12 @@ class _SettingsPageState extends State<SettingsPage> {
       }
     } finally {
       _externalImportBusy = false;
+      if (!mounted) {
+        ExternalDocumentInbox.instance.requeue(documents.skip(next));
+      } else {
+        setState(() {});
+        unawaited(_drainExternalBackups());
+      }
     }
   }
 
@@ -447,6 +461,7 @@ class _SettingsPageState extends State<SettingsPage> {
       );
     } finally {
       if (mounted) setState(() => _backupOperation = null);
+      unawaited(_drainExternalBackups());
     }
   }
 

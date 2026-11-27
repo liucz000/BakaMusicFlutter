@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,6 +10,7 @@ import 'package:baka_music/features/settings/settings_page.dart';
 import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/library_service.dart';
+import 'package:baka_music/services/external_document_inbox.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/services/quality_resolver.dart';
 import 'package:baka_music/services/workspace_library_binding.dart';
@@ -39,6 +41,118 @@ void main() {
   setUp(() {
     uploads.clear();
     requests.clear();
+    ExternalDocumentInbox.instance.takePending();
+  });
+
+  testWidgets('external confirmation excludes manual backup operations', (
+    tester,
+  ) async {
+    final snackbar = MiuixSnackbarHostState();
+    addTearDown(snackbar.dispose);
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: SettingsPage(padding: EdgeInsets.zero, snackbarHost: snackbar),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.widgetWithText(MiuixArrowPreference, tr('从 WebDAV 恢复')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    ExternalDocumentInbox.instance.requeue([
+      const ExternalDocument(name: 'first.json', path: ''),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text('first.json'), findsOneWidget);
+    for (final label in ['导出备份', '导入备份', '备份到 WebDAV', '从 WebDAV 恢复']) {
+      final action = find.widgetWithText(
+        MiuixArrowPreference,
+        tr(label),
+        skipOffstage: false,
+      );
+      expect(tester.widget<MiuixArrowPreference>(action).enabled, false);
+    }
+    await tester.tap(find.widgetWithText(TextButton, tr('取消')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<MiuixArrowPreference>(
+            find.widgetWithText(MiuixArrowPreference, tr('从 WebDAV 恢复')),
+          )
+          .enabled,
+      true,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('documents delivered during a confirmation are drained next', (
+    tester,
+  ) async {
+    final snackbar = MiuixSnackbarHostState();
+    addTearDown(snackbar.dispose);
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: SettingsPage(padding: EdgeInsets.zero, snackbarHost: snackbar),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    ExternalDocumentInbox.instance.requeue([
+      const ExternalDocument(name: 'first.json', path: ''),
+    ]);
+    await tester.pumpAndSettle();
+    ExternalDocumentInbox.instance.requeue([
+      const ExternalDocument(name: 'later.json', path: ''),
+    ]);
+    await tester.tap(find.widgetWithText(TextButton, tr('取消')));
+    await tester.pumpAndSettle();
+    expect(find.text('later.json'), findsOneWidget);
+    expect(ExternalDocumentInbox.instance.pending, isEmpty);
+    await tester.tap(find.widgetWithText(TextButton, tr('取消')));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('leaving Settings retains the complete unhandled inbox batch', (
+    tester,
+  ) async {
+    final snackbar = MiuixSnackbarHostState();
+    addTearDown(snackbar.dispose);
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          navigatorKey: navigator,
+          home: const SizedBox.shrink(),
+        ),
+      ),
+    );
+    final route = MaterialPageRoute<void>(
+      builder: (_) =>
+          SettingsPage(padding: EdgeInsets.zero, snackbarHost: snackbar),
+    );
+    unawaited(navigator.currentState!.push(route));
+    await tester.pumpAndSettle();
+    const documents = [
+      ExternalDocument(name: 'first.json', path: ''),
+      ExternalDocument(name: 'second.json', path: ''),
+      ExternalDocument(name: 'third.json', path: ''),
+    ];
+    ExternalDocumentInbox.instance.requeue(documents);
+    await tester.pumpAndSettle();
+    expect(find.text('first.json'), findsOneWidget);
+    navigator.currentState!.removeRoute(route);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, tr('取消')));
+    await tester.pumpAndSettle();
+    expect(ExternalDocumentInbox.instance.pending, documents);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   setUpAll(() async {
