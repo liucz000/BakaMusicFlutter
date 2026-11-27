@@ -1,0 +1,56 @@
+{
+  "id": "migrate-canonical-provider-storage",
+  "title": "补全 V2 provider 身份模型迁移，覆盖收藏歌单历史统计队列下载偏好及备份",
+  "status": "completed",
+  "complexity": "L+",
+  "risk": "high",
+  "domain": "native-storage",
+  "currentPhase": "completed",
+  "nextAction": "Archived; physical-device acceptance remains documented",
+  "createdAt": "2026-11-27T21:05:31.602259Z",
+  "branch": "main",
+  "validation": {
+    "flutter": {
+      "passed": 2513,
+      "skipped": 13,
+      "command": "D:/flutter/bin/flutter.bat test --reporter expanded"
+    },
+    "flutter_navigation_and_final_regressions": {
+      "passed": 96,
+      "command": "flutter test test/player_landscape_test.dart test/plugin_upgrade_recovery_test.dart test/plugin_network_settings_test.dart test/canonical_app_identity_test.dart test/canonical_storage_migration_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart"
+    },
+    "analyzer": {
+      "errors": 0,
+      "warnings": 0,
+      "infos": 385,
+      "command": "flutter analyze --no-pub --no-fatal-infos"
+    },
+    "rust_core": {
+      "passed": 92,
+      "ignored": 4
+    },
+    "rust_ffi": {
+      "passed": 456,
+      "ignored": 17
+    },
+    "plugin_host_workspace_transport": {
+      "passed": 17
+    },
+    "proxy_workspace_streaming": {
+      "passed": 11
+    },
+    "native_check": "cargo check -p baka-ffi --lib passed",
+    "android_arm64": "native release build passed; baka_backup_codec and baka_entity_storage_codec exported",
+    "apple_inventory": "57 production symbols checked; no Apple linking, XCTest or device result",
+    "private_backup_probe": {
+      "inputVersion": 4,
+      "outputVersion": 5,
+      "sheets": 2,
+      "records": 75,
+      "typedIdsAndProviderMetadataPreserved": true
+    },
+    "external_claude": "not executed, user override"
+  },
+  "commit": "c4d341cfc2bb1ef244d08b55ec30d6f368eeb586",
+  "completedAt": "2026-11-27T22:00:55.119743+00:00"
+}
