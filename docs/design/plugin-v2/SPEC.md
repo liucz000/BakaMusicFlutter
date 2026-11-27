@@ -193,7 +193,7 @@ The local library schema is version 6. Typed keys retain numeric/string IDs sepa
 
 Old MusicFree/V1/LX script execution, npm/DOM compatibility, global LX selection/events, platform-name aliases and positional plugin APIs are removed. Historical backup-file readers and one-time user-data conversion are storage recovery paths, not script runtimes. Source-service SDK operations stay generic; provider-specific lyric packets and ekey logic stay independently updatable in the provider.
 
-The standalone download generation/admission/scheduler P0 remains explicitly deferred. Stable IDs do not prove that issue fixed. Recognition/auth handler transport still needs corresponding product/account/device validation. No permissions, remote-service uptime or measured performance gains are inferred from capabilities.
+The download generation/admission/scheduler P0 is now covered by the proposed [unified download design](DOWNLOADS.md); implementation and release gates are pending. Stable IDs do not prove that issue fixed. Recognition/auth handler transport still needs corresponding product/account/device validation. No permissions, remote-service uptime or measured performance gains are inferred from capabilities.
 
 Native playback queue, local scanning, workspace switching, download paths, HPX/audio models, cloud backup and synchronization commits are application capabilities. Do not expose the application's internal `__*` dispatch surface as provider SDK methods. Product copy should describe source functionality without internal API names or implementation provenance.
 

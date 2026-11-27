@@ -1,0 +1,12 @@
+{
+  "id": "v2-download-unification-design",
+  "title": "Design unified download identity, attempts and scheduling under canonical V2 to resolve download P0",
+  "status": "completed",
+  "complexity": "L+",
+  "risk": "high",
+  "domain": "downloads",
+  "currentPhase": "completed",
+  "nextAction": "Design delivered and independently reviewed; implementation S1-S5 remains pending in a new execution task. Download P0 is not fixed by this documentation commit.",
+  "createdAt": "2026-11-27T10:50:23.696582+00:00",
+  "branch": "main"
+}
