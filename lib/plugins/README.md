@@ -11,3 +11,12 @@ Use `PluginManifest.fromJson`, `EntityRef.fromJson` and `ResolverBinding.fromJso
 Run `flutter test test/plugins/plugin_contract_test.dart` and analyze `lib/plugins/plugin_contract.dart`. This module depends only on Dart libraries. It has no network, storage, playback or UI side effects.
 
 Plugin/subscription imports identify content instead of file suffix or MIME. URL imports resolve relative subscription entries against the subscription URL; local/pasted subscriptions use absolute HTTP(S) entries. Android selection accepts all readable document types. Shared open-in documents are identified by the V2 marker or subscription structure. Existing byte limits and native V2 validation still apply.
+
+Current music providers expose an explicit **迁移数据** overflow action. Only a
+different enabled provider with the same exact `sourceId` can receive data. The
+bridge reuses the existing identity migration for library records, preferences,
+download ownership, and native queue drafts; both installed plugins and their
+settings remain unchanged. The user must confirm that business IDs correspond.
+`plugins.dataMigration.pending.v2` pins the destination before crossing stores,
+blocks overlapping pending moves, and is cleared only after queues complete.
+Importing or restoring plugins never performs this move automatically.

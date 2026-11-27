@@ -328,6 +328,75 @@ class _PluginsPageState extends State<PluginsPage> {
     await _run(() => _bridge.migrateLegacyPlugin(item['id']!, targetId));
   }
 
+  Future<void> _migrateData(PluginCatalogItem source) async {
+    if (_busy || _reordering || _selecting) return;
+    late List<PluginCatalogItem> targets;
+    try {
+      targets = await _bridge.pluginDataMigrationTargets(source.id);
+    } catch (error) {
+      if (mounted) setState(() => _message = error.toString());
+      return;
+    }
+    if (!mounted) return;
+    if (targets.isEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(tr('迁移数据')),
+          content: Text(tr('请先添加并启用同平台的其他音乐插件。若上次迁移未完成，请恢复之前选择的目标插件后重试。')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(tr('关闭')),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final targetId = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(tr('选择目标插件')),
+        children: [
+          for (final target in targets)
+            SimpleDialogOption(
+              key: ValueKey('plugin-migrate-target-${target.id}'),
+              onPressed: () => Navigator.pop(context, target.id),
+              child: Text(target.displayName),
+            ),
+        ],
+      ),
+    );
+    if (targetId == null || !mounted) return;
+    final target = targets.firstWhere((plugin) => plugin.id == targetId);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(tr('迁移到 {0}？', [target.displayName])),
+        content: Text(
+          tr(
+            '将“{0}”的收藏、歌单、播放记录和其他关联数据迁移到所选插件。两个插件都会保留，插件设置不会改变。请确认它们使用同一平台的歌曲和歌单编号。',
+            [source.displayName],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(tr('取消')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr('确认迁移')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run(() => _bridge.migratePluginData(source.id, targetId));
+  }
+
   Future<void> _remove(String id, String name, {bool legacy = false}) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1026,6 +1095,10 @@ class _PluginsPageState extends State<PluginsPage> {
                 enabled: !_busy && !_selecting,
                 onSelected: (value) {
                   switch (value) {
+                    case 'migrate':
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) _migrateData(p!);
+                      });
                     case 'resolver':
                       WidgetsBinding.instance.addPostFrameCallback((_) {
                         if (mounted) _chooseResolver(p!);
@@ -1098,6 +1171,12 @@ class _PluginsPageState extends State<PluginsPage> {
                   }
                 },
                 items: [
+                  if (!legacy && p?.kind == 'provider')
+                    BakaMenuItem(
+                      'migrate',
+                      tr('迁移数据'),
+                      icon: Icons.swap_horiz_rounded,
+                    ),
                   if (p?.supportsResolverBinding ?? false)
                     BakaMenuItem(
                       'resolver',

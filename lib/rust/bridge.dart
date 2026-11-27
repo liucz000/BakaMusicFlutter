@@ -754,6 +754,126 @@ class RustBridge {
     }
   }
 
+  static const _dataMigrationPendingKey = 'plugins.dataMigration.pending.v2';
+
+  Map<String, Object?> _pendingPluginDataMigrations(SharedPreferences prefs) =>
+      Map<String, Object?>.from(
+        jsonDecode(prefs.getString(_dataMigrationPendingKey) ?? '{}') as Map,
+      );
+
+  bool _samePluginDataPlatform(
+    PluginCatalogItem? source,
+    PluginCatalogItem? target,
+  ) =>
+      source?.kind == 'provider' &&
+      target?.kind == 'provider' &&
+      source!.id != target!.id &&
+      source.sourceId != null &&
+      source.sourceId == target.sourceId;
+
+  /// Candidates for an explicit data move; never inferred during import/restore.
+  Future<List<PluginCatalogItem>> pluginDataMigrationTargets(
+    String sourceId,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    final pending = _pendingPluginDataMigrations(prefs);
+    final prior = pending[sourceId];
+    final source = installedPluginInfo(sourceId);
+    return pluginCatalog.where((target) {
+      if (!_samePluginDataPlatform(source, target)) return false;
+      if (prior is Map && prior['id'] != target.id) return false;
+      return !pending.entries.any(
+        (entry) =>
+            entry.key != sourceId &&
+            (entry.key == target.id ||
+                (entry.value is Map &&
+                    [
+                      sourceId,
+                      target.id,
+                    ].contains((entry.value as Map)['id']))),
+      );
+    }).toList();
+  }
+
+  /// Move saved listening data while preserving both plugin installations.
+  Future<void> migratePluginData(String sourceId, String targetId) async {
+    if (_mutating || _identityMigrating) throw StateError(tr('插件操作正在进行'));
+    final source = installedPluginInfo(sourceId);
+    final target = pluginFor(targetId);
+    if (!_samePluginDataPlatform(source, target)) {
+      throw StateError(tr('请选择同平台的其他音乐插件，并启用目标插件。'));
+    }
+    _mutating = true;
+    _pluginContextRevision++;
+    try {
+      final pluginPermit = await _capturePluginPermit();
+      final libraryPermit = await _captureLibraryPermit();
+      void check() {
+        _requirePluginPermit(pluginPermit);
+        _requireWorkspacePermit(libraryPermit, 'cloudLibrary');
+      }
+
+      check();
+      final prefs = await SharedPreferences.getInstance();
+      check();
+      final pending = _pendingPluginDataMigrations(prefs);
+      final prior = pending[sourceId];
+      if (prior is Map && prior['id'] != targetId) {
+        throw StateError(tr('请继续上次选择的新插件，完成剩余迁移。'));
+      }
+      if (pending.entries.any(
+        (entry) =>
+            entry.key != sourceId &&
+            (entry.key == targetId ||
+                (entry.value is Map &&
+                    [sourceId, targetId].contains((entry.value as Map)['id']))),
+      )) {
+        throw StateError(tr('请先完成相关插件尚未完成的数据迁移。'));
+      }
+      Future<void> savePending(Map<String, Object?> value) async {
+        check();
+        try {
+          if (!await prefs.setString(
+            _dataMigrationPendingKey,
+            jsonEncode(value),
+          )) {
+            throw StateError(tr('插件保存失败'));
+          }
+        } catch (_) {
+          await prefs.reload();
+          rethrow;
+        }
+        check();
+      }
+
+      final aliases = {sourceId: targetId};
+      await _performIdentityMigration(() async {
+        await PluginIdentityMigration.migrateProviderIdentities(
+          aliases,
+          checkCurrent: check,
+          beforeMigrate: (_) async {
+            await savePending({
+              ...pending,
+              sourceId: {'id': targetId, 'name': target!.displayName},
+            });
+            await migrateDownloadIdentities?.call(aliases);
+          },
+        );
+        return aliases;
+      });
+      // Keep the retry destination until preferences and native queues agree.
+      await savePending({...pending}..remove(sourceId));
+    } on StateError catch (error) {
+      if (error.message == 'plugin_identity_collision_unproven') {
+        throw StateError(tr('部分歌曲记录无法确认对应关系，已保留插件和原始记录，请检查后重试。'));
+      }
+      rethrow;
+    } finally {
+      _mutating = false;
+      catalogRevision.value++;
+    }
+  }
+
   Future<void> removeLegacyPlugin(String oldId) async {
     if (_mutating || _identityMigrating || _lxUpgrades.contains(oldId))
       throw StateError(tr('插件操作正在进行'));

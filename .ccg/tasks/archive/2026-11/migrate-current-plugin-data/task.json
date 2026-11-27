@@ -1,0 +1,12 @@
+{
+  "id": "migrate-current-plugin-data",
+  "title": "Add same-platform data migration to current plugin menu",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "high",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived; see review.md for validation and unrelated baseline failures",
+  "createdAt": "2026-11-27T18:28:26.425766+00:00",
+  "branch": "main"
+}

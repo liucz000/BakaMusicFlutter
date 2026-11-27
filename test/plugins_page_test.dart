@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -37,6 +38,132 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await RustBridge.ensure({});
   });
+  for (final width in [320.0, 900.0]) {
+    testWidgets(
+      'current migration menu filters targets and cancels safely at $width',
+      (tester) async {
+        final bridge = RustBridge.instance;
+        final ids = [
+          'test.move-from',
+          'test.move-to',
+          'test.move-disabled',
+          'test.move-other',
+          'test.move-resolver',
+        ];
+        await tester.runAsync(() async {
+          for (final (id, name) in [
+            (ids[0], 'Source'),
+            (ids[1], 'Destination'),
+            (ids[2], 'Disabled'),
+            (ids[3], 'Other platform'),
+          ]) {
+            await bridge.importPlugin(
+              '$id.js',
+              _package(id, name, 'provider').replaceAll(
+                "sourceId:'qq.v1'",
+                "sourceId:'${id == ids[3] ? 'wy.v1' : 'qq.v1'}'",
+              ),
+            );
+          }
+          await bridge.importPlugin(
+            'resolver.js',
+            _package(ids.last, 'Resolver', 'resolver'),
+          );
+          await bridge.setPluginEnabled(ids[0], false);
+          await bridge.setPluginEnabled(ids[2], false);
+        });
+        addTearDown(() => bridge.removePlugins(ids));
+        tester.view.physicalSize = Size(width, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
+        );
+        await tester.pumpAndSettle();
+        final before = bridge.installedPlugins;
+        final prefs = await SharedPreferences.getInstance();
+        final registry = prefs.getString('plugins.registry.v2');
+        final menu = find.descendant(
+          of: find.byKey(ValueKey<String?>(ids[0])),
+          matching: find.byTooltip('插件选项'),
+        );
+        Future<void> openMigration() async {
+          await tester.scrollUntilVisible(
+            menu,
+            160,
+            scrollable: find
+                .descendant(
+                  of: find.byKey(const ValueKey('plugin-list')),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          await tester.ensureVisible(menu);
+          await tester.pumpAndSettle();
+          await tester.tap(menu);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('迁移数据'));
+          await tester.pumpAndSettle();
+        }
+
+        await openMigration();
+        expect(find.text('选择目标插件'), findsOneWidget);
+        expect(
+          find.byKey(ValueKey('plugin-migrate-target-${ids[1]}')),
+          findsOneWidget,
+        );
+        for (final id in [ids[0], ids[2], ids[3], ids[4]]) {
+          expect(
+            find.byKey(ValueKey('plugin-migrate-target-$id')),
+            findsNothing,
+          );
+        }
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await openMigration();
+        await tester.tap(
+          find.byKey(ValueKey('plugin-migrate-target-${ids[1]}')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('迁移到 Destination？'), findsOneWidget);
+        expect(find.textContaining('两个插件都会保留'), findsOneWidget);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(bridge.installedPlugins, before);
+        expect(prefs.getString('plugins.registry.v2'), registry);
+        expect(prefs.containsKey('plugins.dataMigration.pending.v2'), isFalse);
+        // No menu/picker barrier may swallow the next real page interaction.
+        await tester.tap(find.text('LX解析 1'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('插件选项'));
+        await tester.pumpAndSettle();
+        expect(find.text('迁移数据'), findsNothing);
+        await tester.tap(find.text('插件信息'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('关闭'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('音乐插件 4'));
+        await tester.pumpAndSettle();
+        await openMigration();
+        await tester.tap(
+          find.byKey(ValueKey('plugin-migrate-target-${ids[1]}')),
+        );
+        await tester.pumpAndSettle();
+        // The target may change after the picker; execution must revalidate it.
+        await tester.runAsync(() => bridge.setPluginEnabled(ids[1], false));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('确认迁移'));
+        await _waitMutation(tester);
+        expect(find.textContaining('请选择同平台的其他音乐插件，并启用目标插件。'), findsOneWidget);
+        expect(prefs.containsKey('plugins.dataMigration.pending.v2'), isFalse);
+        await openMigration();
+        expect(find.textContaining('请先添加并启用同平台的其他音乐插件'), findsOneWidget);
+        await tester.tap(find.text('关闭'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   for (final width in [320.0, 900.0]) {
     testWidgets(
       'more opens resolver picker and releases every overlay at $width',
@@ -116,8 +243,12 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.tap(find.byTooltip('添加插件'));
       await tester.pumpAndSettle();
-      expect(find.text('链接 / 订阅'), findsOneWidget);
-      expect(find.text('导入插件'), findsOneWidget);
+      expect(find.byKey(const ValueKey('plugin-import-input')), findsOneWidget);
+      expect(find.byKey(const ValueKey('plugin-import-kind')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('plugin-import-submit')),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
   }
@@ -503,52 +634,57 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'legacy pasted imports fail without offering old execution modes',
-    (tester) async {
-      await tester.pumpWidget(
-        const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
+  testWidgets('legacy file imports fail without offering old execution modes', (
+    tester,
+  ) async {
+    final directory = await tester.runAsync(
+      () => Directory.systemTemp.createTemp('plugin-legacy-ui-'),
+    );
+    final file = File('${directory!.path}/old.js');
+    await tester.runAsync(
+      () => file.writeAsString("module.exports={platform:'Old'}"),
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    await tester.pumpWidget(
+      const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('添加插件'));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextField);
+    expect(fields, findsOneWidget);
+    await tester.enterText(fields, file.path);
+    await tester.tap(find.text('导入插件'));
+    for (var i = 0; i < 100; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('添加插件'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('粘贴代码'));
-      await tester.pumpAndSettle();
-      final fields = find.byType(TextField);
-      expect(fields, findsNWidgets(2));
-      await tester.enterText(fields.first, 'old.js');
-      await tester.enterText(fields.last, "module.exports={platform:'Old'}");
-      await tester.tap(find.text('导入插件'));
-      for (var i = 0; i < 100; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump(const Duration(milliseconds: 30));
-        if (find
-            .textContaining('exact V2 source marker required')
-            .evaluate()
-            .isNotEmpty) {
-          break;
-        }
+      await tester.pump(const Duration(milliseconds: 30));
+      if (find.text('请选择插件类型后重新导入。').evaluate().isNotEmpty) {
+        break;
       }
-      expect(
-        find.textContaining('exact V2 source marker required'),
-        findsWidgets,
-      );
-      expect(find.widgetWithText(OutlinedButton, '普通插件'), findsNothing);
-      expect(find.widgetWithText(OutlinedButton, 'LX 音源'), findsNothing);
-      expect(RustBridge.instance.pluginCatalog, isEmpty);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    }
+    expect(find.text('请选择插件类型后重新导入。'), findsOneWidget);
+    expect(tester.widget<TextField>(fields).controller!.text, file.path);
+    expect(find.widgetWithText(OutlinedButton, '普通插件'), findsNothing);
+    expect(find.widgetWithText(OutlinedButton, 'LX 音源'), findsNothing);
+    expect(RustBridge.instance.pluginCatalog, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets(
-    'short plugin import retains code through IME rotation and submits once',
+    'short plugin import retains file path through IME rotation and submits once',
     (tester) async {
       tester.view.physicalSize = const Size(568, 320);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       const platform = 'Landscape imported with a long name for rotations';
       final code = _package('test.rotation', platform, 'provider');
+      final directory = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('plugin-rotation-ui-'),
+      );
+      final file = File('${directory!.path}/landscape-import.js');
+      await tester.runAsync(() => file.writeAsString(code));
+      addTearDown(() => directory.delete(recursive: true));
       await tester.pumpWidget(
         MiuixSystemTheme(
           child: MaterialApp(
@@ -573,28 +709,16 @@ void main() {
       final state = tester.state(find.byType(PluginsPage));
       await tester.tap(find.byTooltip('添加插件'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('粘贴代码'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('粘贴代码'));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byType(TextField).first,
-        'landscape-import.js',
-      );
-      await tester.enterText(find.byType(TextField).last, code);
+      await tester.enterText(find.byType(TextField).first, file.path);
       final input = tester
           .widget<TextField>(find.byType(TextField).first)
-          .controller;
-      final script = tester
-          .widget<TextField>(find.byType(TextField).last)
           .controller;
       tester.view.viewInsets = const FakeViewPadding(bottom: 160);
       for (final size in [const Size(390, 844), const Size(844, 390)]) {
         tester.view.physicalSize = size;
         await tester.pumpAndSettle();
         expect(tester.state(find.byType(PluginsPage)), same(state));
-        expect(input!.text, 'landscape-import.js');
-        expect(script!.text, code);
+        expect(input!.text, file.path);
         expect(tester.takeException(), isNull);
       }
       await tester.ensureVisible(find.text('导入插件'));

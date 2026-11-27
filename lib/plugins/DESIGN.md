@@ -1,5 +1,7 @@
 # Contract design
 
+2026-11-28: current providers offer a user-confirmed data migration to another enabled provider with the exact same source protocol. Reuse the guarded identity conversion for library records, download ownership, preferences and native active/inactive queues without altering either installation or its settings. Persist the destination in `plugins.dataMigration.pending.v2` before crossing stores; reject overlapping moves and retain that destination across interrupted retries until every store and queue completes. Import and restore never trigger this explicit move. Host regression tests cover typed-ID collisions, persistence failures, interrupted retries, menu cancellation and target revalidation; device verification remains separate.
+
 The canonical [specification](../../docs/design/plugin-v2/CANONICAL_CONTRACT.md) defines package IDs, source protocol namespaces and entity ownership. JSON factories validate before creating private state; recursive snapshots detach caller data and reject cyclic graphs. Public metadata, lists and nested maps are immutable.
 
 Entity identity includes provider ID, kind and typed raw ID. Safe integral numeric JSON values normalize to integers; strings remain distinct. No display name or resolver identity enters the entity reference. Binding validation rejects disabled/missing packages, duplicate package IDs, kind confusion, missing provider `media.prepare` and incompatible protocol declarations.

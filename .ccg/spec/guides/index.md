@@ -112,6 +112,8 @@ package and keep distribution metadata and documented versions synchronized.
 
 ## User-confirmed plugin upgrade recovery
 
+Explicit moves between current providers require equal source protocols and an enabled destination; they retain both installations and settings. Persist a pinned destination before crossing stores and reject overlapping pending moves. If SharedPreferences rejects a write, reload its optimistic cache before exposing retry choices. Clear the pin only after durable stores and active/inactive native queues finish; retry must preserve typed IDs and avoid summing statistics twice.
+
 Do not execute provider identity conversion merely because a new package imports or restores. Keep retired installations visible and stopped until the user selects a successor; persist the selected destination before crossing library/download/preferences stores so interrupted retries cannot split ownership. Prove typed business identity before coalescing SQLite unique rows, preserve all originals (including reused rowids), and drain/suppress old queue persistence while rewriting both native active and inactive drafts. Source-to-source LX adaptation remains a V2 artifact: initialize it in an observed revocable host before retiring enabled originals; disabled originals compile without executing, then refresh source/quality metadata on explicit enable. Preserve the original install identity across same-format remote updates.
 
 ## Plugin display metadata and binding-policy upgrades
