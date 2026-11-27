@@ -42,7 +42,7 @@ void main() {
       (i) => DownloadTask(
         id: 'task-$i',
         track: Track(
-          platform: 'fixture',
+          platform: 'test.fixture',
           id: i,
           title: 'Download $i',
           artists: ['Long artist / 很长的作者名'],
@@ -56,6 +56,11 @@ void main() {
         error: List.filled(8, 'Long failure details / 下载错误信息').join('\n'),
       ),
     );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => directory.path,
+        );
     SharedPreferences.setMockInitialValues({
       'download.directory': directory.path,
       'download.tasks.v1': jsonEncode(
@@ -69,11 +74,19 @@ void main() {
         );
     final bridge = await RustBridge.ensure({});
     downloads = await DownloadService.open(QualityResolver(bridge), bridge);
+    tasks = downloads.tasksNotifier.value
+        .map(
+          (task) => task.copyWith(
+            error: List.filled(8, 'Long failure details / 下载错误信息').join('\n'),
+          ),
+        )
+        .toList();
     audio = ControlledAudioPlayer();
     audio.loaded.complete(const Duration(minutes: 3));
     PlayerService.init(BakaAudioHandler(audioPlayer: audio), bridge);
   });
   tearDownAll(() async {
+    await DownloadService.instance.closeForTesting();
     await audio.dispose();
     await (await LibraryDb.open()).database.close();
     await directory.delete(recursive: true);
@@ -242,6 +255,17 @@ void main() {
       await tester.tap(find.byTooltip('更多操作').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('移除记录'));
+      for (
+        var i = 0;
+        i < 200 &&
+            downloads.tasksNotifier.value.any((t) => t.id == tasks.first.id);
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
       await tester.pumpAndSettle();
       expect(
         downloads.tasksNotifier.value.any((t) => t.id == tasks.first.id),

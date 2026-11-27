@@ -128,6 +128,9 @@ pub struct PluginHost {
 }
 
 impl PluginHost {
+    pub fn account_revision(&self) -> u64 {
+        self.v2.account_epoch.load(Ordering::Acquire)
+    }
     /// Build an isolated context with the generic native V2 SDK.
     pub async fn new(id: impl Into<ScriptId>) -> Result<Self> {
         Self::new_with_network(id, crate::plugin_network::PluginNetwork::default()).await
@@ -489,7 +492,7 @@ impl PluginHost {
                     .get(&completion_id).cloned();
                 if let Some(waker) = waker { waker.wake(); }
             }).catch(&ctx).map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
-            let call = format!("(done => Promise.resolve(__baka_call_entry({name_json}, {args_json})).then(v => done(true, v), e => done(false, String(e && e.message || e))))");
+            let call = format!("(done => Promise.resolve(__baka_call_entry({name_json}, {args_json})).then(v => done(true, v), e => {{ let code; try {{ code=e && e.code; }} catch (_) {{}} const allowed=['quality_unavailable','track_unavailable','authentication_required','permission_denied','rate_limited','temporary_unavailable','signature_expired']; done(false, allowed.includes(code) ? JSON.stringify({{__bakaFailure:code}}) : String(e && e.message || e)); }}))");
             let invoke = ctx.eval::<Function, _>(call).catch(&ctx)
                 .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
             invoke.call::<_, Value>((callback,)).catch(&ctx)
@@ -504,6 +507,24 @@ impl PluginHost {
                     return if ok {
                         serde_json::from_str(&value).map_err(BakaError::from)
                     } else {
+                        if let Ok(failure) = serde_json::from_str::<serde_json::Value>(&value) {
+                            if let Some(code) = failure["__bakaFailure"].as_str().filter(|code| {
+                                [
+                                    "quality_unavailable",
+                                    "track_unavailable",
+                                    "authentication_required",
+                                    "permission_denied",
+                                    "rate_limited",
+                                    "temporary_unavailable",
+                                    "signature_expired",
+                                ]
+                                .contains(code)
+                            }) {
+                                return Err(BakaError::PluginFailure {
+                                    code: code.to_owned(),
+                                });
+                            }
+                        }
                         Err(BakaError::js(
                             self.id.as_str(),
                             format!("{name_for_err}: {value}"),

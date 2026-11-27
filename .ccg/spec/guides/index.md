@@ -76,3 +76,22 @@ Provider-specific encrypted packet framing, lyric formatting and custom key-enve
 Provider package IDs, source protocol namespaces and typed entity references are separate concepts. Display names, URLs and resolver selections never alter entity ownership. V2-only replacement must remove runtime aliases; old user records can use an explicit versioned one-time mapping without keeping old script execution.
 
 Native, Dart and authoring validators share positive/negative JSON vectors. Normalize safe integral JSON numbers (including decimal/exponent notation) to integers while keeping strings distinct. Count display text limits by Unicode scalar, preserve complete immutable metadata, reject cycles/non-JSON values, and validate duplicate package IDs across the entire binding registry. A provider must supply media.prepare before an explicit resolver binding can be used.
+
+## Durable download ownership and platform adapters
+
+Download job IDs are independent of entity IDs. Keep all u64 generation/revision
+and operation counters as canonical decimal strings across Dart/Swift/JSON;
+only Rust increments them. Admit durably before starting workers, and wait for
+actual writer exit before retry, deletion or opening the restore barrier.
+Quality fallback requires an explicit provider error code; capability blocks
+must not block unrelated audio/video capabilities on the same provider.
+
+Retain serial command transport in its owner's zone, rather than the lifetime
+of a page callback. Widget tests must alternate real native I/O with frame/
+microtask pumping and await actual mutations before owner shutdown. Persisted
+native events do not need a second Dart debounce-save timer.
+
+A new standalone FFI lookup must regenerate the Apple production header and
+RunnerTests inventory with `python scripts/ios_ffi.py generate`; verify the
+packaged Android shared library exports it. A successful host inventory check
+does not establish Apple linking, XCTest or device behavior.

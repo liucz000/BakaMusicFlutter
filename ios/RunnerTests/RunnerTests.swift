@@ -9,6 +9,14 @@ import just_audio
 
 class RunnerTests: XCTestCase {
 
+  func testBackgroundGenerationRequiresCanonicalU64Text() {
+    XCTAssertEqual(BackgroundDownloadPlugin.canonicalGeneration("18446744073709551615"), "18446744073709551615")
+    XCTAssertEqual(BackgroundDownloadPlugin.canonicalGeneration("0"), "0")
+    for value in [NSNumber(value: 7), "", "01", "-1", "1.0", "18446744073709551616"] as [Any] {
+      XCTAssertNil(BackgroundDownloadPlugin.canonicalGeneration(value))
+    }
+  }
+
   func testMusicCopiesReuseBytesAcrossBatchesAndNamesWithoutMergingDifferentAudio() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let staging = root.appendingPathExtension("staging")
@@ -349,6 +357,7 @@ class RunnerTests: XCTestCase {
     "baka_diagnostics",
     "baka_directory_scope_forget",
     "baka_directory_scope_register",
+    "baka_download_coordinator",
     "baka_download_quality_order",
     "baka_download_state_transition",
     "baka_engine_free",
@@ -461,7 +470,7 @@ class RunnerTests: XCTestCase {
       to: Transition.self
     )
     let free = unsafeBitCast(try XCTUnwrap(dlsym(process, "baka_string_free")), to: StringFree.self)
-    let input = #"{"phase":"queued","generation":2,"event":"start_resolve"}"#
+    let input = #"{"phase":"queued","generation":"2","event":"start_resolve"}"#
     let output = input.withCString { transition($0) }
     let result = try XCTUnwrap(output)
     defer { free(result) }
@@ -469,7 +478,7 @@ class RunnerTests: XCTestCase {
       JSONSerialization.jsonObject(with: Data(String(cString: result).utf8)) as? [String: Any]
     )
     XCTAssertEqual(value["phase"] as? String, "resolving")
-    XCTAssertEqual(value["generation"] as? Int, 2)
+    XCTAssertEqual(value["generation"] as? String, "2")
     XCTAssertEqual(value["accepted"] as? Bool, true)
   }
 

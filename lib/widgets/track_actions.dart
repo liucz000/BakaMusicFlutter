@@ -359,7 +359,7 @@ Future<void> showTrackActions(
           selected: PlayerService.instance.preferredQuality,
         );
         if (choice == null || !context.mounted) return;
-        final queued = DownloadService.instance.enqueue(
+        final queued = await DownloadService.instance.enqueue(
           choice.$1,
           quality: choice.$2,
         );

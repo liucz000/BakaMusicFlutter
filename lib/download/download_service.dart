@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/model/models.dart';
@@ -33,6 +34,23 @@ import 'download_state_ffi.dart';
 import 'file_naming.dart';
 import 'ios_background_download.dart';
 import 'ios_download_storage.dart';
+import 'native_download_coordinator.dart';
+import '../plugins/plugin_contract.dart' show normalizeEntityId;
+
+class DownloadAdmissionException implements Exception {
+  const DownloadAdmissionException(
+    this.code,
+    this.dependencyKey,
+    this.revision, {
+    this.scope = 'provider',
+  });
+  final String code;
+  final String dependencyKey;
+  final String revision;
+  final String scope;
+  @override
+  String toString() => 'DownloadAdmissionException: $code';
+}
 
 enum DownloadTaskState { queued, downloading, completed, failed, cancelled }
 
@@ -90,7 +108,7 @@ DownloadNativePhase nativePhaseFromJson(
 }
 
 /// The retry order is native; this adapter reuses the existing source bridge
-/// (including LX routing), and checks cancellation between plugin requests.
+/// and checks cancellation between provider requests. Only explicit V2 quality failures advance the candidate cursor.
 Future<ResolvedMedia> resolveDownloadMedia({
   required Track track,
   required String preferred,
@@ -112,6 +130,12 @@ Future<ResolvedMedia> resolveDownloadMedia({
       );
     } catch (error) {
       checkCancelled();
+      final code =
+          error is RustBridgeException &&
+              error.message.startsWith('plugin_failure:')
+          ? error.message.substring('plugin_failure:'.length)
+          : null;
+      if (code != 'quality_unavailable') rethrow;
       lastError = error;
     }
   }
@@ -136,7 +160,10 @@ class DownloadTask {
     this.requestedQuality,
     this.isVideo = false,
     this.qualityLabel,
-    this.generation = 0,
+    this.generation = '1',
+    this.revision = '1',
+    this.operationSeq = '0',
+    this.request = const {},
     this.transferComplete = false,
     DownloadNativePhase? nativePhase,
   }) : nativePhase =
@@ -159,7 +186,10 @@ class DownloadTask {
   final String? requestedQuality;
   final bool isVideo;
   final String? qualityLabel;
-  final int generation;
+  final String generation;
+  final String revision;
+  final String operationSeq;
+  final Map<String, dynamic> request;
   final bool transferComplete;
   final DownloadNativePhase nativePhase;
   final String filePath;
@@ -188,7 +218,9 @@ class DownloadTask {
     String? error,
     bool clearError = false,
     List<String>? warnings,
-    int? generation,
+    String? generation,
+    String? revision,
+    String? operationSeq,
     bool? transferComplete,
     DownloadNativePhase? nativePhase,
   }) => DownloadTask(
@@ -200,6 +232,9 @@ class DownloadTask {
     isVideo: isVideo,
     qualityLabel: qualityLabel ?? this.qualityLabel,
     generation: generation ?? this.generation,
+    revision: revision ?? this.revision,
+    operationSeq: operationSeq ?? this.operationSeq,
+    request: request,
     transferComplete: transferComplete ?? this.transferComplete,
     nativePhase:
         nativePhase ??
@@ -226,12 +261,11 @@ class DownloadTask {
       if (track.artwork != null) 'artwork': track.artwork,
     },
     'platform': track.platform,
-    'url': url,
     'quality': quality,
     if (isVideo) 'kind': 'video',
     if (qualityLabel != null) 'qualityLabel': qualityLabel,
     if (requestedQuality != null) 'requestedQuality': requestedQuality,
-    if (generation > 0) 'generation': generation,
+    'generation': generation,
     if (transferComplete) 'transferComplete': true,
     'nativePhase': nativePhase.name,
     'filePath': filePath,
@@ -242,7 +276,10 @@ class DownloadTask {
     if (warnings.isNotEmpty) 'warnings': warnings,
   };
 
-  factory DownloadTask.fromJson(Map<String, dynamic> json) {
+  factory DownloadTask.fromJson(
+    Map<String, dynamic> json, {
+    bool legacy = false,
+  }) {
     final rawTrack = Map<String, dynamic>.from(json['track'] as Map);
     final stateName = json['state']?.toString() ?? '';
     final state = DownloadTaskState.values.firstWhere(
@@ -250,7 +287,23 @@ class DownloadTask {
       orElse: () => DownloadTaskState.failed,
     );
     final phase = nativePhaseFromJson(state, json['nativePhase']?.toString());
-    final parsedGeneration = (json['generation'] as num?)?.toInt() ?? 0;
+    final value = json['generation'];
+    final parsedGeneration =
+        legacy &&
+            value is num &&
+            value.isFinite &&
+            value == value.truncateToDouble() &&
+            value >= 0 &&
+            value <= 9007199254740991
+        ? value.toInt().toString()
+        : value is String
+        ? value
+        : legacy && value == null
+        ? '0'
+        : throw const FormatException('invalid_generation');
+    if (!RegExp(r'^(0|[1-9][0-9]*)$').hasMatch(parsedGeneration) ||
+        BigInt.parse(parsedGeneration) > BigInt.parse('18446744073709551615'))
+      throw const FormatException('invalid_generation');
     return DownloadTask(
       id: json['id'].toString(),
       track: Track.fromJson(
@@ -262,7 +315,7 @@ class DownloadTask {
       requestedQuality: json['requestedQuality'] as String?,
       isVideo: json['kind'] == 'video',
       qualityLabel: json['qualityLabel'] as String?,
-      generation: parsedGeneration.clamp(0, 1 << 53).toInt(),
+      generation: parsedGeneration,
       nativePhase: phase,
       transferComplete: json['transferComplete'] == true,
       filePath: json['filePath']?.toString() ?? '',
@@ -323,9 +376,9 @@ class DownloadService {
   /// will use the same method once background callbacks are wired.
   static Future<Map<String, dynamic>> transitionNativeState({
     required String phase,
-    required int generation,
+    required String generation,
     required String event,
-    int? eventGeneration,
+    String? eventGeneration,
     String? error,
   }) => NativeDownloadState.transition(
     phase: phase,
@@ -357,7 +410,13 @@ class DownloadService {
   final Map<String, DownloadTask> _tasks = {};
   final Map<String, int> _iosAutomaticRetries = {};
   final List<String> _taskOrder = [];
-  final List<String> _pendingOrder = [];
+  late final NativeDownloadCoordinator _ledger;
+  final Map<String, Map<String, dynamic>> _nativeJobs = {};
+  final Map<String, Track> _liveTracks = {};
+  bool _pumping = false;
+  bool _closed = false;
+  Future<void>? _dispatching;
+  Timer? _retryWakeup;
   final Set<String> _running = {};
   final Map<String, DownloadCancellationToken> _cancellations = {};
 
@@ -367,10 +426,9 @@ class DownloadService {
   final ValueNotifier<DownloadSettings> settingsNotifier = ValueNotifier(
     const DownloadSettings(),
   );
-  Timer? _persistTimer;
-  Future<void> _pendingPersistence = Future.value();
   StreamSubscription<IosBackgroundDownloadEvent>? _backgroundEventsSubscription;
   Future<void> _backgroundEventChain = Future<void>.value();
+  Future<void> _dependencyRechecks = Future<void>.value();
 
   static DownloadService? _instance;
   static Future<DownloadService>? _opening;
@@ -406,6 +464,7 @@ class DownloadService {
         }),
       );
     });
+    await _resumeNative();
     _pump();
   }
 
@@ -426,21 +485,17 @@ class DownloadService {
   }
 
   Future<void> _suspendWorkspace() async {
+    for (final token in _cancellations.values.toList()) {
+      token.cancel();
+    }
     _releaseWorkspace?.call();
     _releaseWorkspace = null;
     _workspace?.close();
+    await _ledger.flush();
+    await _reloadNative();
     for (final task in _tasks.values.toList()) {
       if (task.state != DownloadTaskState.downloading) continue;
-      _tasks[task.id] = task.copyWith(
-        state: DownloadTaskState.queued,
-        nativePhase: DownloadNativePhase.queued,
-        generation: task.generation + 1,
-        clearError: true,
-      );
-      if (!_pendingOrder.contains(task.id)) _pendingOrder.add(task.id);
-    }
-    for (final token in _cancellations.values.toList()) {
-      token.cancel();
+      await _control('suspend', task.id);
     }
     _notify();
     final errors = <Object>[];
@@ -571,22 +626,19 @@ class DownloadService {
     service._workspaceManaged = workspace != null;
     service._workspaceSuspended = workspace != null;
     service.directoryNotifier.value = service.musicDir.path;
+    final ledgerRoot =
+        iosStorage?.coordinatorDirectory ??
+        (await getApplicationSupportDirectory()).path;
+    await Directory(ledgerRoot).create(recursive: true);
+    service._ledger = NativeDownloadCoordinator(
+      p.join(ledgerRoot, 'download-v2.sqlite'),
+    );
+    await service._ledger.send('open');
+    await service._ledger.send('beginRestore');
     await service._restore();
-    if (iosStorage != null) {
-      // Validate every model before committing. No old preference is removed,
-      // and a failed first save leaves the legacy index authoritative.
-      try {
-        await iosStorage.saveTasks(service._taskEntries());
-        service.storageErrorNotifier.value = service._directoryWarning;
-      } catch (_) {
-        // Startup keeps the restored in-memory queue usable. A later mutation
-        // retries the new index while the legacy preferences remain intact.
-        service.storageErrorNotifier.value =
-            service._directoryWarning ?? tr('下载记录保存失败，请检查可用空间后重试');
-      }
-    }
+    bridge.catalogRevision.addListener(service._dependenciesChanged);
     onOwned?.call(service);
-    service._notify(persist: iosStorage == null);
+    service._notify();
     if (Platform.isIOS && workspace == null) {
       service._startIosBackgroundBridge();
     }
@@ -618,20 +670,26 @@ class DownloadService {
 
   @visibleForTesting
   Future<void> persistForTesting() {
-    _persistTimer?.cancel();
     return _persist();
   }
 
   @visibleForTesting
   Future<void> closeForTesting() async {
-    if (_running.isNotEmpty) throw StateError('Downloads are still active');
+    _closed = true;
+    _workspaceSuspended = true;
+    _retryWakeup?.cancel();
+    _bridge.catalogRevision.removeListener(_dependenciesChanged);
+    await _dispatching;
+    await Future.wait(_runs.values.toList());
     _releaseWorkspace?.call();
     _workspace?.close();
-    _persistTimer?.cancel();
-    await _pendingPersistence;
     await _backgroundEventsSubscription?.cancel();
     await _backgroundEventChain;
+    await _dependencyRechecks;
     await _iosStorage?.flush();
+    _retryWakeup?.cancel();
+    await _ledger.flush();
+    await _ledger.send('close');
     tasksNotifier.dispose();
     directoryNotifier.dispose();
     settingsNotifier.dispose();
@@ -651,66 +709,27 @@ class DownloadService {
 
   void _enqueueIosBackgroundEvent(IosBackgroundDownloadEvent event) {
     _backgroundEventChain = _backgroundEventChain
-        .then((_) async => handleIosBackgroundEvent(event))
+        .then((_) async {
+          final accepted = await handleIosBackgroundEvent(event);
+          final current = _tasks[event.taskId];
+          final fenced =
+              current != null &&
+              event.generation != null &&
+              current.generation != event.generation;
+          if (event.eventId != null &&
+              const {'completed', 'failed', 'cancelled'}.contains(event.kind) &&
+              (accepted || fenced)) {
+            // Retain unknown/staging failures for reconciliation. Acknowledge
+            // only a durable result or a durable newer-generation fence.
+            await _ledger.flush();
+            await IosBackgroundDownload.acknowledge(event.eventId!);
+          }
+        })
         .then<void>((_) {}, onError: (_) {});
   }
 
   Future<void> _reconcileIosBackgroundTasks() async {
-    List<Map<String, dynamic>> remoteTasks;
-    try {
-      remoteTasks = await IosBackgroundDownload.tasks();
-    } catch (_) {
-      return;
-    }
-    var changed = false;
-    final matchedTaskIds = <String>{};
-    for (final remote in remoteTasks) {
-      final taskId = remote['taskId']?.toString();
-      final rawGeneration = remote['generation'];
-      final generation = rawGeneration is num ? rawGeneration.toInt() : null;
-      if (taskId == null || generation == null) continue;
-      final current = _tasks[taskId];
-      if (current == null ||
-          current.isVideo ||
-          current.generation != generation) {
-        continue;
-      }
-      final rawState = remote['urlSessionState'];
-      final state = rawState is num ? rawState.toInt() : null;
-      if (state != 0 && state != 1) continue;
-      matchedTaskIds.add(taskId);
-      if (current.state != DownloadTaskState.downloading) {
-        _tasks[taskId] = current.copyWith(
-          state: DownloadTaskState.downloading,
-          nativePhase: current.nativePhase == DownloadNativePhase.queued
-              ? DownloadNativePhase.transferring
-              : current.nativePhase,
-        );
-        changed = true;
-      }
-    }
-    // A process can be relaunched after iOS has discarded a background task.
-    // Requeue only locally active tasks with no matching native task, and
-    // advance generation so a late callback cannot resurrect the orphan.
-    for (final task in _tasks.values.toList()) {
-      if (task.isVideo ||
-          task.state != DownloadTaskState.downloading ||
-          matchedTaskIds.contains(task.id)) {
-        continue;
-      }
-      _tasks[task.id] = task.copyWith(
-        state: DownloadTaskState.queued,
-        nativePhase: DownloadNativePhase.queued,
-        generation: task.generation + 1,
-        clearError: true,
-      );
-      if (!_pendingOrder.contains(task.id)) _pendingOrder.add(task.id);
-      changed = true;
-    }
-    if (changed) {
-      _notify();
-      _pump();
-    }
+    // The durable restore barrier owns recovery. Never revive terminal jobs from a platform enumeration.
   }
 
   static Future<Directory> _resolveMusicDir() async {
@@ -745,7 +764,31 @@ class DownloadService {
     return service;
   }
 
-  String _taskKey(Track track) => '${track.platform}:${jsonEncode(track.id)}';
+  String _resourceKey(Track track, {String kind = 'audio', String? quality}) =>
+      jsonEncode([
+        track.platform,
+        normalizeEntityId(track.id),
+        kind,
+        if (kind == 'video') quality,
+      ]);
+
+  DownloadTask? _taskFor(
+    Track track, {
+    String kind = 'audio',
+    String? quality,
+  }) {
+    final key = _resourceKey(track, kind: kind, quality: quality);
+    for (final task in _tasks.values) {
+      if (_resourceKey(
+            task.track,
+            kind: task.isVideo ? 'video' : 'audio',
+            quality: task.requestedQuality,
+          ) ==
+          key)
+        return task;
+    }
+    return null;
+  }
 
   String _basePathFor(Track track, {String quality = ''}) {
     final name = formatDownloadFileName(
@@ -757,37 +800,30 @@ class DownloadService {
   }
 
   bool isDownloaded(Track track) {
-    final task = _tasks[_taskKey(track)];
-    if (task?.state == DownloadTaskState.completed &&
+    final task = _taskFor(track);
+    return task?.state == DownloadTaskState.completed &&
         task!.filePath.isNotEmpty &&
-        File(task.filePath).existsSync()) {
-      return true;
-    }
-    final baseName = p.basename(_basePathFor(track));
-    if (!musicDir.existsSync()) return false;
-    return musicDir.listSync().whereType<File>().any((file) {
-      final name = p.basenameWithoutExtension(file.path);
-      return name == baseName ||
-          RegExp('^${RegExp.escape(baseName)} \\(\\d+\\)\$').hasMatch(name);
-    });
+        File(task.filePath).existsSync();
   }
 
-  /// Returns false when this track already has an active or completed task.
-  bool enqueue(Track track, {String? quality}) =>
-      _enqueue(track, quality: quality);
+  /// Enqueue only after native identity allocation and durable acceptance.
+  Future<bool> enqueue(Track track, {String? quality}) =>
+      _enqueueNative(track, quality: quality);
 
-  /// Publish/persist once for a whole selection instead of rebuilding the
-  /// entire task list for every song in a large playlist.
-  ({int queued, int skipped, int failed}) enqueueBatch(
+  Future<({int queued, int skipped, int failed})> enqueueBatch(
     Iterable<Track> tracks, {
     required String quality,
-  }) {
+  }) async {
     var queued = 0, skipped = 0, failed = 0;
     for (final track in tracks) {
       try {
         if (track.platform == '本地') {
           skipped++;
-        } else if (_enqueue(track, quality: quality, publish: false)) {
+        } else if (await _enqueueNative(
+          track,
+          quality: quality,
+          publish: false,
+        )) {
           queued++;
         } else {
           skipped++;
@@ -801,32 +837,103 @@ class DownloadService {
     return (queued: queued, skipped: skipped, failed: failed);
   }
 
-  bool _enqueue(Track track, {String? quality, bool publish = true}) {
-    if (_workspaceSuspended || (_workspaceManaged && !_workspace!.active)) {
+  Map<String, dynamic> _safeTrack(Track track) => {
+    'id': normalizeEntityId(track.id),
+    'title': track.title,
+    'artists': [
+      for (final artist in track.artists) {'name': artist},
+    ],
+    if (track.album != null) 'album': {'name': track.album},
+    if (track.artwork != null) 'artwork': track.artwork,
+    if (track.durationMs != null) 'duration': track.durationMs,
+    for (final key in [
+      'hash',
+      'songmid',
+      'album_id',
+      'album_audio_id',
+      'kg_song_id',
+      'encodeSongId',
+      'mvVid',
+      'videoId',
+      'qualities',
+    ])
+      if (track.raw[key] is String ||
+          track.raw[key] is num ||
+          key == 'qualities' && track.raw[key] is Map)
+        key: track.raw[key],
+  };
+
+  Map<String, dynamic> _jobInput(
+    Track track, {
+    required String quality,
+    bool video = false,
+    String? qualityLabel,
+    String? filePath,
+  }) {
+    final options = settingsNotifier.value.postprocess;
+    return {
+      'entity': {
+        'providerId': track.platform,
+        'kind': 'music',
+        'id': normalizeEntityId(track.id),
+      },
+      'artifactKind': video ? 'video' : 'audio',
+      'track': _safeTrack(track),
+      'request': {
+        'requestedQuality': quality,
+        'qualityPolicy': settingsNotifier.value.qualityPolicy.name,
+        'fileNameTemplate': settingsNotifier.value.fileNameTemplate,
+        'filePath':
+            filePath ??
+            (video
+                ? p.join(
+                    musicDir.path,
+                    '${formatDownloadFileName(template: '${settingsNotifier.value.fileNameTemplate} [MV {quality}]', track: track, quality: quality)}.mp4',
+                  )
+                : _basePathFor(track)),
+        if (qualityLabel != null) 'qualityLabel': qualityLabel,
+        'writeMetadata': options.writeMetadata,
+        'writeCover': options.writeCover,
+        'writeLyrics': options.writeLyrics,
+        'writeLyricFile': options.writeLyricFile,
+        'conversion': options.conversion.name,
+        'mp3Bitrate': options.mp3Bitrate.value,
+      },
+    };
+  }
+
+  Future<bool> _enqueueNative(
+    Track track, {
+    String? quality,
+    bool video = false,
+    String? qualityLabel,
+    bool publish = true,
+  }) async {
+    if (_workspaceSuspended || (_workspaceManaged && !_workspace!.active))
       return false;
-    }
-    final key = _taskKey(track);
-    final previous = _tasks[key];
-    if (previous != null &&
-        previous.state != DownloadTaskState.failed &&
-        previous.state != DownloadTaskState.cancelled) {
-      return false;
-    }
-    final task = DownloadTask(
-      id: key,
-      track: track,
-      url: '',
-      quality: quality ?? '',
-      requestedQuality: quality,
-      filePath: _basePathFor(track),
-      state: DownloadTaskState.queued,
-      receivedBytes: 0,
-      totalBytes: 0,
-      generation: previous == null ? 0 : previous.generation + 1,
+    final previous = _taskFor(
+      track,
+      kind: video ? 'video' : 'audio',
+      quality: quality,
     );
-    _tasks[key] = task;
-    if (!_taskOrder.contains(key)) _taskOrder.insert(0, key);
-    if (!_pendingOrder.contains(key)) _pendingOrder.add(key);
+    if (previous != null) {
+      if (previous.canRetry) {
+        await retry(previous.id);
+        return true;
+      }
+      return false;
+    }
+    final result = await _ledger.send('enqueue', {
+      'job': _jobInput(
+        track,
+        quality: quality ?? _resolver.preferredQuality,
+        video: video,
+        qualityLabel: qualityLabel,
+      ),
+    });
+    final job = Map<String, dynamic>.from(result['job'] as Map);
+    _liveTracks[job['taskId'] as String] = track;
+    _acceptJob(job);
     if (publish) {
       _notify();
       _pump();
@@ -834,91 +941,44 @@ class DownloadService {
     return true;
   }
 
-  static String videoTaskId(Track track, String quality) =>
-      'mv:${jsonEncode([track.platform, track.raw['videoId'] ?? track.raw['mvVid'] ?? track.raw['mv'] ?? track.id, quality])}';
-
   DownloadTask? videoTask(Track track, String quality) =>
-      _tasks[videoTaskId(track, quality)];
+      _taskFor(track, kind: 'video', quality: quality);
+  Future<bool> enqueueVideo(Track track, VideoQuality quality) =>
+      _enqueueNative(
+        track,
+        quality: quality.key,
+        video: true,
+        qualityLabel: quality.label,
+      );
 
-  /// MV downloads never share the audio task key or audio missing-quality policy.
-  bool enqueueVideo(Track track, VideoQuality quality) {
-    if (_workspaceSuspended || (_workspaceManaged && !_workspace!.active)) {
-      return false;
-    }
-    final key = videoTaskId(track, quality.key);
-    final previous = _tasks[key];
-    if (previous != null &&
-        previous.state != DownloadTaskState.failed &&
-        previous.state != DownloadTaskState.cancelled &&
-        !(previous.state == DownloadTaskState.completed &&
-            !File(previous.filePath).existsSync())) {
-      return false;
-    }
-    final name = formatDownloadFileName(
-      template: '${settingsNotifier.value.fileNameTemplate} [MV {quality}]',
-      track: track,
-      quality: quality.key,
-    );
-    final task = DownloadTask(
-      id: key,
-      track: track,
-      url: '',
-      quality: quality.key,
-      requestedQuality: quality.key,
-      qualityLabel: quality.label,
-      isVideo: true,
-      filePath: p.join(musicDir.path, '$name.mp4'),
-      state: DownloadTaskState.queued,
-      receivedBytes: 0,
-      totalBytes: 0,
-      generation: previous == null ? 0 : previous.generation + 1,
-    );
-    _tasks[key] = task;
-    if (!_taskOrder.contains(key)) _taskOrder.insert(0, key);
-    if (!_pendingOrder.contains(key)) _pendingOrder.add(key);
-    _notify();
-    _pump();
-    return true;
-  }
-
-  void retry(String taskId) {
-    if (_workspaceSuspended || (_workspaceManaged && !_workspace!.active)) {
+  Future<void> retry(String taskId) async {
+    if (_workspaceSuspended || (_workspaceManaged && !_workspace!.active))
       return;
-    }
     final task = _tasks[taskId];
-    if (task == null || !task.canRetry) {
-      return;
-    }
-    _iosAutomaticRetries.remove(taskId);
-    _update(
-      task.copyWith(
-        state: DownloadTaskState.queued,
-        nativePhase: DownloadNativePhase.queued,
-        generation: task.generation + 1,
-        clearError: true,
-        warnings: const [],
-      ),
-    );
-    if (!_pendingOrder.contains(taskId)) _pendingOrder.add(taskId);
+    if (task == null || !task.canRetry) return;
+    _cancellations[taskId]?.cancel();
+    await _runs[taskId];
+    await _reloadNative();
+    final current = _tasks[taskId];
+    if (current == null) return;
+    final result = await _ledger.send('retry', {
+      'taskId': taskId,
+      'expectedRevision': current.revision,
+    });
+    _acceptJob(Map<String, dynamic>.from(result['job'] as Map));
+    _notify();
     _pump();
   }
 
   Future<void> cancel(String taskId, {bool deletePartial = false}) async {
     final task = _tasks[taskId];
     if (task == null) return;
-    _pendingOrder.remove(taskId);
     _cancellations[taskId]?.cancel();
-    _update(
-      task.copyWith(
-        state: DownloadTaskState.cancelled,
-        nativePhase: DownloadNativePhase.cancelled,
-        generation: task.generation + 1,
-        error: tr("已取消"),
-      ),
-    );
+    await _control('cancel', taskId);
+    _notify();
     if (Platform.isIOS) {
       try {
-        await IosBackgroundDownload.cancel(taskId);
+        await IosBackgroundDownload.cancel(taskId, generation: task.generation);
       } on PlatformException {
         // The local ledger is already cancelled; a missing bridge must not
         // turn user cancellation into an error.
@@ -926,6 +986,8 @@ class DownloadService {
         // Keep the same local cancellation semantics during plugin startup.
       }
     }
+    await _runs[taskId];
+    if (!_runs.containsKey(taskId)) await _event(task, 'drained');
     if (deletePartial && task.filePath.isNotEmpty) {
       final partialPaths = <String>{
         createDownloadPartPath(task.filePath, task.id),
@@ -950,33 +1012,17 @@ class DownloadService {
   ) async {
     if (_workspaceManaged) return false;
     final task = _tasks[event.taskId];
-    if (task == null || task.isVideo) {
-      if (event.kind == 'completed' ||
-          event.kind == 'failed' ||
-          event.kind == 'cancelled') {
-        await discardIosBackgroundDownloadStagingFile(
-          path: event.path,
-          rootPath: musicDir.path,
-        );
-      }
+    if (task == null ||
+        task.isVideo ||
+        event.generation == null ||
+        event.generation != task.generation)
       return false;
-    }
     final outcome = await _backgroundCoordinator.accept(
       phase: task.nativePhase.name,
       generation: task.generation,
       event: event,
     );
-    if (outcome['accepted'] != true) {
-      if (event.kind == 'completed' ||
-          event.kind == 'failed' ||
-          event.kind == 'cancelled') {
-        await discardIosBackgroundDownloadStagingFile(
-          path: event.path,
-          rootPath: musicDir.path,
-        );
-      }
-      return false;
-    }
+    if (outcome['accepted'] != true) return false;
 
     final phaseName = outcome['phase']?.toString();
     final phase = DownloadNativePhase.values.firstWhere(
@@ -984,7 +1030,7 @@ class DownloadService {
       orElse: () => task.nativePhase,
     );
     if (event.kind == 'progress') {
-      _update(
+      await _update(
         task.copyWith(
           nativePhase: phase,
           receivedBytes: event.receivedBytes ?? task.receivedBytes,
@@ -994,26 +1040,7 @@ class DownloadService {
       return true;
     }
     if (event.kind == 'failed') {
-      if (isTransientIosDownloadError(event.errorCode) &&
-          (_iosAutomaticRetries[event.taskId] ?? 0) < 2) {
-        _iosAutomaticRetries[event.taskId] =
-            (_iosAutomaticRetries[event.taskId] ?? 0) + 1;
-        _update(
-          task.copyWith(
-            state: DownloadTaskState.queued,
-            nativePhase: DownloadNativePhase.queued,
-            generation: task.generation + 1,
-            clearError: true,
-            warnings: const [],
-          ),
-        );
-        if (!_pendingOrder.contains(event.taskId)) {
-          _pendingOrder.add(event.taskId);
-        }
-        _pump();
-        return true;
-      }
-      _update(
+      await _update(
         task.copyWith(
           state: DownloadTaskState.failed,
           nativePhase: DownloadNativePhase.failed,
@@ -1023,7 +1050,7 @@ class DownloadService {
       return true;
     }
     if (event.kind == 'cancelled') {
-      _update(
+      await _update(
         task.copyWith(
           state: DownloadTaskState.cancelled,
           nativePhase: DownloadNativePhase.cancelled,
@@ -1056,12 +1083,8 @@ class DownloadService {
         requestedPath: task.filePath,
       );
       final checkpoint = _tasks[task.id];
-      if (checkpoint != null &&
-          (checkpoint.generation == task.generation ||
-              (_workspaceSuspended &&
-                  checkpoint.state == DownloadTaskState.queued &&
-                  checkpoint.generation == task.generation + 1))) {
-        _update(
+      if (checkpoint != null && checkpoint.generation == task.generation) {
+        await _update(
           checkpoint.copyWith(
             filePath: finalPath,
             transferComplete: true,
@@ -1076,7 +1099,7 @@ class DownloadService {
         filePath: finalPath,
         track: task.track,
         bridge: _bridge,
-        options: settingsNotifier.value.postprocess,
+        options: _postprocessOptions(task),
         taskLease: _workspaceManaged ? _nativeTaskLeases[cancellation]! : null,
         checkAdmission: _workspaceManaged
             ? () => _checkDownload(cancellation)
@@ -1093,7 +1116,7 @@ class DownloadService {
       if (current == null || current.generation != task.generation) {
         return false;
       }
-      _update(
+      await _update(
         current.copyWith(
           state: DownloadTaskState.completed,
           nativePhase: DownloadNativePhase.completed,
@@ -1113,7 +1136,7 @@ class DownloadService {
     } catch (error) {
       final current = _tasks[event.taskId];
       if (current != null && current.generation == task.generation) {
-        _update(
+        await _update(
           current.copyWith(
             state: DownloadTaskState.failed,
             nativePhase: DownloadNativePhase.failed,
@@ -1140,9 +1163,15 @@ class DownloadService {
       final lyric = File('${p.withoutExtension(task.filePath)}.lrc');
       if (await lyric.exists()) await lyric.delete();
     }
+    await _reloadNative();
+    final removing = _tasks[taskId];
+    if (removing != null)
+      await _ledger.send('remove', {
+        'taskId': taskId,
+        'expectedRevision': removing.revision,
+      });
     _tasks.remove(taskId);
     _taskOrder.remove(taskId);
-    _pendingOrder.remove(taskId);
     _notify();
   }
 
@@ -1153,8 +1182,7 @@ class DownloadService {
           state == DownloadTaskState.cancelled;
     }).toList();
     for (final id in ids) {
-      _tasks.remove(id);
-      _taskOrder.remove(id);
+      await remove(id);
     }
     _notify();
   }
@@ -1179,12 +1207,14 @@ class DownloadService {
     );
   }
 
-  void _conversionCheckpoint(String taskId, int generation, String path) {
+  Future<void> _conversionCheckpoint(
+    String taskId,
+    String generation,
+    String path,
+  ) async {
     final current = _tasks[taskId];
-    if (current != null &&
-        (current.generation == generation ||
-            (_workspaceSuspended && current.generation == generation + 1))) {
-      _update(current.copyWith(filePath: path, transferComplete: true));
+    if (current != null && current.generation == generation) {
+      await _update(current.copyWith(filePath: path, transferComplete: true));
     }
   }
 
@@ -1215,87 +1245,323 @@ class DownloadService {
     ]);
   }
 
-  void _notify({bool persist = true}) {
+  void _notify() {
+    if (_closed) return;
     tasksNotifier.value = [
       for (final id in _taskOrder)
         if (_tasks[id] != null) _tasks[id]!,
     ];
-    if (persist) _schedulePersist();
+  }
+
+  void _acceptJob(Map<String, dynamic> job) {
+    final id = job['taskId'] as String;
+    _nativeJobs[id] = job;
+    final req = Map<String, dynamic>.from(job['request'] as Map);
+    final phase = job['phase'] as String;
+    final state = switch (phase) {
+      'completed' => DownloadTaskState.completed,
+      'cancelled' => DownloadTaskState.cancelled,
+      'failed' || 'blocked' => DownloadTaskState.failed,
+      'admitting' ||
+      'resolving' ||
+      'transferring' ||
+      'postprocessing' => DownloadTaskState.downloading,
+      _ => DownloadTaskState.queued,
+    };
+    final nativePhase = switch (phase) {
+      'completed' => DownloadNativePhase.completed,
+      'cancelled' => DownloadNativePhase.cancelled,
+      'failed' || 'blocked' => DownloadNativePhase.failed,
+      'transferring' => DownloadNativePhase.transferring,
+      'postprocessing' => DownloadNativePhase.postprocessing,
+      'admitting' || 'resolving' => DownloadNativePhase.resolving,
+      _ => DownloadNativePhase.queued,
+    };
+    final previous = _tasks[id];
+    final track =
+        _liveTracks[id] ??
+        Track.fromJson(
+          Map<String, dynamic>.from(job['track'] as Map),
+          platform: (job['entity'] as Map)['providerId'] as String,
+        );
+    _tasks[id] = DownloadTask(
+      id: id,
+      track: track,
+      url: previous?.url ?? '',
+      quality:
+          job['actualQuality'] as String? ??
+          req['requestedQuality'] as String? ??
+          '',
+      requestedQuality: req['requestedQuality'] as String?,
+      qualityLabel: req['qualityLabel'] as String?,
+      isVideo: job['artifactKind'] == 'video',
+      generation: job['generation'] as String,
+      revision: job['revision'] as String,
+      operationSeq: job['operationSeq'] as String,
+      request: req,
+      filePath: job['filePath'] as String? ?? req['filePath'] as String? ?? '',
+      state: state,
+      nativePhase: nativePhase,
+      receivedBytes: (job['receivedBytes'] as num?)?.toInt() ?? 0,
+      totalBytes: (job['totalBytes'] as num?)?.toInt() ?? 0,
+      transferComplete: job['transferComplete'] == true,
+      error: job['error'] is Map
+          ? (job['error'] as Map)['code']?.toString()
+          : null,
+      warnings:
+          (job['warnings'] as List?)?.whereType<String>().toList() ?? const [],
+    );
+    if (previous?.nativePhase != nativePhase || previous?.state != state) {
+      AppLog.instance.record(
+        '下载状态：${state.name}',
+        level: state == DownloadTaskState.failed ? 'ERROR' : 'INFO',
+        category: 'download',
+        tag: 'Download',
+        detail: jsonEncode({
+          'taskId': id,
+          'generation': job['generation'],
+          'operationSeq': job['operationSeq'],
+          'phase': phase,
+          'providerId': (job['entity'] as Map)['providerId'],
+          'errorCode': job['error'] is Map
+              ? (job['error'] as Map)['code']
+              : null,
+          'entityIdBytes': utf8
+              .encode(jsonEncode((job['entity'] as Map)['id']))
+              .length,
+        }),
+      );
+    }
+    if (!_taskOrder.contains(id)) _taskOrder.insert(0, id);
+  }
+
+  Future<void> _reloadNative() async {
+    final result = await _ledger.send('list');
+    final ids = <String>{};
+    for (final value in result['jobs'] as List) {
+      final job = Map<String, dynamic>.from(value as Map);
+      ids.add(job['taskId'] as String);
+      _acceptJob(job);
+    }
+    _tasks.removeWhere((id, _) => !ids.contains(id));
+    _nativeJobs.removeWhere((id, _) => !ids.contains(id));
+    _taskOrder.removeWhere((id) => !ids.contains(id));
+  }
+
+  Future<void> _event(
+    DownloadTask task,
+    String phase, {
+    Map<String, Object?>? patch,
+    Map<String, Object?>? error,
+    Map<String, Object?>? dependency,
+  }) async {
+    final result = await _ledger.send('event', {
+      'taskId': task.id,
+      'generation': task.generation,
+      'operationSeq': task.operationSeq,
+      'eventId':
+          '${task.id}:${task.generation}:${task.operationSeq}:${DateTime.now().microsecondsSinceEpoch}:${_eventSequence++}',
+      'phase': phase,
+      'receivedBytes': task.receivedBytes,
+      'totalBytes': task.totalBytes,
+      if (patch != null) 'patch': patch,
+      if (error != null) 'error': error,
+      if (dependency != null) 'dependency': dependency,
+    });
+    if (result['job'] is Map)
+      _acceptJob(Map<String, dynamic>.from(result['job'] as Map));
+  }
+
+  int _eventSequence = 0;
+
+  // Progress can commit between reading a revision and sending a user command.
+  // Re-read on CAS conflicts; never discard Rust's revision guard.
+  Future<void> _control(String op, String taskId) async {
+    while (true) {
+      await _reloadNative();
+      final current = _tasks[taskId];
+      if (current == null) return;
+      try {
+        final result = await _ledger.send(op, {
+          'taskId': taskId,
+          'expectedRevision': current.revision,
+        });
+        _acceptJob(Map<String, dynamic>.from(result['job'] as Map));
+        return;
+      } on DownloadCoordinatorException catch (error) {
+        if (error.code != 'revision_conflict') rethrow;
+      }
+    }
   }
 
   void _pump() {
-    if (!_startQueue ||
+    if (_closed ||
+        _workspaceStopFailed ||
+        _pumping ||
+        !_startQueue ||
         _workspaceSuspended ||
-        (_workspaceManaged && !_workspace!.active)) {
+        (_workspaceManaged && !_workspace!.active))
       return;
-    }
-    while (_running.length < maxConcurrent && _pendingOrder.isNotEmpty) {
-      // A cancelled generation must finish before its retry can reuse the slot.
-      final index = _pendingOrder.indexWhere((id) => !_running.contains(id));
-      if (index < 0) return;
-      final key = _pendingOrder.removeAt(index);
-      final task = _tasks[key];
-      if (task == null || task.state != DownloadTaskState.queued) continue;
+    _pumping = true;
+    _dispatching = _dispatchNative()
+        .catchError((Object error) {
+          if (!_closed) storageErrorNotifier.value = tr('下载记录保存失败，请检查可用空间后重试');
+          _workspaceStopFailed = true;
+        })
+        .whenComplete(() => _pumping = false);
+    unawaited(_dispatching!);
+  }
+
+  Future<void> _dispatchNative() async {
+    while (!_closed &&
+        !_workspaceSuspended &&
+        _running.length < maxConcurrent) {
+      final claim = await _ledger.send('next');
+      if (claim['job'] is! Map) {
+        _scheduleWake();
+        break;
+      }
+      final job = Map<String, dynamic>.from(claim['job'] as Map);
+      _acceptJob(job);
+      final task = _tasks[job['taskId']]!;
+      final key = task.id;
+      if (_running.contains(key)) throw StateError('download_duplicate_writer');
       _running.add(key);
       final token = DownloadCancellationToken();
       _cancellations[key] = token;
       final release = _workspace?.registerAbort(token.cancel);
-      _update(
-        task.copyWith(
-          state: DownloadTaskState.downloading,
-          nativePhase: DownloadNativePhase.resolving,
-          clearError: true,
-        ),
-      );
-      final run = _runOwnedTask(
-        task,
-        token,
-        () => task.isVideo
-            ? _runVideoTask(key, token)
-            : _useIosBackgroundDownloads && !_workspaceManaged
-            ? _runIosBackgroundTask(key, token)
-            : _runTask(key, token),
-      );
-      final settled = run
-          .catchError((Object error) {
-            final current = _tasks[key];
-            if (current != null &&
-                current.generation == task.generation &&
-                current.state != DownloadTaskState.cancelled) {
-              _update(
-                current.copyWith(
-                  state: DownloadTaskState.failed,
-                  nativePhase: DownloadNativePhase.failed,
-                  error: error.toString(),
-                ),
-              );
-            }
-          })
-          .whenComplete(() {
-            release?.call();
-            _runs.remove(key);
-            _running.remove(key);
-            _cancellations.remove(key);
+      late Future<void> settled;
+      settled = (() async {
+        try {
+          await _runOwnedTask(task, token, () async {
+            await _event(task, 'resolving');
             _notify();
-            _pump();
+            if (task.isVideo) {
+              await _runVideoTask(key, token);
+            } else if (_useIosBackgroundDownloads && !_workspaceManaged) {
+              await _runIosBackgroundTask(key, token);
+            } else {
+              await _runTask(key, token);
+            }
           });
+        } catch (error) {
+          final current = _tasks[key];
+          if (current != null &&
+              current.generation == task.generation &&
+              current.state != DownloadTaskState.cancelled) {
+            final admission = error is DownloadAdmissionException
+                ? error
+                : null;
+            final code =
+                admission?.code ??
+                (error is RustBridgeException
+                    ? switch (error.message) {
+                        'plugin_failure:temporary_unavailable' =>
+                          'temporary_unavailable',
+                        'plugin_failure:rate_limited' => 'rate_limited',
+                        'plugin_failure:authentication_required' =>
+                          'authentication_required',
+                        'plugin_failure:permission_denied' =>
+                          'permission_denied',
+                        _ => 'download_failed',
+                      }
+                    : 'download_failed');
+            final dependency = admission == null
+                ? (_nativeJobs[key]?['sourceDependency'] as Map?)
+                : {
+                    'key': admission.dependencyKey,
+                    'revision': admission.revision,
+                  };
+            final blocked =
+                admission != null ||
+                dependency != null &&
+                    const {
+                      'authentication_required',
+                      'permission_denied',
+                    }.contains(code);
+            final temporary = const {
+              'temporary_unavailable',
+              'rate_limited',
+            }.contains(code);
+            await _event(
+              task,
+              blocked
+                  ? 'blocked'
+                  : temporary
+                  ? 'waiting_retry'
+                  : 'failed',
+              error: {
+                'code': code,
+                'scope': blocked ? admission?.scope ?? 'provider' : 'job',
+                'stage': admission == null ? 'execution' : 'admission',
+                'retryDisposition': blocked
+                    ? 'dependency_change'
+                    : temporary
+                    ? 'backoff'
+                    : 'manual',
+              },
+              dependency: blocked
+                  ? Map<String, Object?>.from(dependency!)
+                  : null,
+            );
+          }
+        } finally {
+          await _event(task, 'drained');
+          release?.call();
+          _running.remove(key);
+          _cancellations.remove(key);
+          _runs.remove(key);
+          await _reloadNative();
+          _notify();
+          _scheduleWake();
+          scheduleMicrotask(_pump);
+        }
+      })();
       _runs[key] = settled;
-      unawaited(settled);
+      unawaited(
+        settled.catchError((Object error) {
+          if (!_closed) storageErrorNotifier.value = tr('下载记录保存失败，请检查可用空间后重试');
+        }),
+      );
     }
   }
 
-  void _update(DownloadTask task) {
-    final previous = _tasks[task.id];
-    if (previous?.state != task.state) {
-      AppLog.instance.record(
-        '下载状态：${task.state.name}',
-        level: task.state == DownloadTaskState.failed ? 'ERROR' : 'INFO',
-        category: 'download',
-        tag: 'Download',
-        detail: task.error,
-      );
+  void _scheduleWake() {
+    _retryWakeup?.cancel();
+    if (_closed) return;
+    int? earliest;
+    for (final job in _nativeJobs.values) {
+      if (job['phase'] != 'waiting_retry' || job['nextEligibleAt'] is! num)
+        continue;
+      final due = (job['nextEligibleAt'] as num).toInt();
+      if (earliest == null || due < earliest) earliest = due;
     }
-    _tasks[task.id] = task;
+    if (earliest != null) {
+      final delay = (earliest - DateTime.now().millisecondsSinceEpoch).clamp(
+        1,
+        2147483647,
+      );
+      _retryWakeup = Timer(Duration(milliseconds: delay), _pump);
+    }
+  }
+
+  Future<void> _update(DownloadTask task) async {
+    final phase = task.nativePhase == DownloadNativePhase.waitingForForeground
+        ? 'transferring'
+        : task.nativePhase.name;
+    await _event(
+      task,
+      phase,
+      patch: {
+        'filePath': task.filePath,
+        'actualQuality': task.quality,
+        'transferComplete': task.transferComplete,
+        'warnings': task.warnings,
+      },
+    );
+    final current = _tasks[task.id];
+    if (current != null && current.generation == task.generation)
+      _tasks[task.id] = current.copyWith(url: task.url);
     _notify();
   }
 
@@ -1328,7 +1594,7 @@ class DownloadService {
             'command': {
               'op': 'start',
               'taskId': task.id,
-              'generation': task.generation.toString(),
+              'generation': task.generation,
               'permit': workspace.permit.toNativeToken(),
             },
           },
@@ -1346,6 +1612,34 @@ class DownloadService {
           );
         });
         await _checkDownload(cancellation);
+      }
+      if (lease != null) {
+        final admission = await _bridge.callEntry('', '__downloadAdmission', [
+          {
+            'taskLease': lease,
+            'providerId': task.track.platform,
+            'kind': task.isVideo ? 'video' : 'audio',
+          },
+        ]) as Map;
+        if (admission['ok'] != true)
+          throw DownloadAdmissionException(
+            (admission['error'] as Map)['code'] as String,
+            admission['dependencyKey'] as String,
+            admission['dependencyRevision'] as String,
+            scope: (admission['error'] as Map)['scope'] as String,
+          );
+        await _event(
+          task,
+          'admitting',
+          patch: {
+            'sourceDependency': {
+              'key': admission['dependencyKey'],
+              'revision': admission['dependencyRevision'],
+              'providerId': admission['providerId'],
+              'resolverId': admission['resolverId'],
+            },
+          },
+        );
       }
       await run();
     } finally {
@@ -1385,7 +1679,10 @@ class DownloadService {
             : await resolveDownloadMedia(
                 track: task.track,
                 preferred: task.requestedQuality ?? _resolver.preferredQuality,
-                policy: settingsNotifier.value.qualityPolicy,
+                policy: DownloadQualityPolicy.values.firstWhere(
+                  (v) => v.name == task.request['qualityPolicy'],
+                  orElse: () => DownloadQualityPolicy.skip,
+                ),
                 resolve: (track, quality) =>
                     _resolveForDownload(track, quality, cancellation),
                 checkCancelled: cancellation.throwIfCancelled,
@@ -1406,7 +1703,13 @@ class DownloadService {
         ? task.filePath
         : p.join(
             p.dirname(task.filePath),
-            p.basename(_basePathFor(task.track, quality: resolved.quality)),
+            formatDownloadFileName(
+              template:
+                  task.request['fileNameTemplate'] as String? ??
+                  settingsNotifier.value.fileNameTemplate,
+              track: task.track,
+              quality: resolved.quality,
+            ),
           );
     task = task.copyWith(
       url: resolved.source.url,
@@ -1414,9 +1717,10 @@ class DownloadService {
       filePath: task.transferComplete ? task.filePath : basePath,
       nativePhase: DownloadNativePhase.transferring,
     );
-    _update(task);
+    await _update(task);
 
     var lastProgressAt = DateTime.fromMillisecondsSinceEpoch(0);
+    var lastReceived = -1, lastTotal = -1;
     final result = task.transferComplete && await File(task.filePath).exists()
         ? task.filePath
         : await downloadToFile(
@@ -1430,21 +1734,18 @@ class DownloadService {
             checkAdmission: _workspaceManaged
                 ? () => _checkDownload(cancellation)
                 : null,
-            onFinalized: (path) {
+            onFinalized: (path) async {
               final current = _tasks[taskId];
-              if (current != null &&
-                  (current.generation == task.generation ||
-                      (_workspaceSuspended &&
-                          current.state == DownloadTaskState.queued &&
-                          current.generation == task.generation + 1))) {
+              if (current != null && current.generation == task.generation) {
                 // The bytes belong to this owner even if its epoch was suspended
                 // during the final rename. Keep the checkpoint, not a completed task.
-                _update(
+                await _update(
                   current.copyWith(filePath: path, transferComplete: true),
                 );
               }
             },
-            onProgress: (received, total) {
+            onProgress: (received, total) async {
+              if (received == lastReceived && total == lastTotal) return;
               final now = DateTime.now();
               if (total > 0 &&
                   received != total &&
@@ -1459,7 +1760,7 @@ class DownloadService {
               if (current != null &&
                   current.state == DownloadTaskState.downloading &&
                   current.generation == task.generation) {
-                _update(
+                await _update(
                   current.copyWith(receivedBytes: received, totalBytes: total),
                 );
               }
@@ -1469,7 +1770,7 @@ class DownloadService {
 
     final processing = _tasks[taskId];
     if (processing != null) {
-      _update(
+      await _update(
         processing.copyWith(nativePhase: DownloadNativePhase.postprocessing),
       );
     }
@@ -1477,7 +1778,7 @@ class DownloadService {
       filePath: result,
       track: resolved.resolvedTrack,
       bridge: _bridge,
-      options: settingsNotifier.value.postprocess,
+      options: _postprocessOptions(task),
       taskLease: _workspaceManaged ? _nativeTaskLeases[cancellation]! : null,
       requestHeaders: resolved.source.headers,
       checkAdmission: _workspaceManaged
@@ -1493,7 +1794,7 @@ class DownloadService {
     await _checkDownload(cancellation);
     final current = _tasks[taskId];
     if (current != null && current.generation == task.generation) {
-      _update(
+      await _update(
         current.copyWith(
           state: DownloadTaskState.completed,
           nativePhase: DownloadNativePhase.completed,
@@ -1523,6 +1824,10 @@ class DownloadService {
     await DownloadDirectory.prepare(p.dirname(task.filePath));
     cancellation.throwIfCancelled();
     await _checkDownload(cancellation);
+    if (task.transferComplete && await File(task.filePath).exists()) {
+      await _finishVideoTask(task, task.filePath, cancellation);
+      return;
+    }
     final source = await _bridge.getMvDownloadSource(
       task.track,
       taskLease: _workspaceManaged ? _nativeTaskLeases[cancellation]! : null,
@@ -1542,34 +1847,52 @@ class DownloadService {
       receivedBytes: 0,
       totalBytes: 0,
     );
-    _update(task);
+    await _update(task);
     final path = await downloadVideoFile(
       bridge: _bridge,
       taskLease: _nativeTaskLeases[cancellation],
       source: source,
       destination: task.filePath,
       isCancelled: () => cancellation.isCancelled,
-      onProgress: (received, total) {
+      onFinalized: (path) async {
+        final current = _tasks[id];
+        if (current != null && current.generation == task.generation) {
+          await _update(
+            current.copyWith(filePath: path, transferComplete: true),
+          );
+        }
+      },
+      onProgress: (received, total) async {
         final current = _tasks[id];
         if (current != null &&
             current.generation == task.generation &&
             current.state == DownloadTaskState.downloading) {
-          _update(current.copyWith(receivedBytes: received, totalBytes: total));
+          await _update(
+            current.copyWith(receivedBytes: received, totalBytes: total),
+          );
         }
       },
     );
-    if (cancellation.isCancelled) {
-      await File(path).delete();
-      cancellation.throwIfCancelled();
-    }
+    await _finishVideoTask(_tasks[id] ?? task, path, cancellation);
+  }
+
+  Future<void> _finishVideoTask(
+    DownloadTask task,
+    String path,
+    DownloadCancellationToken cancellation,
+  ) async {
+    cancellation.throwIfCancelled();
+    await _checkDownload(cancellation);
+    await _update(
+      task.copyWith(nativePhase: DownloadNativePhase.postprocessing),
+    );
     final size = await File(path).length();
     if (cancellation.isCancelled) {
-      await File(path).delete();
       cancellation.throwIfCancelled();
     }
-    final current = _tasks[id];
+    final current = _tasks[task.id];
     if (current != null && current.generation == task.generation) {
-      _update(
+      await _update(
         current.copyWith(
           state: DownloadTaskState.completed,
           filePath: path,
@@ -1595,7 +1918,10 @@ class DownloadService {
     final resolved = await resolveDownloadMedia(
       track: task.track,
       preferred: task.requestedQuality ?? _resolver.preferredQuality,
-      policy: settingsNotifier.value.qualityPolicy,
+      policy: DownloadQualityPolicy.values.firstWhere(
+        (v) => v.name == task.request['qualityPolicy'],
+        orElse: () => DownloadQualityPolicy.skip,
+      ),
       resolve: (track, quality) =>
           _resolveForDownload(track, quality, cancellation),
       checkCancelled: cancellation.throwIfCancelled,
@@ -1603,7 +1929,13 @@ class DownloadService {
     cancellation.throwIfCancelled();
     final basePath = p.join(
       p.dirname(task.filePath),
-      p.basename(_basePathFor(task.track, quality: resolved.quality)),
+      formatDownloadFileName(
+        template:
+            task.request['fileNameTemplate'] as String? ??
+            settingsNotifier.value.fileNameTemplate,
+        track: task.track,
+        quality: resolved.quality,
+      ),
     );
     task = task.copyWith(
       url: resolved.source.url,
@@ -1611,7 +1943,7 @@ class DownloadService {
       filePath: basePath,
       nativePhase: DownloadNativePhase.transferring,
     );
-    _update(task);
+    await _update(task);
     final stagingPath = iosBackgroundDownloadStagingPath(
       basePath: basePath,
       taskId: task.id,
@@ -1638,7 +1970,7 @@ class DownloadService {
       cancellation.throwIfCancelled();
       final current = _tasks[taskId];
       if (current != null && current.generation == task.generation) {
-        _update(
+        await _update(
           current.copyWith(
             nativePhase: DownloadNativePhase.waitingForForeground,
             error: error.message ?? error.code,
@@ -1650,7 +1982,7 @@ class DownloadService {
       cancellation.throwIfCancelled();
       final current = _tasks[taskId];
       if (current != null && current.generation == task.generation) {
-        _update(
+        await _update(
           current.copyWith(
             nativePhase: DownloadNativePhase.waitingForForeground,
           ),
@@ -1685,84 +2017,124 @@ class DownloadService {
       ),
     );
 
-    if (_iosStorage != null) {
-      _restoreTasks(_iosStorage.restoredTasks);
-      return;
-    }
-    final raw = prefs.getString(_tasksPrefsKey);
-    if (raw == null || raw.isEmpty) return;
-    try {
-      final entries = jsonDecode(raw) as List<dynamic>;
-      _restoreTasks(entries);
-    } catch (_) {
-      await prefs.remove(_tasksPrefsKey);
-    }
-  }
-
-  void _restoreTasks(List<dynamic> entries) {
-    for (final value in entries) {
-      final raw = Map<String, dynamic>.from(value as Map);
-      final task = DownloadTask.fromJson(raw);
-      var restored = task;
-      if (_iosStorage != null && raw['pathUnavailable'] == true) {
-        restored = task.copyWith(
-          state: DownloadTaskState.failed,
-          nativePhase: DownloadNativePhase.failed,
-          filePath: '',
-          error: tr('旧下载路径未识别，原文件已保留；请重新下载'),
-        );
-      } else if (task.state == DownloadTaskState.downloading ||
-          task.state == DownloadTaskState.queued) {
-        restored = task.copyWith(
-          state: DownloadTaskState.queued,
-          nativePhase: DownloadNativePhase.queued,
-        );
-        _pendingOrder.add(task.id);
-      } else if (task.state == DownloadTaskState.completed &&
-          !File(task.filePath).existsSync()) {
-        restored = task.copyWith(
-          state: DownloadTaskState.failed,
-          nativePhase: DownloadNativePhase.failed,
-          error: tr("下载文件已被移动或删除"),
-        );
+    await _reloadNative();
+    if (_tasks.isEmpty) {
+      List<dynamic> entries = _iosStorage?.restoredTasks ?? const [];
+      if (_iosStorage == null) {
+        final raw = prefs.getString(_tasksPrefsKey);
+        if (raw != null) {
+          try {
+            final parsed = jsonDecode(raw);
+            if (parsed is List) entries = parsed;
+          } on FormatException {
+            storageErrorNotifier.value = tr('下载记录读取失败，原始数据已保留');
+          }
+        }
       }
-      _tasks[task.id] = restored;
-      _taskOrder.add(task.id);
+      final records = <Map<String, Object?>>[];
+      for (var index = 0; index < entries.length; index++) {
+        try {
+          final raw = Map<String, dynamic>.from(entries[index] as Map);
+          final task = DownloadTask.fromJson(raw, legacy: true);
+          records.add({
+            'legacyId': '$index:${task.id}',
+            'job': _jobInput(
+              task.track,
+              quality: task.requestedQuality ?? task.quality,
+              video: task.isVideo,
+              qualityLabel: task.qualityLabel,
+              filePath: task.filePath,
+            ),
+            'phase': task.state.name,
+            'filePath': task.filePath,
+          });
+        } catch (_) {
+          records.add({'legacyId': 'invalid:$index', 'job': const {}});
+        }
+      }
+      if (records.isNotEmpty)
+        await _ledger.send('import', {
+          'migrationRunId': 'download.tasks.v1',
+          'records': records,
+        });
+    }
+    if (Platform.isIOS) await IosBackgroundDownload.stopActive();
+    await _ledger.send('restore', {'ready': true});
+    await _reloadNative();
+    if (!_workspaceManaged) await _resumeNative();
+  }
+
+  void _dependenciesChanged() {
+    if (_closed || !_nativeJobs.values.any((job) => job['phase'] == 'blocked'))
+      return;
+    _dependencyRechecks = _dependencyRechecks
+        .then((_) => _recheckDependencies())
+        .catchError((Object error) {
+          if (!_closed) storageErrorNotifier.value = tr('来源暂不可用，请检查插件后重试');
+        });
+  }
+
+  Future<void> _recheckDependencies() async {
+    if (_closed || _workspaceSuspended) return;
+    await _reloadNative();
+    final checked = <String, Map>{};
+    for (final task in _tasks.values.toList()) {
+      final job = _nativeJobs[task.id];
+      if (job?['phase'] != 'blocked') continue;
+      final kind = task.isVideo ? 'video' : 'audio';
+      final key = '${task.track.platform}:$kind';
+      final snapshot = checked[key] ??= await _bridge.callEntry(
+        '',
+        '__downloadDependencies',
+        [
+          {'providerId': task.track.platform, 'kind': kind},
+        ],
+      ) as Map;
+      if (snapshot['dependencyRevision'] ==
+          (job!['dependency'] as Map?)?['revision'])
+        continue;
+      final result = await _ledger.send('recheck', {
+        'taskId': task.id,
+        'expectedRevision': task.revision,
+        'dependencyRevision': snapshot['dependencyRevision'],
+      });
+      _acceptJob(Map<String, dynamic>.from(result['job'] as Map));
+    }
+    _notify();
+    _pump();
+  }
+
+  Future<void> _resumeNative() async {
+    await _reloadNative();
+    for (final task in _tasks.values.toList()) {
+      if (_nativeJobs[task.id]?['phase'] != 'suspended') continue;
+      final result = await _ledger.send('resume', {
+        'taskId': task.id,
+        'expectedRevision': task.revision,
+      });
+      _acceptJob(Map<String, dynamic>.from(result['job'] as Map));
     }
   }
 
-  void _schedulePersist() {
-    _persistTimer?.cancel();
-    _persistTimer = Timer(
-      const Duration(milliseconds: 120),
-      () => unawaited(_persist()),
+  DownloadPostprocessOptions _postprocessOptions(DownloadTask task) {
+    final req = task.request;
+    return DownloadPostprocessOptions(
+      writeMetadata: req['writeMetadata'] != false,
+      writeCover: req['writeCover'] != false,
+      writeLyrics: req['writeLyrics'] != false,
+      writeLyricFile: req['writeLyricFile'] == true,
+      conversion: DownloadConversion.values.firstWhere(
+        (v) => v.name == req['conversion'],
+        orElse: () => DownloadConversion.original,
+      ),
+      mp3Bitrate: DownloadMp3Bitrate.restore(req['mp3Bitrate']),
     );
   }
 
-  List<Map<String, dynamic>> _taskEntries() => [
-    for (final id in _taskOrder) _tasks[id]!.toJson(),
-  ];
-
-  Future<void> _persist() => _pendingPersistence = _pendingPersistence.then((
-    _,
-  ) async {
-    try {
-      final entries = _taskEntries();
-      if (_iosStorage != null) {
-        await _iosStorage.saveTasks(entries);
-      } else {
-        final prefs = await SharedPreferences.getInstance();
-        if (!await prefs.setString(_tasksPrefsKey, jsonEncode(entries))) {
-          throw const IosDownloadStorageException('download_storage_write');
-        }
-      }
-      storageErrorNotifier.value = _directoryWarning;
-    } catch (_) {
-      // Keep the in-memory queue and previous saved snapshot. A later update
-      // retries persistence; failure must not become an unhandled timer error.
-      storageErrorNotifier.value = tr('下载记录保存失败，请检查可用空间后重试');
-    }
-  });
+  Future<void> _persist() async {
+    await _ledger.flush();
+    await _reloadNative();
+  }
 }
 
 /// Downloads to a stable hidden .part file, validates response lengths and the
@@ -1772,13 +2144,13 @@ Future<String> downloadToFile({
   required String basePath,
   String? taskId,
   Map<String, String> headers = const {},
-  void Function(int received, int total)? onProgress,
+  FutureOr<void> Function(int received, int total)? onProgress,
   DownloadCancellationToken? cancellation,
   HttpClient? clientOverride,
   RustBridge? nativeBridge,
   String? nativeTaskLease,
   Future<void> Function()? checkAdmission,
-  void Function(String)? onFinalized,
+  FutureOr<void> Function(String)? onFinalized,
 }) async {
   await checkAdmission?.call();
   cancellation?.throwIfCancelled();
@@ -1834,7 +2206,7 @@ Future<String> downloadToFile({
       headers: headerMap,
       existingSize: existingSize,
     );
-    onProgress?.call(plan.startSize, plan.totalSize ?? 0);
+    await onProgress?.call(plan.startSize, plan.totalSize ?? 0);
 
     final sink = partFile.openWrite(
       mode: plan.append ? FileMode.append : FileMode.write,
@@ -1846,7 +2218,7 @@ Future<String> downloadToFile({
         cancellation?.throwIfCancelled();
         sink.add(chunk);
         received += chunk.length;
-        onProgress?.call(plan.startSize + received, plan.totalSize ?? 0);
+        await onProgress?.call(plan.startSize + received, plan.totalSize ?? 0);
       }
       await sink.flush();
     } finally {
@@ -1873,7 +2245,7 @@ Future<String> downloadToFile({
     await checkAdmission?.call();
     cancellation?.throwIfCancelled();
     await partFile.rename(finalPath);
-    onFinalized?.call(finalPath);
+    await onFinalized?.call(finalPath);
     await checkAdmission?.call();
     cancellation?.throwIfCancelled();
     return finalPath;

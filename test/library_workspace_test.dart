@@ -37,6 +37,11 @@ void main() {
   late String wideId, editId;
   setUpAll(() async {
     directory = await Directory.systemTemp.createTemp('baka-workspace-');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => directory.path,
+        );
     SharedPreferences.setMockInitialValues({
       'download.directory': '${directory.path}/downloads',
     });
@@ -87,6 +92,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.workspace.fixtur
     );
   });
   tearDownAll(() async {
+    await DownloadService.instance.closeForTesting();
     await audio.dispose();
     await (await LibraryDb.open()).database.close();
     await directory.delete(recursive: true);
@@ -461,7 +467,10 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.workspace.fixtur
       await tester.tap(find.text('删除').last);
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(MiuixButton, '删除'));
-      await settle(tester);
+      await settle(
+        tester,
+        ready: () => find.byType(CollectionPage).evaluate().isEmpty,
+      );
       expect(find.byType(CollectionPage), findsNothing);
       expect(find.byType(LibraryPage), findsOneWidget);
       expect(tester.takeException(), isNull);

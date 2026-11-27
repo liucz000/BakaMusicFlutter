@@ -146,6 +146,7 @@ async fn execute(
     let host = slot.get(engine.rt.clone()).await?;
     let mut media_target = slot.clone();
     let mut media_args = args.to_vec();
+    let account_before = host.account_revision();
     let result = if entry == "media.video" {
         if args.len() != 1 || !args[0].is_object() {
             return Err("media.video requires one named request".into());
@@ -220,5 +221,11 @@ async fn execute(
         result
     };
 
+    if host.account_revision() != account_before {
+        let _operation = engine.operation.lock().unwrap_or_else(|p| p.into_inner());
+        slot.account_revision
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        super::download_source::registry_changed(engine)?;
+    }
     slot.publish(|| Ok(result))
 }

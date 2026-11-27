@@ -122,7 +122,7 @@ void main() {
       ),
     );
     expect(
-      service.enqueue(
+      await service.enqueue(
         Track(
           platform: 'fixture.tasksources',
           id: 1,
@@ -142,7 +142,7 @@ void main() {
     await service.suspendWorkspace();
     expect(paths, ['/source']);
     expect(service.tasksNotifier.value.single.state, DownloadTaskState.queued);
-    expect(service.tasksNotifier.value.single.generation, 1);
+    expect(service.tasksNotifier.value.single.generation, '2');
     await policy.switchMode(WorkspaceMode.online);
     final fresh = await WorkspaceDownloadSession.open(
       policy,
@@ -163,7 +163,7 @@ void main() {
     service.tasksNotifier.removeListener(read);
     expect(paths, ['/source', '/source', '/audio']);
     expect(await File(completed.filePath).readAsBytes(), payload);
-    expect(completed.generation, 1);
+    expect(completed.generation, '3');
     await expectLater(
       bridge.callEntry('', '__downloadSource', [
         {

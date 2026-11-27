@@ -1,3 +1,8 @@
+import 'support/v2_fixture.dart';
+
+import 'package:flutter/services.dart';
+import 'package:baka_music/services/workspace_startup.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -40,6 +45,13 @@ void main() {
     final directory = await Directory.systemTemp.createTemp(
       'baka-download-startup-',
     );
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(paths, (_) async => directory.path);
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(paths, null),
+    );
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final payload = <int>[
       0x49,
@@ -62,7 +74,7 @@ void main() {
       request.response.add(payload);
       await request.response.close();
     });
-    final track = Track(platform: 'fixture', id: 1, title: 'Restored');
+    final track = Track(platform: 'test.fixture', id: 1, title: 'Restored');
     final task = DownloadTask(
       id: 'restored-task',
       track: track,
@@ -113,7 +125,23 @@ void main() {
     await policy.restore();
     final runtime = WorkspaceRuntime(
       policy: policy,
-      onlineSteps: [workspaceDownloadsStep(resolver, bridge)],
+      onlineSteps: [
+        WorkspaceStartupStep(WorkspaceNetworkCapability.plugin, (
+          _,
+          permit,
+        ) async {
+          await bridge.importPlugin(
+            'startup-fixture.js',
+            v2Fixture(
+              id: 'test.fixture',
+              capabilities: ['media.resolve'],
+              handlers: 'media: {resolve: async () => ({url: "https://example.test/audio"})}',
+            ),
+            workspacePermit: permit.toNativeToken(),
+          );
+        }, stop: () async {}),
+        workspaceDownloadsStep(resolver, bridge),
+      ],
     );
     DownloadService? owner;
     addTearDown(() async {
@@ -186,13 +214,15 @@ void main() {
     expect(resolver.calls, 0);
     expect(requests, 0);
     expect(
-      owner.enqueue(Track(platform: 'fixture', id: 2, title: 'Blocked')),
+      await owner.enqueue(
+        Track(platform: 'test.fixture', id: 2, title: 'Blocked'),
+      ),
       false,
     );
     final saved = jsonDecode(
       (await SharedPreferences.getInstance()).getString('download.tasks.v1')!,
     ) as List;
-    expect(saved.single['state'], 'queued');
+    expect(saved.single['state'], 'downloading');
     expect(saved.single['id'], task.id);
     // A legacy/UI open can observe retained records but cannot revive the
     // managed runner after the original native permit has been revoked.
@@ -223,12 +253,13 @@ void main() {
       expect(await File(finished.filePath).readAsBytes(), payload);
       expect(resolver.calls, 1);
       expect(requests, 1);
-      expect(finished.id, task.id);
+      expect(finished.id, matches(RegExp(r'^dl2_[0-9a-f]{32}$')));
+      expect(finished.track.id, task.track.id);
     } finally {
       owner.tasksNotifier.removeListener(changed);
     }
     await runtime.switchMode(WorkspaceMode.local);
     expect(owner.tasksNotifier.value.single.state, DownloadTaskState.completed);
-    expect(owner.enqueue(track), false);
+    expect(await owner.enqueue(track), false);
   });
 }

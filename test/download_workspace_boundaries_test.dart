@@ -13,66 +13,35 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
-  for (final remainsActive in [false, true]) {
-    test(
-      'native stop confirms idle ledger: remainsActive=$remainsActive',
-      () async {
-        var reads = 0;
-        final cancelled = <String>[];
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, (call) async {
-              if (call.method == 'tasks') {
-                reads++;
-                return [
-                  if (reads == 1 || remainsActive)
-                    {'taskId': 'running', 'urlSessionState': 0},
-                  if (reads == 1) {'taskId': 'suspended', 'urlSessionState': 1},
-                  {'taskId': 'complete', 'urlSessionState': 3},
-                ];
-              }
-              cancelled.add((call.arguments as Map)['taskId'] as String);
-              // False can mean the task finished concurrently. Confirm via ledger.
-              return false;
-            });
-        if (remainsActive) {
-          await expectLater(
-            IosBackgroundDownload.stopActive(),
-            throwsStateError,
-          );
-        } else {
-          await IosBackgroundDownload.stopActive();
-        }
-        expect(cancelled, ['running', 'suspended']);
-        expect(reads, 2);
-      },
-    );
-  }
-
-  test(
-    'native stop attempts every task after an individual cancellation error',
-    () async {
-      var reads = 0;
-      final cancelled = <String>[];
+  for (final stopped in [false, true]) {
+    test('native stop awaits the all-writer exit barrier: $stopped', () async {
+      final calls = <String>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
-            if (call.method == 'tasks') {
-              reads++;
-              return reads == 1
-                  ? [
-                      for (final id in ['a', 'b'])
-                        {'taskId': id, 'urlSessionState': 0},
-                    ]
-                  : [];
-            }
-            final id = (call.arguments as Map)['taskId'] as String;
-            cancelled.add(id);
-            if (id == 'a') throw PlatformException(code: 'finished');
-            return true;
+            calls.add(call.method);
+            expect(call.arguments, isNull);
+            return stopped;
           });
-      await IosBackgroundDownload.stopActive();
-      expect(cancelled, ['a', 'b']);
-    },
-  );
+      if (stopped) {
+        await IosBackgroundDownload.stopActive();
+      } else {
+        await expectLater(IosBackgroundDownload.stopActive(), throwsStateError);
+      }
+      expect(calls, ['stopAll']);
+    });
+  }
+
+  test('native exit barrier failures remain visible to the owner', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'stopAll');
+          throw PlatformException(code: 'background_download_not_stopped');
+        });
+    await expectLater(
+      IosBackgroundDownload.stopActive(),
+      throwsA(isA<PlatformException>()),
+    );
+  });
 
   for (final denyRedirect in [false, true]) {
     test(

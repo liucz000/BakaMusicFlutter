@@ -33,6 +33,11 @@ void main() {
     directory = await Directory.systemTemp.createTemp(
       'baka-playback-settings-',
     );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => directory.path,
+        );
     SharedPreferences.setMockInitialValues({
       'download.directory': '${directory.path}/downloads',
     });
@@ -53,6 +58,7 @@ void main() {
   });
 
   tearDownAll(() async {
+    await DownloadService.instance.closeForTesting();
     await audio.dispose();
     await (await LibraryDb.open()).database.close();
     await directory.delete(recursive: true);

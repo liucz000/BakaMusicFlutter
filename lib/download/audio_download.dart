@@ -11,8 +11,8 @@ Future<String> downloadAudioFile({
   required String destination,
   required Map<String, String> headers,
   required DownloadCancellationToken cancellation,
-  required void Function(int received, int total) onProgress,
-  required void Function(String path) onFinalized,
+  required FutureOr<void> Function(int received, int total) onProgress,
+  required FutureOr<void> Function(String path) onFinalized,
 }) async {
   return _audioJob(
     bridge: bridge,
@@ -35,7 +35,7 @@ Future<String> transcodeDownloadedFile({
   required String mode,
   required String bitrate,
   required DownloadCancellationToken cancellation,
-  required void Function(String path) onFinalized,
+  required FutureOr<void> Function(String path) onFinalized,
 }) => _audioJob(
   bridge: bridge,
   taskLease: taskLease ?? '',
@@ -55,8 +55,8 @@ Future<String> _audioJob({
   required String taskLease,
   required Map<String, dynamic> start,
   required DownloadCancellationToken cancellation,
-  required void Function(int received, int total) onProgress,
-  required void Function(String path) onFinalized,
+  required FutureOr<void> Function(int received, int total) onProgress,
+  required FutureOr<void> Function(String path) onFinalized,
 }) async {
   cancellation.throwIfCancelled();
   Future<Map<String, dynamic>> command(Map<String, dynamic> request) async =>
@@ -79,7 +79,7 @@ Future<String> _audioJob({
         'id': id,
         'forget': true,
       });
-      onProgress(
+      await onProgress(
         (state['received'] as num).toInt(),
         (state['total'] as num).toInt(),
       );
@@ -88,7 +88,7 @@ Future<String> _audioJob({
           final path = state['filePath'] as String;
           // Persist the native publication checkpoint even if suspension won
           // before polling. Do not erase bytes already committed by this owner.
-          onFinalized(path);
+          await onFinalized(path);
           cancellation.throwIfCancelled();
           return path;
         case 'cancelled':

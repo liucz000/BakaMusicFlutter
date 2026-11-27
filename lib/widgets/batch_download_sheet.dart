@@ -23,7 +23,7 @@ Future<void> showBatchDownloadSheet(
     builder: (_) => BatchDownloadSheet(load: load),
   );
   if (result == null || !context.mounted) return;
-  final batch = DownloadService.instance.enqueueBatch(
+  final batch = await DownloadService.instance.enqueueBatch(
     result.$1,
     quality: result.$2,
   );

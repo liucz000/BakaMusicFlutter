@@ -127,7 +127,7 @@ void main() {
       ),
     );
     expect(
-      service.enqueue(
+      await service.enqueue(
         Track(
           platform: 'fixture.tasklyrics',
           id: 1,
@@ -184,6 +184,6 @@ void main() {
           .readAsString(),
       contains('Resumed lyric'),
     );
-    expect(completed.generation, 2);
+    expect(completed.generation, '3');
   });
 }

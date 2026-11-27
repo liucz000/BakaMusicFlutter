@@ -92,6 +92,13 @@ void validateMediaContentType(String? contentType) {
 /// .part 临时文件名：`.原名.<taskId哈希>.part`（taskId 直接入名，哈希由调用
 /// 方简化——这里用 taskId 本身的 codeUnit 摘要，足够防碰撞）。
 String createDownloadPartPath(String filePath, String taskId) {
+  if (RegExp(r'^dl2_[0-9a-f]{32}$').hasMatch(taskId)) {
+    final context = filePath.contains('\\') ? p.windows : p.posix;
+    return context.join(
+      context.dirname(filePath),
+      '.${context.basename(filePath)}.$taskId.part',
+    );
+  }
   var hash = 0;
   for (final code in taskId.codeUnits) {
     hash = (hash * 31 + code) & 0x7fffffff;

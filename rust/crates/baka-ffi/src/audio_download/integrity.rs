@@ -126,6 +126,9 @@ pub fn part_path(path: &Path, task_id: &str) -> Result<PathBuf, String> {
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or("invalid audio filename")?;
+    if baka_core::download::JobId::parse(task_id).is_ok() {
+        return Ok(path.with_file_name(format!(".{name}.{task_id}.part")));
+    }
     let hash = task_id.encode_utf16().fold(0u32, |hash, code| {
         hash.wrapping_mul(31).wrapping_add(code as u32) & 0x7fffffff
     });

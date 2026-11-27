@@ -7,6 +7,11 @@ export type Capability = 'search' | 'entities.get' | 'collections.get' | 'collec
   | 'comments.list' | 'links.resolve' | 'links.share' | 'recognition.identify'
   | 'auth.login' | 'auth.callback' | 'auth.logout' | 'auth.status';
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+/** Set on a thrown Error; the host transports only these exact sanitized codes. */
+export type PluginFailureCode = 'quality_unavailable' | 'track_unavailable'
+  | 'authentication_required' | 'permission_denied' | 'rate_limited'
+  | 'temporary_unavailable' | 'signature_expired';
+export type PluginFailure = Error & { code: PluginFailureCode };
 export type Kind = 'music' | 'album' | 'artist' | 'sheet' | 'lyric';
 export interface ManifestMetadata {
   apiVersion: 2;

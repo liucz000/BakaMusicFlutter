@@ -203,7 +203,7 @@ class _MvPlayerPageState extends State<MvPlayerPage>
         VideoQuality(key: quality, label: quality);
     _downloadQuality = quality;
     try {
-      final added = _downloads.enqueueVideo(widget.track, option);
+      final added = await _downloads.enqueueVideo(widget.track, option);
       if (mounted) {
         setState(() {});
         ScaffoldMessenger.of(context).showSnackBar(

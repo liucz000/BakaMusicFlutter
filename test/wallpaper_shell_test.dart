@@ -34,6 +34,11 @@ void main() {
     await loadWallpaperQaFonts();
     activeLanguage = 'zh-Hans';
     directory = await Directory.systemTemp.createTemp('baka-wallpaper-shell-');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => directory.path,
+        );
     SharedPreferences.setMockInitialValues({
       'download.directory': '${directory.path}/downloads',
       'search.history.v1': [for (var i = 0; i < 30; i++) 'History $i'],
@@ -56,6 +61,7 @@ void main() {
 
   tearDownAll(() async {
     WallpaperSettings.instance.value = const WallpaperState();
+    await DownloadService.instance.closeForTesting();
     await audio.dispose();
     await (await LibraryDb.open()).database.close();
     await directory.delete(recursive: true);

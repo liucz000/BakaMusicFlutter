@@ -13,7 +13,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           submitted.add(call);
-          return {'taskId': 'fixture', 'generation': 3};
+          return {'taskId': 'fixture', 'generation': '3'};
         });
   });
   tearDown(() {
@@ -48,7 +48,7 @@ void main() {
         await expectLater(
           IosBackgroundDownload.start(
             taskId: 'fixture',
-            generation: 3,
+            generation: '3',
             url: entry.key,
             destination: '/fixture/song.part',
           ),
@@ -78,7 +78,7 @@ void main() {
         await expectLater(
           IosBackgroundDownload.start(
             taskId: 'fixture',
-            generation: 3,
+            generation: '3',
             url: 'https://cdn.example.test/song',
             destination: '/fixture/song.part',
             headers: {header: 'private'},
@@ -102,17 +102,17 @@ void main() {
       final headers = {'User-Agent': 'fixture'};
       final result = IosBackgroundDownload.start(
         taskId: 'fixture',
-        generation: 3,
+        generation: '3',
         url: 'https://cdn.example.test/song',
         destination: '/fixture/song.part',
         headers: headers,
       );
       headers['Authorization'] = 'not-reviewed';
-      expect((await result)['generation'], 3);
+      expect((await result)['generation'], '3');
       expect(submitted.single.method, 'start');
       expect(submitted.single.arguments, {
         'taskId': 'fixture',
-        'generation': 3,
+        'generation': '3',
         'url': 'https://cdn.example.test/song',
         'destination': '/fixture/song.part',
         'headers': {'User-Agent': 'fixture'},
@@ -127,7 +127,7 @@ void main() {
       await expectLater(
         IosBackgroundDownload.start(
           taskId: 'fixture',
-          generation: 3,
+          generation: '3',
           url: 'https://cdn.example.test/song',
           destination: '/fixture/song.part',
           checkCancelled: () {

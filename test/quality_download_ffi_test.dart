@@ -2,6 +2,8 @@ import 'support/v2_fixture.dart';
 
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:baka_music/data/model/models.dart';
@@ -15,6 +17,13 @@ void main() {
   test('FFI quality metadata and queue honor explicit quality independently of playback', () async {
     HttpOverrides.global = null;
     final dir = await Directory.systemTemp.createTemp('baka-quality-');
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(paths, (call) async => dir.path);
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(paths, null),
+    );
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
       request.response.headers.contentType = ContentType('audio', 'mpeg');
@@ -67,8 +76,9 @@ void main() {
     expect(choices.last.sizeText, '3.5 MB');
     final resolver = QualityResolver(bridge, preferredQuality: '128k');
     final service = await DownloadService.open(resolver, bridge);
-    expect(service.enqueue(detail, quality: 'flac'), isTrue);
-    expect(service.enqueue(track('fail'), quality: 'flac'), isTrue);
+    addTearDown(service.closeForTesting);
+    expect(await service.enqueue(detail, quality: 'flac'), isTrue);
+    expect(await service.enqueue(track('fail'), quality: 'flac'), isTrue);
     final deadline = DateTime.now().add(const Duration(seconds: 15));
     while (service.tasksNotifier.value.any(
       (t) =>
@@ -105,7 +115,7 @@ void main() {
       );
       expect(service.settingsNotifier.value.qualityPolicy, policy);
       // A failing song in the same batch must not stop the remaining tasks.
-      final batch = service.enqueueBatch([
+      final batch = await service.enqueueBatch([
         track('fail'),
         track(policy.name),
         track('${policy.name}-next'),

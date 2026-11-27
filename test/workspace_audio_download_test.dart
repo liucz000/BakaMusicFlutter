@@ -1,3 +1,7 @@
+import 'support/v2_fixture.dart';
+
+import 'package:baka_music/services/workspace_plugin_binding.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -88,6 +92,20 @@ void main() {
         final policy = await WorkspaceService.open();
         await policy.unlock(confirmed: true);
         await policy.switchMode(WorkspaceMode.online);
+        final fixtureBridge = await RustBridge.ensureCore();
+        final fixtureBinding = WorkspacePluginBinding(
+          policy: policy,
+          bridge: fixtureBridge,
+        );
+        addTearDown(fixtureBinding.dispose);
+        await fixtureBridge.importPlugin(
+          'download-fixture.js',
+          v2Fixture(
+            id: 'test.fixture',
+            capabilities: ['media.resolve'],
+            handlers: 'media: {resolve: async () => ({url: "https://example.test/audio"})}',
+          ),
+        );
         final permit = await policy.acquire(
           WorkspaceNetworkCapability.download,
         );
@@ -129,6 +147,10 @@ void main() {
               request.response.headers.contentType = ContentType(
                 'audio',
                 'mpeg',
+              );
+              request.response.headers.set(
+                HttpHeaders.etagHeader,
+                '"fixture-audio"',
               );
               if (phase == 'body' && audioRequests == 1) {
                 request.response.bufferOutput = false;
@@ -187,12 +209,12 @@ void main() {
               : _noPostprocess,
         );
         final track = Track(
-          platform: 'fixture',
-          id: phase,
+          platform: 'test.fixture',
+          id: phase == 'body' ? '歌词:${'长' * 400}' : phase,
           title: 'Song',
           artwork: phase == 'cover' ? '$base/cover' : null,
         );
-        expect(service.enqueue(track, quality: '128k'), isTrue);
+        expect(await service.enqueue(track, quality: '128k'), isTrue);
         if (phase == 'body') {
           await _waitTask(service, (task) => task.receivedBytes == 500);
         } else if (phase == 'resolve') {
@@ -232,10 +254,12 @@ void main() {
         await stopped;
         final paused = service.tasksNotifier.value.single;
         expect(paused.state, DownloadTaskState.queued);
-        expect(paused.generation, 1);
+        expect(paused.generation, '2');
         expect(session.active, isFalse);
         expect(
-          service.enqueue(Track(platform: 'fixture', id: 2, title: 'blocked')),
+          await service.enqueue(
+            Track(platform: 'test.fixture', id: 2, title: 'blocked'),
+          ),
           isFalse,
         );
         if (phase == 'body') {
@@ -249,11 +273,8 @@ void main() {
         if (phase == 'cover') {
           expect(paused.transferComplete, isTrue);
           expect(await File(paused.filePath).readAsBytes(), payload);
-          final restored = await IosDownloadStorage.load(
-            supportDirectory: () async => support,
-            documentsDirectory: () async => documents,
-          );
-          expect(restored.restoredTasks.single['transferComplete'], isTrue);
+          await service.persistForTesting();
+          expect(service.tasksNotifier.value.single.transferComplete, isTrue);
         }
         await policy.switchMode(WorkspaceMode.online);
         await expectLater(service.activateWorkspace(session), throwsStateError);
@@ -268,7 +289,7 @@ void main() {
         await service.activateWorkspace(fresh);
         final complete = await finished;
         expect(await File(complete.filePath).readAsBytes(), payload);
-        expect(complete.generation, 1);
+        expect(complete.generation, '3');
         if (phase == 'body') {
           expect(resumeRange, 'bytes=500-');
           expect(audioRequests, 2);

@@ -10,6 +10,7 @@ pub struct Owner {
     next: u64,
     tasks: HashMap<String, WorkspaceRequestGuard>,
     transfer_claimed: HashSet<String>,
+    snapshots: HashMap<String, std::sync::Arc<crate::download_source::Snapshot>>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -42,9 +43,30 @@ impl Owner {
         if !guard.is_current() {
             return Err("workspace_download_task_expired".into());
         }
+        if let Some(snapshot) = self.snapshots.get(lease) {
+            snapshot.check()?;
+        }
         Ok(guard.clone())
     }
 
+    pub(super) fn snapshots(&self) -> Vec<std::sync::Arc<crate::download_source::Snapshot>> {
+        self.snapshots.values().cloned().collect()
+    }
+    pub(super) fn snapshot(
+        &self,
+        lease: &str,
+    ) -> Option<std::sync::Arc<crate::download_source::Snapshot>> {
+        self.snapshots.get(lease).cloned()
+    }
+    pub(super) fn freeze(
+        &mut self,
+        lease: &str,
+        snapshot: std::sync::Arc<crate::download_source::Snapshot>,
+    ) -> Result<(), String> {
+        self.guard(lease)?;
+        self.snapshots.entry(lease.to_owned()).or_insert(snapshot);
+        Ok(())
+    }
     pub fn claim_mv(&mut self, lease: &str) -> Result<WorkspaceRequestGuard, String> {
         self.claim_transfer(lease)
     }
@@ -58,6 +80,24 @@ impl Owner {
     }
 
     pub fn command(&mut self, gate: &WorkspaceTransport, value: Value) -> Result<Value, String> {
+        // Diagnose each identity field before deserializing the typed envelope.
+        if value["command"]["op"] == "start" {
+            let task_id = value["command"]["taskId"]
+                .as_str()
+                .ok_or("workspace_download_invalid_task_id")?;
+            if !CurrentDownload::valid_task_id(task_id) {
+                return Err("workspace_download_invalid_task_id".into());
+            }
+            let generation = value["command"]["generation"]
+                .as_str()
+                .ok_or("workspace_download_invalid_generation")?;
+            let number = generation
+                .parse::<u64>()
+                .map_err(|_| "workspace_download_invalid_generation")?;
+            if generation != number.to_string() {
+                return Err("workspace_download_invalid_generation".into());
+            }
+        }
         let envelope: Envelope =
             serde_json::from_value(value).map_err(|_| "workspace_download_invalid_command")?;
         if envelope.version != 1 {
@@ -69,15 +109,20 @@ impl Owner {
                 generation,
                 permit,
             } => {
+                if !CurrentDownload::valid_task_id(&task_id) {
+                    return Err("workspace_download_invalid_task_id".into());
+                }
                 let number = generation
                     .parse::<u64>()
                     .map_err(|_| "workspace_download_invalid_generation")?;
-                if generation != number.to_string() || !CurrentDownload::valid_task_id(&task_id) {
+                if generation != number.to_string() {
                     return Err("workspace_download_invalid_generation".into());
                 }
                 self.tasks.retain(|_, guard| guard.is_current());
                 self.transfer_claimed
                     .retain(|lease| self.tasks.contains_key(lease));
+                self.snapshots
+                    .retain(|lease, _| self.tasks.contains_key(lease));
                 if self.tasks.len() >= 128 {
                     return Err("workspace_download_owner_limit".into());
                 }
@@ -102,13 +147,10 @@ impl Owner {
                 self.tasks.insert(lease.clone(), guard);
                 Ok(json!({"lease":lease,"taskId":task_id,"generation":generation}))
             }
-            Command::Check { lease } => Ok(json!(
-                self.tasks
-                    .get(&lease)
-                    .is_some_and(WorkspaceRequestGuard::is_current)
-            )),
+            Command::Check { lease } => Ok(json!(self.guard(&lease).is_ok())),
             Command::Release { lease } => {
                 self.transfer_claimed.remove(&lease);
+                self.snapshots.remove(&lease);
                 let Some(guard) = self.tasks.remove(&lease) else {
                     return Ok(json!(false));
                 };
@@ -256,6 +298,46 @@ mod tests {
         );
         assert_eq!(owner.tasks.len(), 127);
         assert!(owner.tasks.values().all(WorkspaceRequestGuard::is_current));
+    }
+    #[test]
+    fn task_identity_and_generation_have_distinct_diagnostics() {
+        let (gate, permit) = online_gate();
+        let mut owner = Owner::default();
+        for task_id in [
+            json!(""),
+            json!("  invalid"),
+            json!(42),
+            Value::Null,
+            json!("x".repeat(129)),
+        ] {
+            assert_eq!(
+                call(
+                    &mut owner,
+                    &gate,
+                    json!({"op":"start","taskId":task_id,"generation":"1","permit":permit})
+                )
+                .unwrap_err(),
+                "workspace_download_invalid_task_id"
+            );
+        }
+        for generation in [
+            json!(1),
+            json!("01"),
+            json!("-1"),
+            json!("18446744073709551616"),
+            Value::Null,
+        ] {
+            assert_eq!(
+                call(
+                    &mut owner,
+                    &gate,
+                    json!({"op":"start","taskId":"valid","generation":generation,"permit":permit})
+                )
+                .unwrap_err(),
+                "workspace_download_invalid_generation"
+            );
+        }
+        assert!(owner.tasks.is_empty());
     }
     #[test]
     fn malformed_generation_unknown_fields_and_missing_permits_reject_before_ownership() {

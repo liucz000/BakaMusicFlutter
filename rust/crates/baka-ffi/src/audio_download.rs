@@ -1,5 +1,7 @@
 //! Task-owned resumable audio HTTP. Flutter polls state; media bytes remain native.
 mod integrity;
+mod receipt;
+mod resume;
 #[cfg(test)]
 mod tests;
 use baka_plugin_host::workspace_transport::WorkspaceRequestGuard;
@@ -23,6 +25,7 @@ use std::{
 struct Job {
     lease: String,
     guard: WorkspaceRequestGuard,
+    snapshot: Option<Arc<crate::download_source::Snapshot>>,
     cancelled: AtomicBool,
     received: AtomicU64,
     total: AtomicU64,
@@ -39,6 +42,9 @@ fn check(job: &Job) -> Result<(), String> {
     } else if !job.guard.is_current() {
         Err("workspace_request_expired".into())
     } else {
+        if let Some(snapshot) = &job.snapshot {
+            snapshot.check()?;
+        }
         Ok(())
     }
 }
@@ -56,10 +62,19 @@ async fn wait<T>(job: &Job, future: impl std::future::Future<Output = T>) -> Res
         }
     }
 }
-pub fn command(
+#[cfg(test)]
+fn command(
     rt: &tokio::runtime::Runtime,
     request: &Value,
     task: Option<&WorkspaceRequestGuard>,
+) -> Result<Value, String> {
+    command_with_snapshot(rt, request, task, None)
+}
+pub(super) fn command_with_snapshot(
+    rt: &tokio::runtime::Runtime,
+    request: &Value,
+    task: Option<&WorkspaceRequestGuard>,
+    snapshot: Option<Arc<crate::download_source::Snapshot>>,
 ) -> Result<Value, String> {
     let lease = request["taskLease"]
         .as_str()
@@ -108,6 +123,7 @@ pub fn command(
             let job = Arc::new(Job {
                 lease: lease.into(),
                 guard: admission.guard(),
+                snapshot,
                 cancelled: AtomicBool::new(false),
                 received: AtomicU64::new(0),
                 total: AtomicU64::new(0),
@@ -140,12 +156,6 @@ pub fn command(
                     .run(transfer(&source, &destination, &part, &job))
                     .await
                 {
-                    if error.starts_with("audio_download_integrity:") {
-                        let _ = job.guard.publish(|| {
-                            let _ = std::fs::remove_file(&part);
-                            Ok(())
-                        });
-                    }
                     let mut result = job.result.lock().unwrap();
                     if result.is_none() {
                         *result = Some(Err(error));
@@ -270,20 +280,62 @@ async fn transfer(
     check(job)?;
     std::fs::create_dir_all(part.parent().ok_or("invalid audio directory")?)
         .map_err(|_| "audio directory failed")?;
-    let existing = match std::fs::metadata(part) {
-        Ok(meta) => meta.len(),
+    // Serialize physical writers, including different generations whose old
+    // worker has not yet observed cancellation. Never hold a std mutex over I/O.
+    static WRITERS: OnceLock<Mutex<HashMap<PathBuf, std::sync::Weak<tokio::sync::Mutex<()>>>>> =
+        OnceLock::new();
+    let writer_path = std::fs::canonicalize(part.parent().ok_or("invalid audio directory")?)
+        .map_err(|_| "audio directory resolution failed")?
+        .join(part.file_name().ok_or("invalid audio filename")?);
+    let writer = {
+        let mut writers = WRITERS
+            .get_or_init(Default::default)
+            .lock()
+            .map_err(|_| "audio writer registry poisoned")?;
+        writers.retain(|_, value| value.strong_count() > 0);
+        if let Some(writer) = writers.get(&writer_path).and_then(std::sync::Weak::upgrade) {
+            writer
+        } else {
+            let writer = Arc::new(tokio::sync::Mutex::new(()));
+            writers.insert(writer_path, Arc::downgrade(&writer));
+            writer
+        }
+    };
+    let _writer = wait(job, writer.lock()).await?;
+    check(job)?;
+    let owner = job.guard.current_download()?;
+    let task_owner = owner.identity().0;
+    let representation = resume::identity(source);
+    let receipt_owner = format!("{task_owner}:{representation}");
+    let owner = receipt_owner.as_str();
+    if let Some(path) = receipt::recover(part, owner, destination, || check(job))? {
+        return job.guard.publish(|| {
+            if job.cancelled.load(Ordering::Acquire) {
+                return Err("audio_download_cancelled".into());
+            }
+            *job.result.lock().map_err(|_| "audio result poisoned")? =
+                Some(Ok(path.to_string_lossy().into_owned()));
+            Ok(())
+        });
+    }
+    let manifest = resume::load(part, task_owner, &representation);
+    let mut existing = match std::fs::metadata(part) {
+        Ok(meta) if meta.is_file() => meta.len(),
+        Ok(_) => return Err("audio invalid partial".into()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
         Err(_) => return Err("audio partial stat failed".into()),
     };
-    let mut headers = HeaderMap::new();
-    headers.insert("accept", HeaderValue::from_static("*/*"));
-    headers.insert("accept-encoding", HeaderValue::from_static("identity"));
-    if existing > 0 {
-        headers.insert(
-            "range",
-            HeaderValue::from_str(&format!("bytes={existing}-")).unwrap(),
-        );
+    if existing > 0
+        && (manifest.is_none()
+            || manifest
+                .as_ref()
+                .and_then(|m| m.total)
+                .is_some_and(|n| existing > n))
+    {
+        job.guard.publish(|| resume::quarantine(part))?;
+        existing = 0;
     }
+    let mut headers = HeaderMap::new();
     if let Some(values) = source["headers"].as_object() {
         for (key, value) in values {
             headers.insert(
@@ -292,6 +344,21 @@ async fn transfer(
                     .map_err(|_| "invalid audio header value")?,
             );
         }
+    }
+    // Provider headers cannot override representation/range safety controls.
+    headers.insert("accept", HeaderValue::from_static("*/*"));
+    headers.insert("accept-encoding", HeaderValue::from_static("identity"));
+    headers.remove("range");
+    headers.remove("if-range");
+    if existing > 0 {
+        headers.insert(
+            "range",
+            HeaderValue::from_str(&format!("bytes={existing}-")).unwrap(),
+        );
+        headers.insert(
+            "if-range",
+            HeaderValue::from_str(&manifest.as_ref().unwrap().etag).unwrap(),
+        );
     }
     // Manual redirects retain the task guard and strip credentials on origin changes.
     let client = baka_plugin_host::http_client_builder()
@@ -331,17 +398,62 @@ async fn transfer(
     }
     let mut response = response.ok_or("audio redirect limit")?;
     check(job)?;
-    let plan = integrity::plan(response.status().as_u16(), response.headers(), existing)?;
+    let status = response.status().as_u16();
+    // A temporary failure is not evidence that the retained representation is bad.
+    if !matches!(status, 200 | 206 | 416) {
+        return Err(format!("audio_download_http: HTTP {status}"));
+    }
+    if matches!(status, 206 | 416) {
+        let proof = manifest
+            .as_ref()
+            .filter(|_| existing > 0)
+            .ok_or_else(|| integrity::invalid("range response without representation proof"))?;
+        if !resume::endpoint_matches(proof, url.as_str()) {
+            return Err(integrity::invalid("resume endpoint mismatch"));
+        }
+        if resume::strong_etag(response.headers()).as_deref() != Some(proof.etag.as_str()) {
+            return Err(integrity::invalid("resume validator mismatch"));
+        }
+    }
+    if response
+        .headers()
+        .get("content-encoding")
+        .is_some_and(|v| v != "identity")
+    {
+        return Err(integrity::invalid("encoded media response"));
+    }
+    let plan = integrity::plan(status, response.headers(), existing)?;
+    if status != 200
+        && manifest
+            .as_ref()
+            .and_then(|m| m.total)
+            .is_some_and(|n| plan.total != Some(n))
+    {
+        return Err(integrity::invalid("resume total mismatch"));
+    }
     job.received.store(plan.start, Ordering::Relaxed);
     job.total.store(plan.total.unwrap_or(0), Ordering::Relaxed);
     let mut file = job.guard.publish(|| {
-        OpenOptions::new()
+        if plan.start == 0 && existing > 0 {
+            resume::quarantine(part)?;
+        }
+        let file = OpenOptions::new()
             .create(true)
             .write(true)
             .append(plan.start > 0)
             .truncate(plan.start == 0)
             .open(part)
-            .map_err(|_| "audio partial open failed".into())
+            .map_err(|_| "audio partial open failed")?;
+        file.sync_all().map_err(|_| "audio partial sync failed")?;
+        resume::save(
+            part,
+            task_owner,
+            &representation,
+            response.headers(),
+            url.as_str(),
+            plan.total,
+        )?;
+        Ok(file)
     })?;
     let mut received = 0u64;
     while response.status().as_u16() != 416 {
@@ -378,6 +490,7 @@ async fn transfer(
         .read_to_end(&mut signature)
         .map_err(|_| "audio read failed")?;
     let corrected = integrity::corrected_path(destination, &signature)?;
+    let fingerprint = receipt::fingerprint(part, || check(job))?;
     job.guard.publish(|| {
         let mut result = job.result.lock().unwrap();
         if job.cancelled.load(Ordering::Acquire) {
@@ -397,12 +510,17 @@ async fn transfer(
             } else {
                 corrected.with_file_name(format!("{stem} ({index}).{ext}"))
             };
+            receipt::prepare(part, owner, destination, &path, &fingerprint)?;
             match persist_audio(part, &path) {
                 Ok(()) => {
+                    receipt::acknowledge(part)?;
+                    let _ = std::fs::remove_file(resume::path(part));
                     *result = Some(Ok(path.to_string_lossy().into_owned()));
                     return Ok(());
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    receipt::clear(part)?;
+                }
                 Err(e) => return Err(format!("audio finalize failed: {e}")),
             }
         }

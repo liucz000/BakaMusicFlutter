@@ -25,9 +25,9 @@ class NativeDownloadState {
 
   static Future<Map<String, dynamic>> transition({
     required String phase,
-    required int generation,
+    required String generation,
     required String event,
-    int? eventGeneration,
+    String? eventGeneration,
     String? error,
   }) => Isolate.run(
     () => _transitionInIsolate(
@@ -42,9 +42,9 @@ class NativeDownloadState {
 
 Map<String, dynamic> _transitionInIsolate({
   required String phase,
-  required int generation,
+  required String generation,
   required String event,
-  int? eventGeneration,
+  String? eventGeneration,
   String? error,
 }) {
   final library = bakaNativeLibrary;
@@ -99,4 +99,17 @@ Map<String, dynamic> _transitionInIsolate({
   } finally {
     malloc.free(input);
   }
+}
+
+/// Validates the shared Rust u64 decimal wire shape without lossy num conversion.
+String? canonicalDownloadSequence(Object? value) {
+  if (value is! String || !RegExp(r'^(0|[1-9][0-9]*)$').hasMatch(value)) {
+    return null;
+  }
+  const maximum = '18446744073709551615';
+  if (value.length > maximum.length ||
+      (value.length == maximum.length && value.compareTo(maximum) > 0)) {
+    return null;
+  }
+  return value;
 }

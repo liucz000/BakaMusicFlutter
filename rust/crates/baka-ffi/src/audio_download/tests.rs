@@ -11,7 +11,11 @@ fn conversion_jobs_preserve_sources_collisions_and_revocation() {
         let source = dir.path().join(format!("{name}.m4a"));
         let bytes = include_bytes!("../../../baka-proxy/tests/fixtures/alac/tone16.m4a");
         std::fs::write(&source, bytes).unwrap();
-        std::fs::write(dir.path().join(format!("{name}.flac")), b"existing user file").unwrap();
+        std::fs::write(
+            dir.path().join(format!("{name}.flac")),
+            b"existing user file",
+        )
+        .unwrap();
         let result = command(
             &rt,
             &json!({"operation":"transcode", "taskLease":lease,
@@ -33,6 +37,7 @@ fn conversion_jobs_preserve_sources_collisions_and_revocation() {
             b"existing user file"
         );
         let job = Job {
+            snapshot: None,
             lease: lease.clone(),
             guard: guard.clone(),
             cancelled: AtomicBool::new(true),
@@ -192,15 +197,16 @@ fn task_transfer_resumes_redirects_and_publishes_without_clobbering() {
         let paths=Arc::new(Mutex::new(Vec::new()));let seen=paths.clone();let payload=bytes[500..].to_vec();
         let app=axum::Router::new().fallback(axum::routing::get(move |uri:axum::http::Uri,headers:HeaderMap| {
             let seen=seen.clone();let payload=payload.clone();async move {
-                seen.lock().unwrap().push(uri.path().to_owned());assert_eq!(headers["range"],"bytes=500-");assert_eq!(headers["referer"],"https://audio.test/");
+                seen.lock().unwrap().push(uri.path().to_owned());assert_eq!(headers["range"],"bytes=500-");assert_eq!(headers["if-range"],"\"v1\"");assert_eq!(headers["referer"],"https://audio.test/");
                 if uri.path()=="/first" { axum::response::Response::builder().status(302).header("location","/body").body(axum::body::Body::empty()).unwrap() }
-                else {axum::response::Response::builder().status(206).header("content-type","audio/flac").header("content-range","bytes 500-999/1000").body(axum::body::Body::from(payload)).unwrap()}
+                else {axum::response::Response::builder().status(206).header("etag","\"v1\"").header("content-type","audio/flac").header("content-range","bytes 500-999/1000").body(axum::body::Body::from(payload)).unwrap()}
             }
         }));
         let (stop,rx)=tokio::sync::oneshot::channel();let server=tokio::spawn(async move {axum::serve(listener,app).with_graceful_shutdown(async {let _=rx.await;}).await.unwrap();});
         // Internally selected original chain remains available in local mode.
         let revision=gate.command(json!({"version":1,"command":{"op":"snapshot"}})).unwrap()["revision"].clone();
         gate.command(json!({"version":1,"command":{"op":"commit","revision":revision,"transition":{"type":"continueTasks","stream":null,"downloads":[guard.current_download().unwrap()]}}})).unwrap();
+        seed_manifest_endpoint(&part, &format!("http://{address}/first"), &format!("http://{address}/body"), 1000);
         let started=command(&rt,&json!({"operation":"start","taskLease":lease,"source":{"url":format!("http://{address}/first"),"headers":{"Referer":"https://audio.test/"}},"destination":destination}),Some(&guard)).unwrap();
         let result=outcome(&rt,&lease,&started["id"]).await;assert_eq!(result["state"],"completed","{result}");
         assert_eq!(std::fs::read(result["filePath"].as_str().unwrap()).unwrap(),bytes);assert_eq!(std::fs::read(directory.path().join("song.flac")).unwrap(),b"original");assert!(!part.exists());assert_eq!(*paths.lock().unwrap(),vec!["/first","/body"]);
@@ -267,6 +273,7 @@ fn complete_partial_is_published_on_416_without_consuming_the_error_body() {
                 assert_eq!(headers["range"], "bytes=11-");
                 axum::response::Response::builder()
                     .status(416)
+                    .header("etag", "\"v1\"")
                     .header("content-range", "bytes */11")
                     .header("content-type", "text/html")
                     .body(axum::body::Body::from("<html>range error</html>"))
@@ -280,8 +287,10 @@ fn complete_partial_is_published_on_416_without_consuming_the_error_body() {
             (b"fLaCpayload".as_slice(), "completed"),
             (b"<html>error", "failed"),
         ] {
+            receipt::clear(&part).unwrap();
             std::fs::write(&part, bytes).unwrap();
             assert_eq!(std::fs::metadata(&part).unwrap().len(), 11);
+            seed_manifest(&part, &format!("http://{address}/audio"), 11);
             let started = command(
                 &rt,
                 &json!({"operation":"start", "taskLease":lease,
@@ -308,4 +317,113 @@ fn complete_partial_is_published_on_416_without_consuming_the_error_body() {
         }
         server.abort();
     });
+}
+
+fn seed_manifest(part: &Path, url: &str, total: u64) {
+    seed_manifest_endpoint(part, url, url, total);
+}
+fn seed_manifest_endpoint(part: &Path, url: &str, endpoint: &str, total: u64) {
+    let mut headers = HeaderMap::new();
+    headers.insert("etag", HeaderValue::from_static("\"v1\""));
+    resume::save(
+        part,
+        "audio😀",
+        &resume::identity(&json!({"url":url})),
+        &headers,
+        endpoint,
+        Some(total),
+    )
+    .unwrap();
+}
+
+#[test]
+fn resume_http_identity_matrix_preserves_verified_partials() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        // All representations deliberately have identical lengths. A reused URL,
+        // media signature, and length cannot substitute for a strong validator.
+        for (status, etag, seeded, expected, payload) in [
+            (206, Some("\"v1\""), true, "completed", b"fLaCnewbody".as_slice()),
+            (206, Some("\"v2\""), true, "failed", b"fLaCnewbody".as_slice()),
+            (206, None, true, "failed", b"fLaCnewbody".as_slice()),
+            (503, None, true, "failed", b"fLaCnewbody".as_slice()),
+            (200, Some("\"v2\""), true, "completed", b"fLaCnewbody".as_slice()),
+            (200, None, false, "completed", b"fLaCnewbody".as_slice()),
+            (416, Some("\"v2\""), true, "failed", b"fLaCnewbody".as_slice()),
+            (416, None, false, "failed", b"fLaCnewbody".as_slice()),
+        ] {
+            let (_gate, mut owner, lease) = setup();
+            let guard = owner.claim_transfer(&lease).unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let destination = dir.path().join("song.flac");
+            let part = integrity::part_path(&destination, "audio😀").unwrap();
+            std::fs::write(&part, b"fLaC").unwrap();
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/audio", listener.local_addr().unwrap());
+            if seeded { seed_manifest(&part, &url, payload.len() as u64); }
+            let body = payload.to_vec();
+            let app = axum::Router::new().fallback(axum::routing::get(move |headers: HeaderMap| {
+                let body = body.clone();
+                async move {
+                    if seeded {
+                        assert_eq!(headers["range"], "bytes=4-");
+                        assert_eq!(headers["if-range"], "\"v1\"");
+                    } else {
+                        assert!(!headers.contains_key("range"));
+                        assert!(!headers.contains_key("if-range"));
+                    }
+                    assert_eq!(headers["accept-encoding"], "identity");
+                    let mut response = axum::response::Response::builder().status(status);
+                    if let Some(etag) = etag { response = response.header("etag", etag); }
+                    if status == 206 { response = response.header("content-range", "bytes 4-10/11"); }
+                    if status == 416 { response = response.header("content-range", "bytes */11"); }
+                    response.body(axum::body::Body::from(if status == 206 { body[4..].to_vec() } else { body })).unwrap()
+                }
+            }));
+            let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+            let started = command(&rt, &json!({"operation":"start", "taskLease":lease,
+                "destination":destination, "source":{"url":url,"headers":{"Range":"bytes=999-", "If-Range":"unsafe", "Accept-Encoding":"gzip"}}}), Some(&guard)).unwrap();
+            let result = outcome(&rt, &lease, &started["id"]).await;
+            assert_eq!(result["state"], expected, "status={status}, etag={etag:?}: {result}");
+            if expected == "completed" {
+                assert_eq!(std::fs::read(result["filePath"].as_str().unwrap()).unwrap(), payload);
+            } else if seeded {
+                assert_eq!(std::fs::read(&part).unwrap(), b"fLaC");
+                assert!(resume::path(&part).exists());
+            }
+            if !seeded || status == 200 {
+                assert!(std::fs::read_dir(dir.path()).unwrap().any(|entry| entry.unwrap().file_name().to_string_lossy().starts_with(".baka-unverified-")));
+            }
+            server.abort();
+        }
+    });
+}
+
+#[test]
+fn manifests_bind_owner_representation_and_only_strong_etags() {
+    let dir = tempfile::tempdir().unwrap();
+    let part = dir.path().join("song.part");
+    seed_manifest(&part, "https://example.test/audio?token=secret", 11);
+    let identity = resume::identity(&json!({"url":"https://example.test/audio?token=secret"}));
+    let manifest = resume::load(&part, "audio😀", &identity).unwrap();
+    assert!(resume::endpoint_matches(
+        &manifest,
+        "https://example.test/audio?token=secret"
+    ));
+    assert!(!resume::endpoint_matches(
+        &manifest,
+        "https://other.test/audio?token=secret"
+    ));
+    assert!(resume::load(&part, "other-owner", &identity).is_none());
+    assert!(resume::load(&part, "audio😀", "different-representation").is_none());
+    assert!(
+        !std::fs::read_to_string(resume::path(&part))
+            .unwrap()
+            .contains("secret")
+    );
+    for value in ["W/\"v1\"", "v1", "\"bad\"tag\""] {
+        let mut headers = HeaderMap::new();
+        headers.insert("etag", HeaderValue::from_str(value).unwrap());
+        assert!(resume::strong_etag(&headers).is_none());
+    }
 }

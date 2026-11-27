@@ -9,6 +9,8 @@ use tokio::runtime::Runtime;
 
 pub(super) struct RegisteredPlugin {
     pub metadata: Value,
+    pub descriptor_digest: String,
+    pub account_revision: Arc<std::sync::atomic::AtomicU64>,
     pub info_requests: super::metadata_request::Requests,
     pub lyric_requests: super::lyric_request::Requests,
     source: PendingPlugin,
@@ -52,10 +54,19 @@ pub(super) fn cached_metadata(source: &PendingPlugin) -> Option<Value> {
 }
 
 fn valid_v2_metadata(metadata: &Value) -> bool {
-    let Ok(manifest)=baka_core::plugin_contract::PackageManifest::from_value(metadata["manifest"].clone()) else {return false};
-    let value: Value=manifest.clone().into();
-    metadata["id"]==manifest.id() && metadata["displayName"]==manifest.name()
-        && value.as_object().unwrap().iter().all(|(key,value)|metadata.get(key)==Some(value))
+    let Ok(manifest) =
+        baka_core::plugin_contract::PackageManifest::from_value(metadata["manifest"].clone())
+    else {
+        return false;
+    };
+    let value: Value = manifest.clone().into();
+    metadata["id"] == manifest.id()
+        && metadata["displayName"] == manifest.name()
+        && value
+            .as_object()
+            .unwrap()
+            .iter()
+            .all(|(key, value)| metadata.get(key) == Some(value))
 }
 
 impl RegisteredPlugin {
@@ -69,7 +80,9 @@ impl RegisteredPlugin {
         lease: super::plugin_lifecycle::Lease,
     ) -> Arc<Self> {
         Arc::new(Self {
+            descriptor_digest: fingerprint(&source, &metadata),
             metadata,
+            account_revision: Default::default(),
             info_requests: Default::default(),
             lyric_requests: Default::default(),
             source,
@@ -83,7 +96,9 @@ impl RegisteredPlugin {
         lease: super::plugin_lifecycle::Lease,
     ) -> Arc<Self> {
         Arc::new(Self {
+            descriptor_digest: fingerprint(&source, &metadata),
             metadata,
+            account_revision: Default::default(),
             info_requests: Default::default(),
             lyric_requests: Default::default(),
             source,
@@ -95,7 +110,9 @@ impl RegisteredPlugin {
         let mut source = self.source.clone();
         source.lease = Some(lease.clone());
         source.snapshot = self.metadata["_lazySnapshot"].as_str().map(str::to_owned);
-        Self::deferred(source, self.metadata.clone(), lease)
+        let mut slot = Self::deferred(source, self.metadata.clone(), lease);
+        Arc::get_mut(&mut slot).unwrap().account_revision = self.account_revision.clone();
+        slot
     }
     pub fn state(&self) -> Value {
         if !self.lease.is_active() {

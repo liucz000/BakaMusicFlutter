@@ -215,16 +215,16 @@ void main() {
       state: DownloadTaskState.queued,
       receivedBytes: 0,
       totalBytes: 0,
-      generation: 3,
+      generation: '3',
     );
     final restored = DownloadTask.fromJson(task.toJson())
         .copyWith(state: DownloadTaskState.failed);
     expect(restored.requestedQuality, 'flac');
     expect(restored.quality, 'flac');
-    expect(restored.generation, 3);
+    expect(restored.generation, '3');
     final legacy = task.toJson()..remove('requestedQuality');
     expect(DownloadTask.fromJson(legacy).requestedQuality, isNull);
-    expect(DownloadTask.fromJson(legacy).generation, 3);
+    expect(DownloadTask.fromJson(legacy).generation, '3');
   });
 
   test('download ledger persists native phase and normalizes legacy state', () {

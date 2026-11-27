@@ -159,3 +159,39 @@ async fn page_started_before_successful_account_change_is_retired() {
             .contains("account changed")
     );
 }
+
+#[tokio::test]
+async fn explicit_download_failure_codes_survive_the_quickjs_boundary() {
+    for code in [
+        "quality_unavailable",
+        "authentication_required",
+        "temporary_unavailable",
+    ] {
+        let h = common::host(&["media.resolve"], &format!(
+            "{{media:{{resolve:async()=>{{const e=new Error('private upstream text');e.code='{code}';throw e;}}}}}}"
+        )).await;
+        let error = h
+            .call_entry(
+                "media.resolve",
+                &[json!({"entity":{"id":1},"quality":"flac"})],
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, baka_core::BakaError::PluginFailure{code: actual} if actual == code)
+        );
+    }
+    let h = common::host(
+        &["media.resolve"],
+        "{media:{resolve:async()=>{throw Error('quality_unavailable')}}}",
+    )
+    .await;
+    let error = h
+        .call_entry(
+            "media.resolve",
+            &[json!({"entity":{"id":1},"quality":"flac"})],
+        )
+        .await
+        .unwrap_err();
+    assert!(!matches!(error, baka_core::BakaError::PluginFailure { .. }));
+}

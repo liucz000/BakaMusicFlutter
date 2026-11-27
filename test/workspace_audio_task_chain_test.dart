@@ -141,7 +141,8 @@ void main() {
     expect(await File(completed).readAsBytes(), payload);
     final third = await start(2);
     final resumed = await download(third, 'restart');
-    expect(ranges.last, 'bytes=500-');
+    // Different endpoint and no strong validator: restart instead of mixing bytes.
+    expect(ranges.last, isNull);
     expect(resumed.endsWith('song (1).flac'), true);
     expect(await File(resumed).readAsBytes(), payload);
     expect(await part.exists(), false);
@@ -149,7 +150,13 @@ void main() {
     final fourth = await start(3);
     await expectLater(download(fourth, 'invalid'), throwsStateError);
     expect(await part.exists(), false);
-    expect(directory.listSync().length, 2);
+    expect(
+      directory
+          .listSync()
+          .where((entry) => entry.path.endsWith('.flac'))
+          .length,
+      2,
+    );
     await task({'op': 'release', 'lease': fourth});
   });
 }

@@ -1,3 +1,7 @@
+import 'support/v2_fixture.dart';
+
+import 'package:baka_music/services/workspace_plugin_binding.dart';
+
 import 'dart:io';
 
 import 'package:baka_music/data/model/models.dart';
@@ -44,6 +48,20 @@ void main() {
         final policy = await WorkspaceService.open();
         await policy.unlock(confirmed: true);
         await policy.switchMode(WorkspaceMode.online);
+        final fixtureBridge = await RustBridge.ensureCore();
+        final fixtureBinding = WorkspacePluginBinding(
+          policy: policy,
+          bridge: fixtureBridge,
+        );
+        addTearDown(fixtureBinding.dispose);
+        await fixtureBridge.importPlugin(
+          'download-fixture.js',
+          v2Fixture(
+            id: 'test.fixture',
+            capabilities: ['media.resolve'],
+            handlers: 'media: {resolve: async () => ({url: "https://example.test/audio"})}',
+          ),
+        );
         final permit = await policy.acquire(
           WorkspaceNetworkCapability.download,
         );
@@ -117,9 +135,9 @@ void main() {
             mp3Bitrate: DownloadMp3Bitrate.v0,
           ),
         );
-        service.enqueue(
+        await service.enqueue(
           Track(
-            platform: 'fixture',
+            platform: 'test.fixture',
             id: 'converted',
             title: 'Converted tone',
             artists: const ['Test artist'],

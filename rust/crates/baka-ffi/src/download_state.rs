@@ -5,6 +5,7 @@
 //! adapters provide events and persist the returned snapshot; this module
 //! decides whether an event belongs to the current task generation.
 
+use baka_core::download::Sequence;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::ffi::c_char;
@@ -59,10 +60,10 @@ pub(crate) struct Outcome {
 #[serde(deny_unknown_fields)]
 struct TransitionRequest {
     phase: Phase,
-    generation: u64,
+    generation: Sequence,
     event: String,
     #[serde(default, alias = "eventGeneration")]
-    event_generation: Option<u64>,
+    event_generation: Option<Sequence>,
     #[serde(default)]
     error: Option<String>,
 }
@@ -87,7 +88,7 @@ fn parse_event(name: &str, error: Option<String>) -> Result<Event, String> {
 fn response_json(outcome: Outcome) -> serde_json::Value {
     json!({
         "phase": outcome.snapshot.phase,
-        "generation": outcome.snapshot.generation,
+        "generation": outcome.snapshot.generation.to_string(),
         "error": outcome.snapshot.error,
         "accepted": outcome.accepted,
         "reason": outcome.reason,
@@ -110,11 +111,19 @@ pub unsafe extern "C" fn baka_download_state_transition(input: *const c_char) ->
         let request: TransitionRequest = serde_json::from_str(&text)
             .map_err(|error| format!("invalid state request: {error}"))?;
         let event = parse_event(&request.event, request.error)?;
-        let event_generation = request.event_generation.unwrap_or(request.generation);
+        if request.event_generation.is_none()
+            && !matches!(
+                request.event.as_str(),
+                "start_resolve" | "retry" | "needs_foreground" | "foreground_resumed" | "cancelled"
+            )
+        {
+            return Err("invalid state request: missing eventGeneration".into());
+        }
+        let event_generation = request.event_generation.unwrap_or(request.generation).get();
         let outcome = transition(
             Snapshot {
                 phase: request.phase,
-                generation: request.generation,
+                generation: request.generation.get(),
                 error: None,
             },
             event,
@@ -155,18 +164,20 @@ fn rejected(snapshot: Snapshot, reason: &'static str) -> Outcome {
 /// Apply one event. Events from a previous task generation are retained as a
 /// no-op so duplicate URLSession callbacks cannot overwrite current state.
 pub(crate) fn transition(mut current: Snapshot, event: Event, event_generation: u64) -> Outcome {
-    if matches!(event, Event::Retry) {
-        if !current.phase.is_terminal() {
-            return rejected(current, "retry_requires_terminal");
-        }
-        current.phase = Phase::Queued;
-        current.generation = current.generation.saturating_add(1);
-        current.error = None;
-        return accepted(current);
-    }
-
     if event_generation != current.generation {
         return rejected(current, "stale_generation");
+    }
+    if matches!(event, Event::Retry) {
+        if !matches!(current.phase, Phase::Failed | Phase::Cancelled) {
+            return rejected(current, "retry_requires_terminal");
+        }
+        let Some(next_generation) = current.generation.checked_add(1) else {
+            return rejected(current, "counter_exhausted");
+        };
+        current.phase = Phase::Queued;
+        current.generation = next_generation;
+        current.error = None;
+        return accepted(current);
     }
 
     if matches!(event, Event::Cancelled) {
@@ -224,6 +235,33 @@ mod tests {
     }
 
     #[test]
+    fn retry_counter_exhaustion_and_completed_retry_are_rejected() {
+        let original = state(Phase::Failed, u64::MAX);
+        let outcome = transition(original.clone(), Event::Retry, u64::MAX);
+        assert_eq!(outcome.snapshot, original);
+        assert_eq!(outcome.reason, Some("counter_exhausted"));
+        assert!(!transition(state(Phase::Completed, 1), Event::Retry, 1).accepted);
+        assert!(!transition(state(Phase::Failed, 2), Event::Retry, 1).accepted);
+    }
+
+    #[test]
+    fn ffi_sequence_codec_is_strict_and_worker_events_require_generation() {
+        for input in [
+            r#"{"phase":"queued","generation":1,"event":"start_resolve"}"#,
+            r#"{"phase":"queued","generation":"01","event":"start_resolve"}"#,
+            r#"{"phase":"queued","generation":"18446744073709551616","event":"start_resolve"}"#,
+            r#"{"phase":"transferring","generation":"1","event":"transfer_finished"}"#,
+        ] {
+            let input = std::ffi::CString::new(input).unwrap();
+            assert!(unsafe { baka_download_state_transition(input.as_ptr()) }.is_null());
+        }
+        let value = ffi_json(
+            r#"{"phase":"queued","generation":"18446744073709551615","event":"start_resolve"}"#,
+        );
+        assert_eq!(value["generation"], "18446744073709551615");
+    }
+
+    #[test]
     fn direct_background_eligible_task_reaches_completion() {
         let snapshot = state(Phase::Queued, 0);
         let snapshot = apply(snapshot, Event::StartResolve);
@@ -254,7 +292,7 @@ mod tests {
     fn retry_advances_generation_and_clears_error() {
         let mut snapshot = state(Phase::Failed, 7);
         snapshot.error = Some("network".into());
-        let result = transition(snapshot, Event::Retry, 999);
+        let result = transition(snapshot, Event::Retry, 7);
         assert!(result.accepted);
         assert_eq!(result.snapshot.phase, Phase::Queued);
         assert_eq!(result.snapshot.generation, 8);
@@ -308,9 +346,9 @@ mod tests {
 
     #[test]
     fn ffi_json_returns_snapshot_and_acceptance() {
-        let value = ffi_json(r#"{"phase":"queued","generation":2,"event":"start_resolve"}"#);
+        let value = ffi_json(r#"{"phase":"queued","generation":"2","event":"start_resolve"}"#);
         assert_eq!(value["phase"], "resolving");
-        assert_eq!(value["generation"], 2);
+        assert_eq!(value["generation"], "2");
         assert_eq!(value["accepted"], true);
         assert!(value["reason"].is_null());
     }
@@ -318,10 +356,10 @@ mod tests {
     #[test]
     fn ffi_json_rejects_stale_generation_without_mutation() {
         let value = ffi_json(
-            r#"{"phase":"resolving","generation":4,"event":"transfer_started","eventGeneration":3}"#,
+            r#"{"phase":"resolving","generation":"4","event":"transfer_started","eventGeneration":"3"}"#,
         );
         assert_eq!(value["phase"], "resolving");
-        assert_eq!(value["generation"], 4);
+        assert_eq!(value["generation"], "4");
         assert_eq!(value["accepted"], false);
         assert_eq!(value["reason"], "stale_generation");
     }
@@ -329,7 +367,7 @@ mod tests {
     #[test]
     fn ffi_json_validates_unknown_event_and_fields() {
         let unknown =
-            std::ffi::CString::new(r#"{"phase":"queued","generation":0,"event":"mystery"}"#)
+            std::ffi::CString::new(r#"{"phase":"queued","generation":"0","event":"mystery"}"#)
                 .unwrap();
         let output = unsafe { baka_download_state_transition(unknown.as_ptr()) };
         assert!(output.is_null());
@@ -342,7 +380,7 @@ mod tests {
         assert!(message.contains("unknown download state event"));
 
         let fields = std::ffi::CString::new(
-            r#"{"phase":"queued","generation":0,"event":"start_resolve","extra":true}"#,
+            r#"{"phase":"queued","generation":"0","event":"start_resolve","extra":true}"#,
         )
         .unwrap();
         let output = unsafe { baka_download_state_transition(fields.as_ptr()) };

@@ -225,7 +225,7 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
   Map<String, String> requestHeaders = const {},
   Future<void> Function()? checkAdmission,
   DownloadCancellationToken? cancellation,
-  void Function(String path)? onConverted,
+  FutureOr<void> Function(String path)? onConverted,
 }) async {
   await checkAdmission?.call();
   cancellation?.throwIfCancelled();

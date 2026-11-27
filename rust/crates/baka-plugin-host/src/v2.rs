@@ -6,7 +6,7 @@ use std::sync::Mutex;
 #[derive(Default)]
 pub(crate) struct V2State {
     pub manifest: Mutex<Option<Value>>,
-    account_epoch: std::sync::atomic::AtomicU64,
+    pub(crate) account_epoch: std::sync::atomic::AtomicU64,
 }
 
 pub(crate) struct Call {

@@ -21,6 +21,7 @@ class IosBackgroundDownloadEvent {
     required this.kind,
     required this.taskId,
     this.generation,
+    this.eventId,
     this.path,
     this.receivedBytes,
     this.totalBytes,
@@ -31,9 +32,10 @@ class IosBackgroundDownloadEvent {
     this.contentType,
   });
 
+  final String? eventId;
   final String kind;
   final String taskId;
-  final int? generation;
+  final String? generation;
   final String? path;
   final int? receivedBytes;
   final int? totalBytes;
@@ -48,9 +50,10 @@ class IosBackgroundDownloadEvent {
     final rawReceived = map['receivedBytes'];
     final rawTotal = map['totalBytes'];
     return IosBackgroundDownloadEvent(
+      eventId: map['eventId'] is String ? map['eventId'] as String : null,
       kind: map['kind']?.toString() ?? 'unknown',
       taskId: map['taskId']?.toString() ?? '',
-      generation: rawGeneration is num ? rawGeneration.toInt() : null,
+      generation: canonicalDownloadSequence(rawGeneration),
       path: map['path']?.toString(),
       receivedBytes: rawReceived is num ? rawReceived.toInt() : null,
       totalBytes: rawTotal is num ? rawTotal.toInt() : null,
@@ -70,7 +73,7 @@ class IosBackgroundDownloadEvent {
 String iosBackgroundDownloadStagingPath({
   required String basePath,
   required String taskId,
-  required int generation,
+  required String generation,
 }) => createDownloadPartPath(basePath, '$taskId:$generation');
 
 /// Validates the response and media payload before promoting the hidden
@@ -78,9 +81,14 @@ String iosBackgroundDownloadStagingPath({
 Future<String> finalizeIosBackgroundDownload({
   required IosBackgroundDownloadEvent event,
   required String taskId,
-  required int generation,
+  required String generation,
   required String requestedPath,
 }) async {
+  if (event.taskId != taskId ||
+      event.generation != generation ||
+      canonicalDownloadSequence(generation) == null) {
+    throw DownloadIntegrityError('Background download identity mismatch');
+  }
   final stagingPath = event.path;
   if (stagingPath == null || stagingPath.isEmpty) {
     throw DownloadIntegrityError('Missing background download staging path');
@@ -188,7 +196,7 @@ class IosBackgroundDownload {
 
   static Future<Map<String, dynamic>> start({
     required String taskId,
-    required int generation,
+    required String generation,
     required String url,
     required String destination,
     Map<String, String> headers = const {},
@@ -216,33 +224,31 @@ class IosBackgroundDownload {
     return result ?? const {};
   }
 
-  static Future<bool> cancel(String taskId) async =>
-      await _methods.invokeMethod<bool>('cancel', {'taskId': taskId}) ?? false;
+  static Future<bool> cancel(String taskId, {String? generation}) async =>
+      await _methods.invokeMethod<bool>('cancel', {
+        'taskId': taskId,
+        'generation': ?generation,
+      }) ??
+      false;
 
   /// Confirm the native task ledger is idle; a missing acknowledgement alone
   /// is inconclusive because a task may finish concurrently with cancellation.
   static Future<void> stopActive() async {
-    final errors = <Object>[];
-    for (final task in await tasks()) {
-      if (task['urlSessionState'] != 0 && task['urlSessionState'] != 1) {
-        continue;
-      }
-      final id = task['taskId'];
-      if (id is! String) {
-        throw StateError('workspace_background_download_invalid_task');
-      }
-      try {
-        await cancel(id);
-      } catch (error) {
-        errors.add(error);
-      }
-    }
-    final remaining = await tasks();
-    if (remaining.any(
-      (task) => task['urlSessionState'] == 0 || task['urlSessionState'] == 1,
-    )) {
-      if (errors.isNotEmpty) throw errors.first;
+    // Native enumerates its entire session, including legacy/unparseable tasks,
+    // then waits for actual disappearance. Current-event decoding stays strict.
+    final stopped = await _methods.invokeMethod<bool>('stopAll');
+    if (stopped != true) {
       throw StateError('workspace_background_download_not_stopped');
+    }
+  }
+
+  /// Call only after the terminal event has been durably consumed by Rust.
+  static Future<void> acknowledge(String eventId) async {
+    final acknowledged = await _methods.invokeMethod<bool>('acknowledge', {
+      'eventId': eventId,
+    });
+    if (acknowledged != true) {
+      throw StateError('background_download_event_not_acknowledged');
     }
   }
 
@@ -257,9 +263,9 @@ class IosBackgroundDownload {
 
 typedef DownloadStateTransition = Future<Map<String, dynamic>> Function({
   required String phase,
-  required int generation,
+  required String generation,
   required String event,
-  int? eventGeneration,
+  String? eventGeneration,
   String? error,
 });
 
@@ -274,15 +280,27 @@ class IosBackgroundDownloadCoordinator {
 
   Future<Map<String, dynamic>> accept({
     required String phase,
-    required int generation,
+    required String generation,
     required IosBackgroundDownloadEvent event,
   }) {
-    if (event.generation != null && event.generation != generation) {
+    if (canonicalDownloadSequence(generation) == null ||
+        event.generation == null ||
+        event.generation != generation) {
       return Future.value({
         'phase': phase,
         'generation': generation,
         'accepted': false,
-        'reason': 'stale_generation',
+        'reason': event.generation == null
+            ? 'invalid_generation'
+            : 'stale_generation',
+      });
+    }
+    if (const {'completed', 'failed', 'cancelled'}.contains(phase)) {
+      return Future.value({
+        'phase': phase,
+        'generation': generation,
+        'accepted': false,
+        'reason': 'terminal_state',
       });
     }
     final eventName = switch (event.kind) {
@@ -296,8 +314,10 @@ class IosBackgroundDownloadCoordinator {
       return Future.value({
         'phase': phase,
         'generation': generation,
-        'accepted': true,
-        'reason': 'no_state_change',
+        'accepted': event.kind == 'progress' && phase == 'transferring',
+        'reason': event.kind == 'progress' && phase == 'transferring'
+            ? 'no_state_change'
+            : 'invalid_transition',
       });
     }
     return _transition(

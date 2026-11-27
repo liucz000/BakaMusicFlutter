@@ -21,6 +21,7 @@ double baka_desktop_lyric_clock(double position, double age, double speed, doubl
 char * baka_diagnostics(const char * input);
 void baka_directory_scope_forget(const char * id);
 int32_t baka_directory_scope_register(const char * id, const char * path, const void * url);
+char * baka_download_coordinator(const char * input);
 char * baka_download_quality_order(const char * input);
 char * baka_download_state_transition(const char * input);
 void baka_engine_free(BakaEngine * engine);

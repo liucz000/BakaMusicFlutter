@@ -179,7 +179,23 @@ Rust provides generic HTTP, byte/text conversion, compression, crypto and storag
 
 Manifest validation rejects invalid/unknown capability declarations and missing handlers; paged responses require explicit cursors. The Node checker validates shape and exercises fixture calls independently of QuickJS. It is not a secure JavaScript sandbox or a remote-service validator. Never run an untrusted file in the checker merely because it uses `node:vm`.
 
-This implementation uses ordinary thrown handler errors. The proposal's richer `Unsupported`, `RateLimited(retryAfter)` and other typed-error transport is not yet an implemented SDK guarantee. Do not invent undocumented `sdk.errors.*` factories. Use useful sanitized errors for operational failures and `null`/empty final pages only for legitimate absent/empty results.
+Handlers throw ordinary `Error` objects. An optional `error.code` now transports
+these exact codes through QuickJS: `quality_unavailable`, `track_unavailable`,
+`authentication_required`, `permission_denied`, `rate_limited`,
+`temporary_unavailable`, `signature_expired`. For example:
+
+```js
+throw Object.assign(new Error('Requested quality is unavailable'), {
+  code: 'quality_unavailable'
+});
+```
+
+Only a proven `quality_unavailable` permits download quality fallback. Generic
+error text, HTTP/auth failures and unknown codes cannot trigger a sequence of
+quality attempts. The coordinator applies persisted finite backoff to explicit
+temporary/rate-limit failures and dependency blocking to authentication failures.
+No `sdk.errors.*` factory or arbitrary `retryAfter` transport is promised. Keep
+secrets out of messages, and use `null`/empty pages only for legitimate absence.
 
 Keep host tests, Node fixture tests and actual product/device validation separate. Required author checks include first/next/final/empty pages, malformed and repeating cursors, changed account/query, missing media, real quality selection, HTTP error handling, expired URLs, storage reset, cancellation and replacement rollback. Recognizer, Apple HLS and authentication need additional tests specific to those integrations.
 
@@ -193,7 +209,12 @@ The local library schema is version 6. Typed keys retain numeric/string IDs sepa
 
 Old MusicFree/V1/LX script execution, npm/DOM compatibility, global LX selection/events, platform-name aliases and positional plugin APIs are removed. Historical backup-file readers and one-time user-data conversion are storage recovery paths, not script runtimes. Source-service SDK operations stay generic; provider-specific lyric packets and ekey logic stay independently updatable in the provider.
 
-The download generation/admission/scheduler P0 is now covered by the proposed [unified download design](DOWNLOADS.md); implementation and release gates are pending. Stable IDs do not prove that issue fixed. Recognition/auth handler transport still needs corresponding product/account/device validation. No permissions, remote-service uptime or measured performance gains are inferred from capabilities.
+The [unified download design](DOWNLOADS.md) is being implemented. Independent job
+IDs, string generations, native durable admission/scheduling and audio validator
+manifests are connected; [implementation status](DOWNLOAD_IMPLEMENTATION.md)
+records remaining recovery and release gates. Stable IDs alone do not close P0.
+Recognition/auth still require corresponding product/account/device validation.
+Capabilities do not establish permissions, remote uptime or measured performance.
 
 Native playback queue, local scanning, workspace switching, download paths, HPX/audio models, cloud backup and synchronization commits are application capabilities. Do not expose the application's internal `__*` dispatch surface as provider SDK methods. Product copy should describe source functionality without internal API names or implementation provenance.
 

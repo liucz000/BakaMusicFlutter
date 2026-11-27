@@ -57,6 +57,8 @@ mod cloud_backup;
 mod collection_order;
 mod comment_request;
 mod discovery;
+mod download_coordinator;
+mod download_coordinator_ffi;
 mod download_paths;
 mod download_postprocess;
 mod download_quality;
@@ -64,6 +66,7 @@ mod download_source;
 #[cfg(test)]
 mod download_source_tests;
 mod download_state;
+mod download_store;
 mod download_tags;
 mod hpx;
 mod lyric_render;
@@ -788,6 +791,7 @@ unsafe fn reload_plugins_impl(
         *engine.catalog.lock().unwrap_or_else(|p| p.into_inner()) = catalog;
         Ok(())
     })?;
+    download_source::registry_changed(engine)?;
     engine.playback.invalidate();
     let engine_new_ms = engine
         .startup
@@ -994,6 +998,14 @@ unsafe fn call_impl(
         if !platform.is_empty() || args.len() != 1 {
             return Err("workspace_download_invalid_envelope".into());
         }
+        if args[0]["command"]["op"] == "check" {
+            let lease = args[0]["command"]["lease"]
+                .as_str()
+                .ok_or("workspace_download_invalid_lease")?;
+            if !download_source::check_dependencies(engine, lease)? {
+                return to_c_string("false".into());
+            }
+        }
         let result = engine
             .download_tasks
             .lock()
@@ -1190,6 +1202,18 @@ unsafe fn call_impl(
         }
         return download_postprocess::command(engine, &args[0]);
     }
+    if entry == "__downloadDependencies" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("download_invalid_admission".into());
+        }
+        return to_c_string(download_source::dependencies(engine, &args[0])?.to_string());
+    }
+    if entry == "__downloadAdmission" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("download_invalid_admission".into());
+        }
+        return to_c_string(download_source::admission(engine, &args[0])?.to_string());
+    }
     if entry == "__downloadSource" {
         if !platform.is_empty() || args.len() != 1 {
             return Err("workspace_download_invalid_envelope".into());
@@ -1233,8 +1257,14 @@ unsafe fn call_impl(
         } else {
             None
         };
+        let snapshot = engine
+            .download_tasks
+            .lock()
+            .map_err(|_| "workspace_download_owner_poisoned")?
+            .snapshot(request["taskLease"].as_str().unwrap_or(""));
         return to_c_string(
-            audio_download::command(&engine.rt, request, task.as_ref())?.to_string(),
+            audio_download::command_with_snapshot(&engine.rt, request, task.as_ref(), snapshot)?
+                .to_string(),
         );
     }
     if entry == "__mvDownload" {
@@ -1254,12 +1284,16 @@ unsafe fn call_impl(
             Some(_) => return Err("workspace_download_invalid_lease".into()),
             None => None,
         };
+        let snapshot = engine.download_tasks.lock()
+            .map_err(|_| "workspace_download_owner_poisoned")?
+            .snapshot(args.first().and_then(|r| r["taskLease"].as_str()).unwrap_or(""));
         return to_c_string(
-            video_download::command_with_task(
+            video_download::command_with_snapshot(
                 &engine.rt,
                 &engine.plugin_network.workspace,
                 &args,
                 task.as_ref(),
+                snapshot,
             )?
             .to_string(),
         );

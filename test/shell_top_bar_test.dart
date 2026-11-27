@@ -33,6 +33,11 @@ void main() {
   setUpAll(() async {
     activeLanguage = 'zh-Hans';
     directory = await Directory.systemTemp.createTemp('baka-shell-top-bar-');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => directory.path,
+        );
     SharedPreferences.setMockInitialValues({
       'download.directory': '${directory.path}/downloads',
     });
@@ -57,6 +62,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.header',name:'He
   });
 
   tearDownAll(() async {
+    await DownloadService.instance.closeForTesting();
     await audio.dispose();
     await (await LibraryDb.open()).database.close();
     await directory.delete(recursive: true);

@@ -3,6 +3,10 @@ import 'support/v2_fixture.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:baka_music/download/native_download_coordinator.dart';
+
 import 'dart:typed_data';
 
 import 'package:baka_music/data/model/models.dart';
@@ -57,15 +61,18 @@ void main() {
       ..remove('kind')
       ..remove('qualityLabel');
     expect(DownloadTask.fromJson(legacy).isVideo, isFalse);
-    expect(
-      DownloadService.videoTaskId(task.track, '4k'),
-      isNot(DownloadService.videoTaskId(task.track, '1080p')),
-    );
   });
 
   test('native MV queue owns transfers, quality isolation, cancellation and persisted tasks', () async {
     HttpOverrides.global = null;
     final dir = await Directory.systemTemp.createTemp('baka-mv-download-');
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(paths, (call) async => dir.path);
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(paths, null),
+    );
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     var slowRequests = 0;
     final slowStarted = Completer<void>();
@@ -177,10 +184,10 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
 
-    expect(service.enqueueVideo(track('good'), high), isTrue);
-    expect(service.enqueueVideo(track('good'), high), isFalse);
-    expect(service.enqueueVideo(track('good'), normal), isTrue);
-    expect(service.enqueue(track('good'), quality: '128k'), isTrue);
+    expect(await service.enqueueVideo(track('good'), high), isTrue);
+    expect(await service.enqueueVideo(track('good'), high), isFalse);
+    expect(await service.enqueueVideo(track('good'), normal), isTrue);
+    expect(await service.enqueue(track('good'), quality: '128k'), isTrue);
     await settle();
     expect(
       service.tasksNotifier.value.where(
@@ -193,9 +200,9 @@ void main() {
       expect(await File(task.filePath).readAsBytes(), movie());
       expect(task.warnings, isEmpty); // No audio tagging/lyric sidecars.
     }
-    expect(service.enqueueVideo(track('fallback'), high), isTrue);
-    expect(service.enqueueVideo(track('manifest'), high), isTrue);
-    expect(service.enqueueVideo(track('invalid'), high), isTrue);
+    expect(await service.enqueueVideo(track('fallback'), high), isTrue);
+    expect(await service.enqueueVideo(track('manifest'), high), isTrue);
+    expect(await service.enqueueVideo(track('invalid'), high), isTrue);
     await settle();
     for (final id in ['fallback', 'manifest', 'invalid']) {
       expect(
@@ -207,19 +214,26 @@ void main() {
         isFalse,
       );
     }
-    expect(service.enqueueVideo(track('slow'), high), isTrue);
+    expect(await service.enqueueVideo(track('slow'), high), isTrue);
     await slowStarted.future.timeout(const Duration(seconds: 5));
-    final slowId = DownloadService.videoTaskId(track('slow'), '4k');
+    final slowId = service.videoTask(track('slow'), '4k')!.id;
     await service.cancel(slowId);
-    service.retry(slowId); // Must wait for the cancelled generation to finish.
+    await service.retry(
+      slowId,
+    ); // Must wait for the cancelled generation to finish.
     await settle();
     expect(
       service.videoTask(track('slow'), '4k')!.state,
       DownloadTaskState.completed,
     );
     expect(slowRequests, 2);
-    expect(dir.listSync().whereType<File>(), hasLength(4));
-    expect(service.enqueueVideo(track('dash.m4s'), high), isTrue);
+    expect(
+      dir.listSync().whereType<File>().where(
+        (file) => file.path.endsWith('.mp4') || file.path.endsWith('.mp3'),
+      ),
+      hasLength(4),
+    );
+    expect(await service.enqueueVideo(track('dash.m4s'), high), isTrue);
     await settle();
     final muxed = service.videoTask(track('dash.m4s'), '4k')!;
     expect(muxed.state, DownloadTaskState.completed);
@@ -251,9 +265,13 @@ void main() {
       expect(await File(path).length(), greaterThan(0));
     }
     await service.persistForTesting();
-    final prefs = await SharedPreferences.getInstance();
-    final persisted = jsonDecode(prefs.getString('download.tasks.v1')!) as List;
-    expect(persisted.where((e) => e['kind'] == 'video'), hasLength(7));
+    final persisted = await NativeDownloadCoordinator(
+      '${dir.path}/download-v2.sqlite',
+    ).send('list');
+    expect(
+      (persisted['jobs'] as List).where((e) => e['artifactKind'] == 'video'),
+      hasLength(7),
+    );
     expect(
       (await bridge.callEntry(platform, 'auth.status', [{}]) as List)
           .where((e) => e[0] == 'good')

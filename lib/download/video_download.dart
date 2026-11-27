@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import '../data/model/music_video.dart';
 import '../rust/bridge.dart';
@@ -12,7 +11,8 @@ Future<String> downloadVideoFile({
   required VideoSource source,
   required String destination,
   required bool Function() isCancelled,
-  required void Function(int received, int total) onProgress,
+  required FutureOr<void> Function(int received, int total) onProgress,
+  FutureOr<void> Function(String path)? onFinalized,
 }) async {
   Future<Map<String, dynamic>> command(Map<String, dynamic> request) async =>
       Map<String, dynamic>.from(
@@ -37,16 +37,15 @@ Future<String> downloadVideoFile({
         'id': id,
         'forget': true,
       });
-      onProgress(
+      await onProgress(
         (state['received'] as num).toInt(),
         (state['total'] as num).toInt(),
       );
       switch (state['state']) {
         case 'completed':
           final path = state['filePath'] as String;
+          await onFinalized?.call(path);
           if (isCancelled()) {
-            // This is a newly-created no-clobber result, not an existing user file.
-            await File(path).delete();
             throw StateError(tr('下载已取消'));
           }
           return path;

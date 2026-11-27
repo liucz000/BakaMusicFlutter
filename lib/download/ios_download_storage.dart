@@ -55,6 +55,7 @@ class IosDownloadStorage {
   Future<void> _pending = Future.value();
 
   String get directory => _directory;
+  String get coordinatorDirectory => _support;
   bool get directoryReset => _directoryReset;
 
   /// Read/resolve only. The service parses all tasks before committing the

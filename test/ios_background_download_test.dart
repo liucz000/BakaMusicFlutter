@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:baka_music/download/ios_background_download.dart';
@@ -8,11 +9,103 @@ import 'package:baka_music/download/download_service.dart';
 import 'package:baka_music/download/download_integrity.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'stop barrier includes legacy tasks and acknowledgement uses event ID',
+    () async {
+      const channel = MethodChannel('cc.baka.music/background_download');
+      final calls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call);
+            return true;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      await IosBackgroundDownload.stopActive();
+      await IosBackgroundDownload.acknowledge('bge2_fixture');
+      expect(calls.map((call) => call.method), ['stopAll', 'acknowledge']);
+      expect(calls.last.arguments, {'eventId': 'bge2_fixture'});
+    },
+  );
+
+  test(
+    'generation wire rejects numbers, noncanonical strings and u64 overflow',
+    () {
+      for (final raw in [
+        7,
+        7.0,
+        '',
+        '01',
+        '-1',
+        '1.0',
+        '18446744073709551616',
+      ]) {
+        expect(
+          IosBackgroundDownloadEvent.fromMap({'generation': raw}).generation,
+          isNull,
+        );
+      }
+      expect(
+        IosBackgroundDownloadEvent.fromMap({
+          'generation': '18446744073709551615',
+        }).generation,
+        '18446744073709551615',
+      );
+    },
+  );
+
+  test(
+    'missing generation and terminal callbacks never invoke transitions',
+    () async {
+      var calls = 0;
+      final coordinator = IosBackgroundDownloadCoordinator(
+        transition:
+            ({
+              required phase,
+              required generation,
+              required event,
+              eventGeneration,
+              error,
+            }) async {
+              calls++;
+              return {};
+            },
+      );
+      final missing = await coordinator.accept(
+        phase: 'transferring',
+        generation: '1',
+        event: const IosBackgroundDownloadEvent(
+          kind: 'completed',
+          taskId: 'job',
+        ),
+      );
+      expect(missing['accepted'], false);
+      expect(missing['reason'], 'invalid_generation');
+      for (final phase in ['completed', 'failed', 'cancelled']) {
+        final result = await coordinator.accept(
+          phase: phase,
+          generation: '1',
+          event: const IosBackgroundDownloadEvent(
+            kind: 'progress',
+            taskId: 'job',
+            generation: '1',
+          ),
+        );
+        expect(result['accepted'], false);
+        expect(result['reason'], 'terminal_state');
+      }
+      expect(calls, 0);
+    },
+  );
+
   test('background download event preserves task generation and progress', () {
     final event = IosBackgroundDownloadEvent.fromMap({
       'kind': 'progress',
       'taskId': 'qq:123',
-      'generation': 7,
+      'generation': '7',
       'receivedBytes': 128,
       'totalBytes': 512,
       'errorCode': -1005,
@@ -22,7 +115,7 @@ void main() {
     });
     expect(event.kind, 'progress');
     expect(event.taskId, 'qq:123');
-    expect(event.generation, 7);
+    expect(event.generation, '7');
     expect(event.receivedBytes, 128);
     expect(event.totalBytes, 512);
     expect(event.errorCode, -1005);
@@ -45,12 +138,12 @@ void main() {
     final first = iosBackgroundDownloadStagingPath(
       basePath: p.join('music', 'Artist - Song'),
       taskId: 'qq:123',
-      generation: 1,
+      generation: '1',
     );
     final second = iosBackgroundDownloadStagingPath(
       basePath: p.join('music', 'Artist - Song'),
       taskId: 'qq:123',
-      generation: 2,
+      generation: '2',
     );
     expect(p.basename(first), startsWith('.'));
     expect(first, endsWith('.part'));
@@ -64,7 +157,7 @@ void main() {
     final staging = iosBackgroundDownloadStagingPath(
       basePath: requested,
       taskId: 'qq:123',
-      generation: 3,
+      generation: '3',
     );
     final payload = <int>[
       0x49,
@@ -81,12 +174,12 @@ void main() {
 
     final finalPath = await finalizeIosBackgroundDownload(
       taskId: 'qq:123',
-      generation: 3,
+      generation: '3',
       requestedPath: requested,
       event: IosBackgroundDownloadEvent(
         kind: 'completed',
         taskId: 'qq:123',
-        generation: 3,
+        generation: '3',
         path: staging,
         receivedBytes: payload.length,
         totalBytes: payload.length,
@@ -110,19 +203,19 @@ void main() {
       final staging = iosBackgroundDownloadStagingPath(
         basePath: requested,
         taskId: 'qq:123',
-        generation: 4,
+        generation: '4',
       );
       await File(staging)
           .writeAsBytes([0x49, 0x44, 0x33, 3, ...List.filled(32, 0)]);
 
       final finalPath = await finalizeIosBackgroundDownload(
         taskId: 'qq:123',
-        generation: 4,
+        generation: '4',
         requestedPath: requested,
         event: IosBackgroundDownloadEvent(
           kind: 'completed',
           taskId: 'qq:123',
-          generation: 4,
+          generation: '4',
           path: staging,
           statusCode: 200,
           contentType: 'application/octet-stream',
@@ -141,19 +234,19 @@ void main() {
     final staging = iosBackgroundDownloadStagingPath(
       basePath: requested,
       taskId: 'qq:123',
-      generation: 5,
+      generation: '5',
     );
     await File(staging).writeAsString('<html>not media</html>');
 
     await expectLater(
       finalizeIosBackgroundDownload(
         taskId: 'qq:123',
-        generation: 5,
+        generation: '5',
         requestedPath: requested,
         event: IosBackgroundDownloadEvent(
           kind: 'completed',
           taskId: 'qq:123',
-          generation: 5,
+          generation: '5',
           path: staging,
           receivedBytes: 22,
           totalBytes: 22,
@@ -173,7 +266,7 @@ void main() {
     final other = iosBackgroundDownloadStagingPath(
       basePath: requested,
       taskId: 'qq:other',
-      generation: 6,
+      generation: '6',
     );
     await File(other)
         .writeAsBytes([0x49, 0x44, 0x33, 3, ...List.filled(32, 0)]);
@@ -181,12 +274,12 @@ void main() {
     await expectLater(
       finalizeIosBackgroundDownload(
         taskId: 'qq:123',
-        generation: 6,
+        generation: '6',
         requestedPath: requested,
         event: IosBackgroundDownloadEvent(
           kind: 'completed',
           taskId: 'qq:123',
-          generation: 6,
+          generation: '6',
           path: other,
           statusCode: 200,
           contentType: 'audio/mpeg',
@@ -268,20 +361,20 @@ void main() {
       );
       final progress = await coordinator.accept(
         phase: 'resolving',
-        generation: 4,
+        generation: '4',
         event: const IosBackgroundDownloadEvent(
           kind: 'progress',
           taskId: 'task',
-          generation: 4,
+          generation: '4',
         ),
       );
       final completed = await coordinator.accept(
         phase: 'transferring',
-        generation: 4,
+        generation: '4',
         event: const IosBackgroundDownloadEvent(
           kind: 'completed',
           taskId: 'task',
-          generation: 4,
+          generation: '4',
         ),
       );
       expect(progress['phase'], 'transferring');
@@ -312,11 +405,11 @@ void main() {
       );
       final result = await coordinator.accept(
         phase: 'transferring',
-        generation: 8,
+        generation: '8',
         event: const IosBackgroundDownloadEvent(
           kind: 'failed',
           taskId: 'task',
-          generation: 7,
+          generation: '7',
           error: 'old callback',
         ),
       );

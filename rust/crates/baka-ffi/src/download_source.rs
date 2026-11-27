@@ -3,6 +3,284 @@ use super::*;
 use baka_plugin_host::workspace_transport::WorkspaceRequestGuard;
 use futures_util::{FutureExt, future::BoxFuture};
 use serde_json::Value;
+#[derive(Clone)]
+pub(super) struct Snapshot {
+    provider_id: String,
+    kind: String,
+    provider: Arc<RegisteredPlugin>,
+    resolver: Option<Arc<RegisteredPlugin>>,
+    bindings: Vec<baka_core::plugin_contract::ResolverBinding>,
+    revision: String,
+    revoked: Arc<std::sync::atomic::AtomicBool>,
+}
+impl Snapshot {
+    pub(super) fn check(&self) -> Result<(), String> {
+        // Generic workspace plugin suspension is distinct from descriptor
+        // revocation. The retained download root supplies workspace authority;
+        // registry reconciliation permanently fences changed descriptors.
+        if self.revoked.load(std::sync::atomic::Ordering::Acquire) {
+            return Err("download_dependency_changed".into());
+        }
+        Ok(())
+    }
+    fn presentation(&self) -> Value {
+        serde_json::json!({"ok":true,"dependencyKey":dependency_key(&self.provider_id),
+            "dependencyRevision":self.revision,"providerId":self.provider_id,
+            "resolverId":self.resolver.as_ref().map(|r| r.metadata["id"].clone())})
+    }
+}
+fn hash(value: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(value.to_string().as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+fn dependency_key(provider: &str) -> String {
+    format!(
+        "dep2_{}",
+        hash(&serde_json::json!(["download-source", provider]))
+    )
+}
+fn descriptor(slot: &RegisteredPlugin) -> Value {
+    // Immutable package/configuration digest is computed once at installation,
+    // not by copying and hashing an entire plugin on every download poll.
+    serde_json::json!([
+        slot.descriptor_digest,
+        slot.account_revision
+            .load(std::sync::atomic::Ordering::Acquire)
+    ])
+}
+
+fn revision(
+    provider: &RegisteredPlugin,
+    resolver: Option<&RegisteredPlugin>,
+    bindings: &[baka_core::plugin_contract::ResolverBinding],
+) -> String {
+    hash(&serde_json::json!([
+        descriptor(provider),
+        resolver.map(descriptor),
+        bindings
+    ]))
+}
+fn capability(slot: &RegisteredPlugin, name: &str) -> bool {
+    slot.metadata["capabilities"]
+        .as_array()
+        .is_some_and(|caps| caps.iter().any(|v| v == name))
+}
+fn failure(provider: &str, code: &str, scope: &str, revision: String) -> Value {
+    serde_json::json!({"ok":false,"dependencyKey":dependency_key(provider),"dependencyRevision":revision,
+        "error":{"code":code,"scope":scope,"stage":"admission"}})
+}
+fn capture(
+    engine: &BakaEngine,
+    provider_id: &str,
+    kind: &str,
+) -> Result<Result<Snapshot, Value>, String> {
+    let hosts = engine
+        .hosts
+        .lock()
+        .map_err(|_| "download_registry_poisoned")?;
+    let bindings: Vec<_> = engine
+        .bindings
+        .lock()
+        .map_err(|_| "download_bindings_poisoned")?
+        .iter()
+        .filter(|b| b.provider_id() == provider_id)
+        .cloned()
+        .collect();
+    let Some(provider) = hosts.get(provider_id).cloned() else {
+        return Ok(Err(failure(
+            provider_id,
+            "provider_missing",
+            "provider",
+            hash(&serde_json::json!([provider_id, bindings])),
+        )));
+    };
+    let resolver = if let Some(binding) = bindings.first() {
+        let Some(resolver) = hosts.get(binding.resolver_id()).cloned() else {
+            return Ok(Err(failure(
+                provider_id,
+                "resolver_missing",
+                "resolver",
+                hash(&serde_json::json!([descriptor(&provider), bindings])),
+            )));
+        };
+        Some(resolver)
+    } else {
+        None
+    };
+    let revision = revision(&provider, resolver.as_deref(), &bindings);
+    if provider.metadata["kind"] != "provider"
+        || resolver
+            .as_ref()
+            .is_some_and(|r| r.metadata["kind"] != "resolver")
+        || bindings.len() > 1
+    {
+        return Ok(Err(failure(
+            provider_id,
+            "binding_invalid",
+            "binding",
+            revision,
+        )));
+    }
+    if let Some(resolver) = &resolver {
+        if !capability(&provider, "media.prepare")
+            || !resolver.metadata["sources"]
+                .as_array()
+                .is_some_and(|sources| {
+                    sources
+                        .iter()
+                        .any(|source| source == &provider.metadata["sourceId"])
+                })
+        {
+            return Ok(Err(failure(
+                provider_id,
+                "binding_invalid",
+                "binding",
+                revision,
+            )));
+        }
+    }
+    let entry = match kind {
+        "video" => "media.video",
+        "lyric" => "lyrics.get",
+        _ => "media.resolve",
+    };
+    let target = if kind == "lyric" {
+        &provider
+    } else {
+        resolver.as_ref().unwrap_or(&provider)
+    };
+    if kind != "lyric" && !capability(target, entry) {
+        return Ok(Err(failure(
+            provider_id,
+            "capability_missing",
+            "capability",
+            revision,
+        )));
+    }
+    let snapshot = Snapshot {
+        provider_id: provider_id.into(),
+        kind: kind.into(),
+        provider,
+        resolver,
+        bindings,
+        revision,
+        revoked: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    snapshot.check()?;
+    Ok(Ok(snapshot))
+}
+pub(super) fn dependencies(engine: &BakaEngine, request: &Value) -> Result<Value, String> {
+    let provider = request["providerId"].as_str().ok_or("invalid_providerId")?;
+    let _operation = engine
+        .operation
+        .lock()
+        .map_err(|_| "download_registry_poisoned")?;
+    match capture(
+        engine,
+        provider,
+        request["kind"].as_str().unwrap_or("audio"),
+    )? {
+        Ok(snapshot) => Ok(snapshot.presentation()),
+        Err(error) => Ok(error),
+    }
+}
+pub(super) fn admission(engine: &BakaEngine, request: &Value) -> Result<Value, String> {
+    let lease = request["taskLease"]
+        .as_str()
+        .ok_or("workspace_download_invalid_lease")?;
+    let provider = request["providerId"]
+        .as_str()
+        .ok_or("workspace_download_invalid_source")?;
+    let _operation = engine
+        .operation
+        .lock()
+        .map_err(|_| "download_registry_poisoned")?;
+    {
+        let owner = engine
+            .download_tasks
+            .lock()
+            .map_err(|_| "workspace_download_owner_poisoned")?;
+        owner.guard(lease)?.current_download()?;
+        if let Some(snapshot) = owner.snapshot(lease) {
+            if snapshot.provider_id != provider {
+                return Err("workspace_download_source_owner_mismatch".into());
+            }
+            snapshot.check()?;
+            let current = capture(engine, &snapshot.provider_id, &snapshot.kind)?;
+            if !current.is_ok_and(|current| current.revision == snapshot.revision) {
+                snapshot
+                    .revoked
+                    .store(true, std::sync::atomic::Ordering::Release);
+                return Err("download_dependency_changed".into());
+            }
+            return Ok(snapshot.presentation());
+        }
+    }
+    let snapshot = match capture(
+        engine,
+        provider,
+        request["kind"].as_str().unwrap_or("audio"),
+    )? {
+        Ok(snapshot) => Arc::new(snapshot),
+        Err(error) => return Ok(error),
+    };
+    let result = snapshot.presentation();
+    engine
+        .download_tasks
+        .lock()
+        .map_err(|_| "workspace_download_owner_poisoned")?
+        .freeze(lease, snapshot)?;
+    Ok(result)
+}
+pub(super) fn check_dependencies(engine: &BakaEngine, lease: &str) -> Result<bool, String> {
+    let _operation = engine
+        .operation
+        .lock()
+        .map_err(|_| "download_registry_poisoned")?;
+    let snapshot = {
+        let owner = engine
+            .download_tasks
+            .lock()
+            .map_err(|_| "workspace_download_owner_poisoned")?;
+        if owner.guard(lease).is_err() {
+            return Ok(false);
+        }
+        owner.snapshot(lease)
+    };
+    let Some(snapshot) = snapshot else {
+        return Ok(true);
+    };
+    let current = capture(engine, &snapshot.provider_id, &snapshot.kind)?;
+    let valid = current.is_ok_and(|current| current.revision == snapshot.revision);
+    if !valid {
+        snapshot
+            .revoked
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+    Ok(valid)
+}
+/// Call after publishing hosts/bindings while the engine operation lock is held.
+/// Generic workspace policy rehosting must not call this as a revocation event;
+/// descriptor equality nevertheless permits identical policy-only replacements.
+pub(super) fn registry_changed(engine: &BakaEngine) -> Result<(), String> {
+    let snapshots = engine
+        .download_tasks
+        .lock()
+        .map_err(|_| "workspace_download_owner_poisoned")?
+        .snapshots();
+    for snapshot in snapshots {
+        let current = capture(engine, &snapshot.provider_id, &snapshot.kind)?;
+        if !current.is_ok_and(|current| current.revision == snapshot.revision) {
+            snapshot
+                .revoked
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+    Ok(())
+}
 struct Scope(Arc<plugin_lifecycle::Owner>);
 impl Drop for Scope {
     fn drop(&mut self) {
@@ -14,9 +292,11 @@ struct AppleDownloadProvider {
     scope: Arc<Scope>,
     root: WorkspaceRequestGuard,
     args: Vec<Value>,
+    snapshot: Arc<Snapshot>,
 }
 impl AppleDownloadProvider {
     async fn call(&self, entry: &str, args: &[Value]) -> Result<Value, String> {
+        self.snapshot.check()?;
         self.scope.0.capture()?.publish(|| Ok(()))?;
         self.root
             .admit_followup()?
@@ -28,6 +308,7 @@ impl AppleDownloadProvider {
                 .await
                 .map_err(|_| "apple_download_callback_timeout")?
                 .map_err(|_| "apple_download_callback_failed".to_owned())?;
+                self.snapshot.check()?;
                 self.scope.0.capture()?.publish(|| Ok(result))
             })
             .await
@@ -41,6 +322,7 @@ impl baka_proxy::apple::KeyProvider for AppleDownloadProvider {
         async move { self.call("media.resolve", &self.args).await }.boxed()
     }
     fn check(&self) -> Result<(), String> {
+        self.snapshot.check()?;
         self.root.publish(|| Ok(()))?;
         self.scope.0.capture()?.publish(|| Ok(()))
     }
@@ -84,38 +366,51 @@ pub(super) fn command_with_budget(
     if !valid {
         return Err("workspace_download_invalid_source".into());
     }
-    let (source, resolver, bindings) = root.publish(|| {
-        let hosts = engine.hosts.lock().unwrap_or_else(|p| p.into_inner());
-        let source = hosts
-            .get(platform)
-            .ok_or("download provider is not loaded")?
-            .task_source();
-        let bindings = engine
-            .bindings
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clone();
-        let resolver = bindings
-            .iter()
-            .find(|b| b.provider_id() == platform)
-            .map(|b| {
-                hosts
-                    .get(b.resolver_id())
-                    .ok_or("download bound resolver is not loaded")
-                    .map(|s| s.task_source())
-            })
-            .transpose()?;
-        Ok((source, resolver, bindings))
-    })?;
+    let preflight = admission(
+        engine,
+        &serde_json::json!({"taskLease":lease,"providerId":platform,"kind":kind}),
+    )?;
+    if preflight["ok"] != true {
+        return Err(preflight["error"]["code"]
+            .as_str()
+            .unwrap_or("download_admission_failed")
+            .to_owned());
+    }
+    if !check_dependencies(engine, lease)? {
+        return Err("download_dependency_changed".into());
+    }
+    let snapshot = engine
+        .download_tasks
+        .lock()
+        .map_err(|_| "workspace_download_owner_poisoned")?
+        .snapshot(lease)
+        .ok_or("download_snapshot_missing")?;
+    snapshot.check()?;
+    let source = snapshot.provider.task_source();
+    let resolver = snapshot.resolver.as_ref().map(|r| r.task_source());
+    let bindings = snapshot.bindings.clone();
     let request = root.admit_followup()?;
     let result = engine.rt.block_on(request.run(async {
         tokio::time::timeout(
             budget,
-            execute(engine, source, resolver, bindings, kind, args, &root),
+            execute(
+                engine,
+                source,
+                resolver,
+                bindings,
+                kind,
+                args,
+                &root,
+                snapshot.clone(),
+            ),
         )
         .await
         .map_err(|_| "download source resolution timed out".to_owned())?
     }))?;
+    snapshot.check()?;
+    if !check_dependencies(engine, lease)? {
+        return Err("download_dependency_changed".into());
+    }
     root.publish(|| to_c_string(result.to_string()))
 }
 async fn execute(
@@ -126,7 +421,9 @@ async fn execute(
     kind: &str,
     args: &[Value],
     root: &WorkspaceRequestGuard,
+    snapshot: Arc<Snapshot>,
 ) -> Result<Value, String> {
+    snapshot.check()?;
     let scope = Arc::new(Scope(plugin_lifecycle::Owner::for_task(root.clone())));
     let provider_id = source.id.clone();
     let rt = engine.rt.clone();
@@ -195,6 +492,7 @@ async fn execute(
         }
     }
     let host = media_slot.get(engine.rt.clone()).await?;
+    snapshot.check()?;
     root.publish(|| Ok(()))?;
     if kind == "audio" && baka_proxy::apple::is_source(&result) {
         let provider = Arc::new(AppleDownloadProvider {
@@ -202,6 +500,7 @@ async fn execute(
             scope,
             root: root.clone(),
             args: vec![media_args],
+            snapshot: snapshot.clone(),
         });
         let proxy = engine
             .media_proxy
@@ -220,5 +519,141 @@ async fn execute(
     } else {
         result
     };
+    snapshot.check()?;
     root.publish(|| Ok(result))
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+    use serde_json::json;
+    struct Fixture(*mut BakaEngine);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            unsafe { baka_engine_free(self.0) };
+        }
+    }
+    impl Fixture {
+        fn new() -> (Self, String) {
+            let empty = CString::new("{}").unwrap();
+            let fixture = Self(unsafe { baka_engine_new(empty.as_ptr()) });
+            assert!(!fixture.0.is_null());
+            let engine = unsafe { &*fixture.0 };
+            let gate = &engine.plugin_network.workspace;
+            gate.command(json!({"version":1,"command":{"op":"restore","preferences":null}}))
+                .unwrap();
+            for transition in [
+                json!({"type":"unlock","confirmed":true}),
+                json!({"type":"switch","mode":"online"}),
+            ] {
+                let revision = gate
+                    .command(json!({"version":1,"command":{"op":"snapshot"}}))
+                    .unwrap()["revision"]
+                    .clone();
+                gate.command(json!({"version":1,"command":{"op":"commit","revision":revision,"transition":transition}})).unwrap();
+            }
+            let permit = gate
+                .command(json!({"version":1,"command":{"op":"permit","capability":"download"}}))
+                .unwrap();
+            let lease = engine.download_tasks.lock().unwrap().command(gate,json!({"version":1,"command":{"op":"start","taskId":"snapshot-test","generation":"1","permit":permit}})).unwrap()["lease"].as_str().unwrap().to_owned();
+            (fixture, lease)
+        }
+        fn install(&self, id: &str, kind: &str) -> Arc<RegisteredPlugin> {
+            let engine = unsafe { &*self.0 };
+            let registry = Arc::new(plugin_lifecycle::Owner::default());
+            let lease = registry.capture().unwrap();
+            let source = PendingPlugin {
+                registry,
+                lease: Some(lease.clone()),
+                network: engine.plugin_network.clone(),
+                id: id.into(),
+                source: format!("private-implementation-{id}"),
+                src_url: String::new(),
+                variables: "{\"secret\":\"private-token\"}".into(),
+                storage_root: None,
+                snapshot: None,
+            };
+            let metadata = json!({"id":id,"kind":kind,"sourceId":"fixture.v1","sources":["fixture.v1"],"capabilities":["media.prepare","media.resolve","media.video"]});
+            let slot = RegisteredPlugin::deferred(source, metadata, lease);
+            engine.hosts.lock().unwrap().insert(id.into(), slot.clone());
+            slot
+        }
+    }
+    #[test]
+    fn frozen_binding_rejects_later_registry_selection_and_old_requests() {
+        let (fixture, lease) = Fixture::new();
+        let engine = unsafe { &*fixture.0 };
+        fixture.install("test.provider", "provider");
+        let first = fixture.install("test.first", "resolver");
+        fixture.install("test.second", "resolver");
+        let bind = |id: &str| {
+            baka_core::plugin_contract::ResolverBinding::new("test.provider".into(), id.into())
+                .unwrap()
+        };
+        *engine.bindings.lock().unwrap() = vec![bind("test.first")];
+        let request = json!({"taskLease":lease,"providerId":"test.provider"});
+        let accepted = admission(engine, &request).unwrap();
+        assert_eq!(accepted["ok"], true);
+        assert_eq!(accepted["resolverId"], "test.first");
+        assert!(!accepted.to_string().contains("private-token"));
+        assert!(check_dependencies(engine, &lease).unwrap());
+        // Suspending the generic plugin host is not descriptor revocation. An
+        // explicitly retained download root may load its disposable task host.
+        first.task_source().registry.stop();
+        assert!(check_dependencies(engine, &lease).unwrap());
+        assert!(engine.download_tasks.lock().unwrap().guard(&lease).is_ok());
+        *engine.bindings.lock().unwrap() = vec![bind("test.second")];
+        assert!(!check_dependencies(engine, &lease).unwrap());
+        let frozen = engine
+            .download_tasks
+            .lock()
+            .unwrap()
+            .snapshot(&lease)
+            .unwrap();
+        assert!(Arc::ptr_eq(frozen.resolver.as_ref().unwrap(), &first));
+        assert_eq!(command(engine,&json!({"taskLease":lease,"platform":"test.provider","kind":"audio","args":[{"id":1},"128k"]})).unwrap_err(),"download_dependency_changed");
+        // Repeated admission must not silently replace the frozen first binding.
+        assert_eq!(
+            admission(engine, &request).unwrap_err(),
+            "download_dependency_changed"
+        );
+        first.task_source().registry.stop();
+        assert!(engine.download_tasks.lock().unwrap().guard(&lease).is_err());
+    }
+    #[test]
+    fn admission_returns_stable_dependency_failures_before_execution() {
+        let (fixture, lease) = Fixture::new();
+        let engine = unsafe { &*fixture.0 };
+        let request = json!({"taskLease":lease,"providerId":"test.provider"});
+        let missing = admission(engine, &request).unwrap();
+        assert_eq!(
+            missing["error"],
+            json!({"code":"provider_missing","scope":"provider","stage":"admission"})
+        );
+        fixture.install("test.provider", "provider");
+        *engine.bindings.lock().unwrap() = vec![
+            baka_core::plugin_contract::ResolverBinding::new(
+                "test.provider".into(),
+                "test.missing".into(),
+            )
+            .unwrap(),
+        ];
+        assert_eq!(
+            admission(engine, &request).unwrap()["error"]["code"],
+            "resolver_missing"
+        );
+        fixture.install("test.missing", "provider");
+        assert_eq!(
+            admission(engine, &request).unwrap()["error"]["code"],
+            "binding_invalid"
+        );
+        assert!(
+            engine
+                .download_tasks
+                .lock()
+                .unwrap()
+                .snapshot(&lease)
+                .is_none()
+        );
+    }
 }

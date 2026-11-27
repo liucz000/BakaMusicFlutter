@@ -16,6 +16,10 @@ pub enum BakaError {
     #[error("javascript error in `{plugin}`: {message}")]
     Js { plugin: String, message: String },
 
+    /// Validated V2 failure code; source messages and credentials are not transported.
+    #[error("plugin_failure:{code}")]
+    PluginFailure { code: String },
+
     /// 插件返回了合法 JSON，但形状不是我们期望的。
     #[error("plugin `{plugin}` returned unexpected shape: {detail}")]
     BadPluginResponse { plugin: String, detail: String },

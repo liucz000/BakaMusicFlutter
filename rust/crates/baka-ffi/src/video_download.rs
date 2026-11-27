@@ -21,6 +21,7 @@ use std::{
 #[derive(Default)]
 struct Job {
     admission: Option<WorkspaceRequestGuard>,
+    snapshot: Option<Arc<crate::download_source::Snapshot>>,
     cancelled: AtomicBool,
     received: AtomicU64,
     total: AtomicU64,
@@ -42,6 +43,9 @@ fn check(job: &Job) -> Result<(), String> {
     {
         Err("workspace_request_expired".into())
     } else {
+        if let Some(snapshot) = &job.snapshot {
+            snapshot.check()?;
+        }
         Ok(())
     }
 }
@@ -75,11 +79,21 @@ pub fn command(
     command_with_task(rt, workspace, args, None)
 }
 
-pub fn command_with_task(
+#[cfg(test)]
+fn command_with_task(
     rt: &tokio::runtime::Runtime,
     workspace: &WorkspaceTransport,
     args: &[Value],
     task: Option<&WorkspaceRequestGuard>,
+) -> Result<Value, String> {
+    command_with_snapshot(rt, workspace, args, task, None)
+}
+pub(super) fn command_with_snapshot(
+    rt: &tokio::runtime::Runtime,
+    workspace: &WorkspaceTransport,
+    args: &[Value],
+    task: Option<&WorkspaceRequestGuard>,
+    snapshot: Option<Arc<crate::download_source::Snapshot>>,
 ) -> Result<Value, String> {
     let request = args.first().ok_or("missing MV download request")?;
     match request["operation"].as_str().unwrap_or("") {
@@ -103,6 +117,7 @@ pub fn command_with_task(
             };
             let job = Arc::new(Job {
                 admission: Some(admission.guard()),
+                snapshot,
                 ..Job::default()
             });
             let mut all = jobs().lock().unwrap();

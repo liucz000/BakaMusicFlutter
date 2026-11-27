@@ -21,6 +21,7 @@ pub use lyric::{LyricLine, LyricWord};
 pub use media_source::{MediaSource, Quality};
 pub use track::{Album, Artist, RawId, Track, duration_ms_from_metadata};
 
+pub mod download;
 pub mod playlist_sync;
 pub mod plugin_contract;
 pub mod workspace;

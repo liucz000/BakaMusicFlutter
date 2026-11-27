@@ -2,6 +2,7 @@ import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/download/download_service.dart';
 import 'package:baka_music/rust/download_quality.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:baka_music/rust/bridge.dart';
 
 void main() {
   final track = Track(platform: 'test', id: 1, title: '测试歌曲');
@@ -38,7 +39,8 @@ void main() {
           checkCancelled: () {},
           resolve: (_, quality) async {
             tried.add(quality);
-            if (quality != target) throw StateError('missing');
+            if (quality != target)
+              throw RustBridgeException('plugin_failure:quality_unavailable');
             return MediaSource(url: 'https://example.test/audio');
           },
         );
@@ -62,7 +64,7 @@ void main() {
         checkCancelled: () {},
         resolve: (_, quality) async {
           tried.add(quality);
-          throw StateError('missing');
+          throw RustBridgeException('plugin_failure:quality_unavailable');
         },
       ),
       throwsStateError,
@@ -83,7 +85,7 @@ void main() {
         resolve: (_, quality) async {
           calls++;
           cancelled = true;
-          throw StateError('missing');
+          throw RustBridgeException('plugin_failure:quality_unavailable');
         },
       ),
       throwsStateError,
@@ -102,5 +104,22 @@ void main() {
       NativeDownloadQuality.order('custom', DownloadQualityPolicy.higher),
       ['custom'],
     );
+  });
+  test('untyped resolver errors never trigger a quality retry storm', () async {
+    var calls = 0;
+    await expectLater(
+      resolveDownloadMedia(
+        track: track,
+        preferred: 'flac',
+        policy: DownloadQualityPolicy.lower,
+        checkCancelled: () {},
+        resolve: (_, quality) async {
+          calls++;
+          throw StateError('quality_unavailable');
+        },
+      ),
+      throwsStateError,
+    );
+    expect(calls, 1);
   });
 }

@@ -108,8 +108,8 @@ void main() {
       await service.closeForTesting();
     });
     expect(
-      service.enqueue(
-        Track(platform: 'fixture', id: 1, title: 'song'),
+      await service.enqueue(
+        Track(platform: 'org.example.fixture', id: 1, title: 'song'),
         quality: '128k',
       ),
       isTrue,
@@ -120,7 +120,7 @@ void main() {
     expect(task.state, DownloadTaskState.completed, reason: task.error);
     expect(task.nativePhase, DownloadNativePhase.completed);
     expect(task.quality, '128k');
-    expect(task.generation, 0);
+    expect(task.generation, '1');
     expect(task.error, isNull);
     expect(await File(task.filePath).readAsBytes(), payload);
     expect(resolver.calls, 1);
