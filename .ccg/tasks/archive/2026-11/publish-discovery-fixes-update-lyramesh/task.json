@@ -1,0 +1,22 @@
+{
+  "id": "publish-discovery-fixes-update-lyramesh",
+  "title": "Publish discovery fixes and independently update LyraMesh playlist categories",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "plugins",
+  "currentPhase": "completed",
+  "nextAction": "All implementation and delivery commits pushed; final archive push and remote equality verification",
+  "createdAt": "2026-11-28T04:26:57.1677817+08:00",
+  "branch": "main",
+  "authorization": "User explicitly requested all fixes pushed and LyraMesh plugins separately updated",
+  "externalReview": "External Claude calls prohibited by user override",
+  "completedAt": "2026-11-27T20:48:55.8716554+00:00",
+  "commits": {
+    "appImplementation": "9b6ae6a",
+    "appPreviousArchive": "a705a47",
+    "publicProviders": "ca80b8b",
+    "lyrameshImplementation": "805853a",
+    "lyrameshDelivery": "1b9e699"
+  }
+}
