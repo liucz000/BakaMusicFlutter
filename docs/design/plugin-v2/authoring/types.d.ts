@@ -109,6 +109,8 @@ export interface SDK {
     /** Decodes hex bytes to text (including gb18030), base64 or normalized hex. */
     decode(dataHex: string, encoding?: string): string;
     /** Returns decompressed hex bytes, capped at 16 MiB. */
+    /** Returns compressed hex bytes; input and output capped at 16 MiB. */
+    compress(dataHex: string, format?: 'zlib'): string;
     decompress(dataHex: string, format?: 'zlib'): string;
   };
   text: { decodeHtml(value: string): string };

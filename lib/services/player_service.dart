@@ -922,6 +922,10 @@ class PlayerService {
       playingStream: handler.player.playingStream,
     );
     handler.onPersist = _persist;
+    RustBridge.instance.identityMigrationGuard = _guardIdentityMigration;
+    RustBridge.instance.migratedProviderIdentities.addListener(
+      _pluginIdentitiesMigrated,
+    );
     handler.onPlayRequested = _requestPlay;
     handler.onPauseRequested = () {
       _interruptionPolicy.userPaused();
@@ -1290,6 +1294,40 @@ class PlayerService {
   /// 当前听歌统计会话。position 只累计正常向前推进的小差值；seek 会显式
   /// 跳过下一次位置事件。每累计 15 秒落库一次，避免进程被回收时丢整段时长。
   Future<void> _statsWriteTail = Future<void>.value();
+  bool _migratingPluginIdentities = false;
+
+  Future<void> _guardIdentityMigration(Future<void> Function() action) async {
+    _finishListeningSession();
+    _migratingPluginIdentities = true;
+    try {
+      await _persistence.flush();
+      await _statsWriteTail;
+      await action();
+    } finally {
+      _migratingPluginIdentities = false;
+      final track = currentTrack.value;
+      if (track != null) _beginListeningSession(track);
+      await _persist();
+    }
+  }
+
+  void _pluginIdentitiesMigrated() {
+    final aliases = RustBridge.instance.migratedProviderIdentities.value;
+    // Native queues were converted in place, including inactive workspace drafts.
+    _queueCommand('snapshot');
+    Track? updated(Track? track) {
+      if (track == null || !aliases.containsKey(track.platform)) return track;
+      return Track.fromJson(
+        track.toPluginJson(),
+        platform: aliases[track.platform]!,
+      );
+    }
+
+    currentTrack.value = updated(currentTrack.value);
+    resolvedTrack.value = updated(resolvedTrack.value);
+    handler.metadataTrack.value = updated(handler.metadataTrack.value);
+    LibraryService.notifyPluginIdentitiesMigrated();
+  }
 
   // ---- UI 绑定点 ----
   final ValueNotifier<Track?> currentTrack = ValueNotifier(null);
@@ -2100,6 +2138,7 @@ class PlayerService {
   }
 
   void _listeningEvent(String event, [Map<String, dynamic> args = const {}]) {
+    if (_migratingPluginIdentities) return;
     final result = RustBridge.instance.playbackListening({
       'event': event,
       'positionMs': handler.player.position.inMilliseconds,
@@ -2204,7 +2243,7 @@ class PlayerService {
   Future<void> _persist() => _persistence.save();
 
   Map<String, dynamic>? _persistenceSnapshot() {
-    if (!_restored) return null;
+    if (!_restored || _migratingPluginIdentities) return null;
     return RustBridge.instance.playbackQueue({
       'command': workspaceQueues ? 'workspacePersist' : 'queuePersist',
       if (!workspaceQueues) 'key': persistenceKey,

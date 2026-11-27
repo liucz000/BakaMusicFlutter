@@ -1,0 +1,426 @@
+//! Source-to-source LX import: generated artifacts use only the V2 host contract.
+use super::plugin_lifecycle::Lease;
+use baka_plugin_host::{PluginHost, plugin_network::PluginNetwork};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
+use std::time::Duration;
+
+const MAX_SOURCE: usize = 5 * 1024 * 1024;
+const ADAPTER: &str = include_str!("lx_v2_adapter.js");
+
+fn header(source: &str, key: &str) -> Option<String> {
+    let body = source.trim_start_matches('\u{feff}').trim_start();
+    let header = body.strip_prefix("/*")?.split_once("*/")?.0;
+    header.lines().find_map(|line| {
+        let line = line.trim().trim_start_matches('*').trim();
+        let (name, value) = line.strip_prefix('@')?.split_once(char::is_whitespace)?;
+        (name.eq_ignore_ascii_case(key) && !value.trim().is_empty())
+            .then(|| value.trim().to_owned())
+    })
+}
+fn generated(
+    request: &Value,
+    sources: Vec<String>,
+    qualities: Vec<String>,
+) -> Result<(String, Value), String> {
+    if request
+        .get("enabled")
+        .is_some_and(|enabled| !enabled.is_boolean())
+    {
+        return Err("lx_conversion_invalid_enabled".into());
+    }
+    let original = request["source"]
+        .as_str()
+        .ok_or("lx_conversion_missing_source")?;
+    if original.len() > MAX_SOURCE {
+        return Err("LX source exceeds 5 MB".into());
+    }
+    if original.lines().next() == Some("// @baka-provider 2") {
+        return Err("lx_conversion_already_v2".into());
+    }
+    let identity = request["id"]
+        .as_str()
+        .filter(|v| !v.trim().is_empty())
+        .ok_or("lx_conversion_missing_identity")?;
+    let digest = Sha256::digest(identity.as_bytes());
+    let id = if identity
+        .strip_prefix("org.baka.lx.s")
+        .is_some_and(|suffix| suffix.len() == 64 && suffix.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        identity.to_owned()
+    } else {
+        format!(
+            "org.baka.lx.s{}",
+            digest
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        )
+    };
+    let name = header(original, "name")
+        .or_else(|| request["name"].as_str().map(str::to_owned))
+        .unwrap_or_else(|| "LX resolver".into());
+    let author =
+        header(original, "author").unwrap_or_else(|| "Original author not specified".into());
+    let info = json!({"name":name,"author":author,"version":header(original,"version").unwrap_or_default(),
+        "description":header(original,"description").unwrap_or_default(),"homepage":header(original,"homepage").unwrap_or_default()});
+    let mut manifest = json!({"apiVersion":2,"kind":"resolver","id":id,"name":name,"author":author,
+        "version":header(original,"version").unwrap_or_else(||"1.0.0".into()),"sources":sources,"capabilities":["media.resolve"],
+        "description":info["description"],"homepage":info["homepage"],"supportedQualities":qualities,
+        "conversion":{"format":"lx-to-v2","version":1,"initializationVerified":request["enabled"] != false,"originalId":identity,"originalVersion":info["version"],
+            "limitations":["per-request cancellation suppresses callbacks; native transport abort follows call/workspace cancellation",
+                "update alerts and configuration views have no V2 UI callback", "background intervals follow V2 call lifecycle; persistent background parity is not guaranteed"]}});
+    if baka_core::plugin_contract::PackageManifest::from_value(manifest.clone()).is_err() {
+        // LX headers permit display versions; retain them in provenance while
+        // valid semantic versions continue to participate in V2 update checks.
+        manifest["version"] = json!("1.0.0");
+    }
+    baka_core::plugin_contract::PackageManifest::from_value(manifest.clone())
+        .map_err(|e| e.to_string())?;
+    let source = format!(
+        "// @baka-provider 2\n{ADAPTER}\nmodule.exports={{manifest:{manifest},handlers:{{media:{{resolve:createLegacyLxAdapter({},{info})}}}}}};\n",
+        serde_json::to_string(original).map_err(|e| e.to_string())?
+    );
+    if source.len() > MAX_SOURCE {
+        return Err("Converted LX source exceeds 5 MB".into());
+    }
+    Ok((source, manifest))
+}
+
+/// Initialize the unchanged source through an actual disposable V2 host before
+/// returning any replaceable artifact. Failures preserve the caller's old body.
+pub(super) async fn convert(
+    request: &Value,
+    network: PluginNetwork,
+    lease: &Lease,
+) -> Result<Value, String> {
+    let protocols = ["qq.v1", "wy.v1", "kg.v1", "kw.v1", "mg.v1"]
+        .map(str::to_owned)
+        .to_vec();
+    let (source, manifest) = generated(request, protocols, vec![])?;
+    if request["enabled"] == false {
+        let variables = request
+            .get("variables")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        PluginHost::inspect_source(&source, variables)
+            .await
+            .map_err(|e| e.to_string())?;
+        return Ok(
+            json!({"source":source,"manifest":manifest,"id":manifest["id"],"initializedSources":{},"conversion":manifest["conversion"]}),
+        );
+    }
+    let host = Arc::new(
+        PluginHost::new_with_network(manifest["id"].as_str().unwrap(), network)
+            .await
+            .map_err(|e| e.to_string())?,
+    );
+    lease.observe(&host)?;
+    let variables = request
+        .get("variables")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    if !variables.is_object() {
+        return Err("LX variables must be an object".into());
+    }
+    let result = tokio::time::timeout(Duration::from_secs(12), async {
+        host.eval(&format!("globalThis.env={variables};for(const k of ['debug','log','info','warn','error'])console[k]=()=>{{}};"))
+            .await
+            .map_err(|e| e.to_string())?;
+        host.load_v2_script(&source)
+            .await
+            .map_err(|e| e.to_string())?;
+        host.call_entry("media.resolve", &[json!({"__bakaLxInitialize":true})])
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|_| "LX initialization timed out".to_owned())
+    .and_then(|v| v);
+    host.shutdown();
+    let initialized = result?;
+    let sources = initialized["sources"]
+        .as_object()
+        .ok_or("LX initialization returned no sources")?;
+    let protocols = sources
+        .keys()
+        .map(|key| format!("{}.v1", if key == "tx" { "qq" } else { key }))
+        .collect();
+    let mut qualities = Vec::new();
+    for source in sources.values() {
+        for quality in source["qualities"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            if !qualities.iter().any(|value| value == quality) {
+                qualities.push(quality.to_owned());
+            }
+        }
+    }
+    let (source, manifest) = generated(request, protocols, qualities)?;
+    Ok(
+        json!({"source":source,"manifest":manifest,"id":manifest["id"],"initializedSources":sources,"conversion":manifest["conversion"]}),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    async fn convert(request: &Value, network: PluginNetwork) -> Result<Value, String> {
+        let owner = Arc::new(crate::plugin_lifecycle::Owner::default());
+        super::convert(request, network, &owner.capture()?).await
+    }
+    const ORIGINAL: &str = r#"/**
+ * @name Original LX fixture
+ * @author Original contributor
+ * @version 3.2.1
+ */
+(async()=>{
+ const {EVENT_NAMES,on,send}=globalThis.lx;
+ await on(EVENT_NAMES.request,({source,action,info})=>{
+   if(action!=='musicUrl'||source!=='tx'||info.musicInfo.songmid!==42)throw Error('original request changed');
+   return 'https://fixture.invalid/'+info.musicInfo.songmid+'?q='+info.type;
+ });
+ await send(EVENT_NAMES.inited,{sources:{tx:{type:'music',actions:['musicUrl'],qualitys:['128k','flac']}}});
+})();"#;
+    #[tokio::test]
+    async fn converts_unchanged_source_and_executes_in_actual_v2_host() {
+        let request = json!({"source":ORIGINAL,"id":"old-installed-id"});
+        let converted = convert(&request, Default::default()).await.unwrap();
+        assert_eq!(converted["manifest"]["sources"], json!(["qq.v1"]));
+        assert_eq!(
+            converted["manifest"]["supportedQualities"],
+            json!(["128k", "flac"])
+        );
+        assert_eq!(converted["manifest"]["author"], "Original contributor");
+        assert_eq!(converted["conversion"]["originalVersion"], "3.2.1");
+        assert_eq!(converted["manifest"]["version"], "3.2.1");
+        let mut next = request.clone();
+        next["id"] = converted["id"].clone();
+        assert_eq!(
+            convert(&next, Default::default()).await.unwrap()["id"],
+            converted["id"]
+        );
+        let host = PluginHost::new(converted["id"].as_str().unwrap())
+            .await
+            .unwrap();
+        host.load_v2_script(converted["source"].as_str().unwrap())
+            .await
+            .unwrap();
+        assert!(
+            host.eval_json("typeof globalThis.lx === 'undefined'")
+                .await
+                .unwrap()
+                .as_bool()
+                .unwrap()
+        );
+        let result=host.call_entry("media.resolve",&[json!({"quality":"flac","context":{"protocol":"lx","source":"tx","musicInfo":{"songmid":42}}})]).await.unwrap();
+        assert_eq!(result["url"], "https://fixture.invalid/42?q=flac");
+        host.shutdown();
+        let mut update = request;
+        update["source"] = json!(ORIGINAL.replace("3.2.1", "3.2.2"));
+        assert_eq!(
+            convert(&update, Default::default()).await.unwrap()["id"],
+            converted["id"]
+        );
+    }
+    #[tokio::test]
+    #[ignore = "explicit local user-source probe; reads paths from BAKA_LX_MIGRATION_SAMPLES"]
+    async fn local_lx_source_conversion_probe() {
+        let files: Vec<String> = serde_json::from_str(
+            &std::env::var("BAKA_LX_MIGRATION_SAMPLES").expect("sample paths required"),
+        )
+        .unwrap();
+        for (index, path) in files.iter().enumerate() {
+            let source = std::fs::read_to_string(path).unwrap();
+            let request = json!({"source":source,"id":format!("local-probe-{index}")});
+            match convert(&request, Default::default()).await {
+                Ok(result) => eprintln!(
+                    "local LX sample {index}: initialized {} sources",
+                    result["initializedSources"].as_object().unwrap().len()
+                ),
+                Err(_) => panic!(
+                    "local LX sample {index}: conversion failed (source/error details withheld)"
+                ),
+            }
+        }
+    }
+    #[tokio::test]
+    async fn callback_http_and_binary_crypto_use_actual_v2_sdk() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (release, finished) = std::sync::mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut received = Vec::new();
+            let mut buf = [0u8; 1024];
+            loop {
+                let n = stream.read(&mut buf).unwrap();
+                if n == 0 {
+                    break;
+                }
+                received.extend_from_slice(&buf[..n]);
+                if received.windows(4).any(|v| v == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let body = r#"{"url":"https://fixture.invalid/native-callback"}"#;
+            write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body).unwrap();
+            stream.flush().unwrap();
+            let _ = finished.recv_timeout(Duration::from_secs(5));
+        });
+        let original = format!(
+            r#"
+const {{buffer,crypto,zlib}}=lx.utils;
+lx.on('request',async()=>{{
+ if(buffer.bufToString(buffer.from('YWJj','base64'))!=='abc')throw Error('base64 mismatch');
+ if(crypto.md5('abc')!=='900150983cd24fb0d6963f7d28e17f72')throw Error('hash mismatch');
+ if(crypto.randomBytes(8).length!==8)throw Error('random mismatch');
+ const encrypted=crypto.aesEncrypt(buffer.from('00000000000000000000000000000000','hex'),'aes-128-ecb',buffer.from('00000000000000000000000000000000','hex'),null);
+ if(buffer.bufToString(encrypted,'hex').slice(0,32)!=='66e94bd4ef8a2c3b884cfa59ca342b2e')throw Error('AES mismatch');
+ const plain=await zlib.inflate(buffer.from('789c4b4c4a0600024d0127','hex'));
+ if(buffer.bufToString(plain)!=='abc')throw Error('inflate mismatch');
+ if(buffer.bufToString(await zlib.inflate(await zlib.deflate(plain)))!=='abc')throw Error('deflate roundtrip mismatch');
+ return await new Promise((resolve,reject)=>lx.request('http://fixture.invalid/fixture',{{}},(error,response,body)=>{{
+   if(error)return reject(error);
+   if(response.statusCode!==200||response.raw.toString().indexOf('native-callback')<0)return reject(Error('callback envelope mismatch'));
+   resolve(body);
+ }}));
+}});
+lx.send('inited',{{sources:{{tx:{{type:'music',actions:['musicUrl'],qualitys:['128k']}}}}}});
+"#
+        );
+        let converted = convert(
+            &json!({"source":original,"id":"http-fixture"}),
+            Default::default(),
+        )
+        .await
+        .unwrap();
+        let network = PluginNetwork::default();
+        network
+            .configure(Some(&format!("http://{address}")), false)
+            .unwrap();
+        let host = PluginHost::new_with_network(converted["id"].as_str().unwrap(), network)
+            .await
+            .unwrap();
+        host.load_v2_script(converted["source"].as_str().unwrap())
+            .await
+            .unwrap();
+        let result=host.call_entry("media.resolve",&[json!({"quality":"128k","context":{"protocol":"lx","source":"tx","musicInfo":{"songmid":42}}})]).await.unwrap();
+        assert_eq!(result["url"], "https://fixture.invalid/native-callback");
+        host.shutdown();
+        let _ = release.send(());
+        server.join().unwrap();
+    }
+    #[tokio::test]
+    async fn workspace_revocation_stops_delayed_initializer_before_reentry_http() {
+        use crate::plugin_lifecycle::Owner;
+        use baka_plugin_host::workspace_transport::WorkspaceTransport;
+        fn command(owner: &Arc<Owner>, gate: &WorkspaceTransport, command: Value) {
+            gate.command_observe(json!({"version":1,"command":command}), |guard| {
+                owner.apply(guard, |_| {})
+            })
+            .unwrap();
+        }
+        fn transition(owner: &Arc<Owner>, gate: &WorkspaceTransport, transition: Value) {
+            let revision = gate
+                .command(json!({"version":1,"command":{"op":"snapshot"}}))
+                .unwrap()["revision"]
+                .clone();
+            command(
+                owner,
+                gate,
+                json!({"op":"commit","revision":revision,"transition":transition}),
+            );
+        }
+        let owner = Arc::new(Owner::default());
+        let gate = WorkspaceTransport::default();
+        command(&owner, &gate, json!({"op":"restore","preferences":null}));
+        transition(&owner, &gate, json!({"type":"unlock","confirmed":true}));
+        transition(&owner, &gate, json!({"type":"switch","mode":"online"}));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let network = PluginNetwork::with_workspace(gate.clone());
+        network
+            .configure(Some(&format!("http://{address}")), false)
+            .unwrap();
+        let request = json!({"id":"delayed-init","source":r#"
+Object.getPrototypeOf(globalThis).__lxMigrationStarted=true;
+lx.on('request',()=>null);
+setTimeout(()=>lx.request('http://fixture.invalid/must-not-run',{},()=>lx.send('inited',{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}})),1000);
+"#});
+        let lease = owner.capture().unwrap();
+        let worker_lease = lease.clone();
+        let worker =
+            tokio::spawn(async move { super::convert(&request, network, &worker_lease).await });
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if let Some(host) = owner.observed_hosts().first().cloned() {
+                    if host
+                        .eval_json("globalThis.__lxMigrationStarted===true")
+                        .await
+                        .ok()
+                        == Some(json!(true))
+                    {
+                        break;
+                    }
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        transition(&owner, &gate, json!({"type":"switch","mode":"local"}));
+        transition(&owner, &gate, json!({"type":"switch","mode":"online"}));
+        assert!(!lease.is_active());
+        assert!(owner.capture().unwrap().is_active());
+        assert!(
+            tokio::time::timeout(Duration::from_secs(3), worker)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_err()
+        );
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        assert!(
+            matches!(listener.accept(),Err(error) if error.kind()==std::io::ErrorKind::WouldBlock)
+        );
+    }
+    #[tokio::test]
+    async fn disabled_source_compiles_without_executing_and_stays_unverified() {
+        let result=convert(&json!({"source":"throw Error('must not execute disabled source')","id":"disabled","enabled":false}),Default::default()).await.unwrap();
+        assert_eq!(result["conversion"]["initializationVerified"], false);
+        assert_eq!(result["initializedSources"], json!({}));
+        assert!(
+            convert(
+                &json!({"source":"const = ;","id":"disabled","enabled":false}),
+                Default::default()
+            )
+            .await
+            .is_err()
+        );
+    }
+    #[tokio::test]
+    async fn rejects_invalid_or_throwing_original_before_publication() {
+        for source in [
+            "const = ;",
+            "throw Error('initialization broken')",
+            "lx.send('inited',{sources:[]});",
+            "lx.on('request',()=>null);lx.send('inited',{sources:{}})",
+        ] {
+            assert!(
+                convert(&json!({"source":source,"id":"old"}), Default::default())
+                    .await
+                    .is_err()
+            );
+        }
+    }
+}

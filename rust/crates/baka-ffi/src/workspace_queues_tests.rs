@@ -780,3 +780,106 @@ fn progress_checkpoint_measurement() {
         timings[0][3], timings[1][3], sizes[0], sizes[1]
     );
 }
+
+#[test]
+fn identity_migration_updates_inactive_drafts_and_rejects_stale_checkpoints() {
+    let mut q = restored();
+    q.command(&json!({"command":"lyricSource","platform":"__local_library__","id":"a","source":remote(json!("lyric"))})).unwrap();
+    let first = q
+        .command(&json!({"command":"workspacePersist","positionMs":321}))
+        .unwrap();
+    acknowledge(&mut q, &first);
+    let state = q
+        .command_checked(
+            &json!({"command":"migrateProviderIdentities","aliases":{"plugin":"cc.baka.qq"}}),
+            false,
+        )
+        .unwrap();
+    assert_eq!(state["action"], "none");
+    assert_eq!(state["workspace"], "local");
+    assert_eq!(state["tracks"][0], local("a"));
+    assert_eq!(state["lyricSources"][0]["source"]["platform"], "cc.baka.qq");
+    let online = q
+        .command(&json!({"command":"workspaceDraft","workspace":"online"}))
+        .unwrap();
+    assert_eq!(online["tracks"][0]["platform"], "cc.baka.qq");
+    assert_eq!(online["tracks"][0]["raw"]["id"], 1);
+    acknowledge(&mut q, &first);
+    let migrated = q
+        .command(&json!({"command":"workspacePersist","positionMs":321}))
+        .unwrap();
+    assert_ne!(migrated["checkpoints"][0], first["checkpoints"][0]);
+    assert_ne!(migrated["checkpoints"][1], first["checkpoints"][1]);
+    let mut storage = json!({});
+    apply_writes(&mut storage, &migrated);
+    storage["command"] = json!("workspaceRestore");
+    storage["version"] = json!(1);
+    let mut restarted = Queues::default();
+    assert_eq!(
+        restarted.command(&storage).unwrap()["resumePositionMs"],
+        321
+    );
+    assert_eq!(restarted.managed.as_ref().unwrap().drafts[1].position, 8000);
+    acknowledge(&mut q, &migrated);
+    assert_eq!(
+        q.command(
+            &json!({"command":"migrateProviderIdentities","aliases":{"plugin":"cc.baka.qq"}})
+        )
+        .unwrap()["identitiesChanged"],
+        false
+    );
+    assert_eq!(
+        q.command(&json!({"command":"workspacePersist","positionMs":321}))
+            .unwrap()["checkpoints"],
+        migrated["checkpoints"]
+    );
+}
+
+#[test]
+fn identity_migration_keeps_unchanged_owner_and_invalidates_legacy_checkpoint() {
+    let mut q = restored();
+    let first = q
+        .command(&json!({"command":"workspacePersist","positionMs":42}))
+        .unwrap();
+    acknowledge(&mut q, &first);
+    q.command(&json!({"command":"migrateProviderIdentities","aliases":{"plugin":"cc.baka.qq"}}))
+        .unwrap();
+    let writes = q
+        .command(&json!({"command":"workspacePersist","positionMs":42}))
+        .unwrap();
+    assert_eq!(writes["checkpoints"][0], first["checkpoints"][0]);
+    assert!(
+        writes["writes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["key"] == ONLINE_KEY)
+    );
+    assert!(
+        !writes["writes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["key"] == LOCAL_KEY)
+    );
+    let mut q = Queues::default();
+    q.command(&json!({"command":"restore","tracks":[remote(json!(1))]}))
+        .unwrap();
+    let first = q
+        .command(&json!({"command":"queuePersist","key":ONLINE_KEY,"positionMs":55}))
+        .unwrap();
+    q.command(&json!({"command":"queuePersistAck","checkpoint":first["checkpoint"]}))
+        .unwrap();
+    q.command(&json!({"command":"migrateProviderIdentities","aliases":{"plugin":"cc.baka.qq"}}))
+        .unwrap();
+    q.command(&json!({"command":"queuePersistAck","checkpoint":first["checkpoint"]}))
+        .unwrap();
+    let migrated = q
+        .command(&json!({"command":"queuePersist","key":ONLINE_KEY,"positionMs":55}))
+        .unwrap();
+    assert_ne!(migrated["checkpoint"], first["checkpoint"]);
+    let value: Value =
+        serde_json::from_str(migrated["writes"][0]["encoded"].as_str().unwrap()).unwrap();
+    assert_eq!(value["queue"][0]["platform"], "cc.baka.qq");
+    assert_eq!(value["positionMs"], 55);
+}

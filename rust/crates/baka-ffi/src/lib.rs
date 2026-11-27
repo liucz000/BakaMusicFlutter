@@ -76,6 +76,7 @@ mod lyric_surface;
 mod music_input;
 mod playback;
 mod playback_queue;
+mod lx_v2_migration;
 mod plugin_activation;
 mod plugin_call;
 #[cfg(test)]
@@ -1149,6 +1150,15 @@ unsafe fn call_impl(
         })?;
         engine.playback.invalidate();
         return to_c_string("null".into());
+    }
+    if entry == "__pluginConvertLegacyLx" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("lx_conversion_invalid_envelope".into());
+        }
+        let request = &args[0];
+        let lease = plugin_registry_lease(engine, request)?;
+        let converted = engine.rt.block_on(lx_v2_migration::convert(request, engine.plugin_network.clone(), &lease))?;
+        return lease.publish(|| to_c_string(converted.to_string()));
     }
     if entry == "__pluginInspect" {
         if !platform.is_empty() || args.len() != 1 {

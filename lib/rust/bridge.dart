@@ -337,14 +337,55 @@ class RustBridge {
   /// 已启用且声明 search 方法的普通插件平台名称。
   List<String> platforms = const [];
   List<PluginCatalogItem> pluginCatalog = const [];
-  bool get pluginMutationInProgress => _mutating;
+  bool get pluginMutationInProgress => _mutating || _identityMigrating;
   int _pluginContextRevision = 0;
   int get pluginContextRevision => _pluginContextRevision;
   final Map<String, PluginCatalogItem> _pluginMetadata = {};
   final Map<String, String> _lazySnapshots = {};
   final catalogRevision = ValueNotifier<int>(0);
   List<Map<String, String>> _installed = [];
+  List<Map<String, String>> _legacyPlugins = [];
+  final Set<String> _lxUpgrades = {};
+
+  /// Retained for the upgrade guide only; never passed to the script runtime.
+  List<Map<String, String>> get legacyPlugins => _legacyPlugins
+      .map((row) => Map<String, String>.unmodifiable(row))
+      .toList();
+  Future<void> Function(Map<String, String>)? migrateDownloadIdentities;
+  Future<void> Function(Future<void> Function())? identityMigrationGuard;
+  final migratedProviderIdentities = ValueNotifier<Map<String, String>>(
+    const {},
+  );
+
+  Future<void> _performIdentityMigration(
+    Future<Map<String, String>> Function() action,
+  ) async {
+    if (_identityMigrating) throw StateError(tr('插件操作正在进行'));
+    _identityMigrating = true;
+    Future<void> perform() async {
+      final aliases = await action();
+      if (aliases.isEmpty) return;
+      playbackQueue({
+        'command': 'migrateProviderIdentities',
+        'aliases': aliases,
+      });
+      migratedProviderIdentities.value = Map.unmodifiable(aliases);
+    }
+
+    final guard = identityMigrationGuard;
+    try {
+      if (guard == null) {
+        await perform();
+      } else {
+        await guard(perform);
+      }
+    } finally {
+      _identityMigrating = false;
+    }
+  }
+
   bool _mutating = false;
+  bool _identityMigrating = false;
   List<Map<String, String>> get installedPlugins =>
       _installed.map((p) => Map<String, String>.unmodifiable(p)).toList();
 
@@ -517,10 +558,13 @@ class RustBridge {
     final permit = workspacePermit ?? await _capturePluginPermit();
     final prefs = await SharedPreferences.getInstance();
     _requirePluginPermit(permit);
+    startupPluginError = null;
+    _restoreLegacyPlugins(prefs);
+    final legacyError = startupPluginError;
     final raw = prefs.getString('plugins.registry.v2');
     if (raw == null) {
-      if (prefs.containsKey('plugins.sources.v1'))
-        startupPluginError = tr('请更新已安装的插件；原有收藏和歌单已保留。');
+      await _upgradeLegacyLxPlugins();
+      catalogRevision.value++;
       return;
     }
     try {
@@ -543,12 +587,339 @@ class RustBridge {
       );
       _installed = _withPluginMetadata(restored);
       await _saveRegistry(prefs, _installed);
-      startupPluginError = null;
-      await migratePluginIdentities();
+      startupPluginError = legacyError;
+      await _upgradeLegacyLxPlugins();
     } catch (error) {
       if (_workspacePluginError(error)) rethrow;
       startupPluginError = error.toString();
     }
+  }
+
+  void _restoreLegacyPlugins(SharedPreferences prefs) {
+    _legacyPlugins = [];
+    final raw = prefs.get('plugins.sources.v1');
+    if (raw == null) return;
+    try {
+      final rows = jsonDecode(raw as String) as List;
+      final replacements =
+          jsonDecode(prefs.getString('plugins.replacements.v2') ?? '{}') as Map;
+      final completed = jsonDecode(
+        prefs.getString('plugins.identityMigration.v2') ?? '{}',
+      ) as Map;
+      for (final value in rows) {
+        final row = Map<String, Object?>.from(value as Map);
+        final id = row['platform'] ?? row['id'];
+        if (id is! String || id.isEmpty) continue;
+        Map? metadata;
+        try {
+          final saved = row['metadata'];
+          metadata = (saved is String ? jsonDecode(saved) : saved) as Map?;
+        } catch (_) {
+          // Even incomplete old metadata must leave the installation visible.
+        }
+        final kind = row['kind'] ?? metadata?['kind'];
+        final priorTarget = completed[id] ?? completed[metadata?['platform']];
+        final replacement =
+            replacements[id] ??
+            (priorTarget is String
+                ? {
+                    'id': priorTarget,
+                    'name':
+                        installedPluginInfo(priorTarget)?.displayName ??
+                        priorTarget,
+                  }
+                : null);
+        _legacyPlugins.add({
+          for (final entry in row.entries)
+            entry.key: entry.value is String
+                ? entry.value as String
+                : jsonEncode(entry.value),
+          'id': id,
+          'name':
+              (metadata?['name'] ?? metadata?['platform'] ?? row['name'] ?? id)
+                  .toString(),
+          'srcUrl': (row['srcUrl'] ?? '').toString(),
+          if (metadata?['version'] != null)
+            'version': metadata!['version'].toString(),
+          if (metadata?['author'] != null)
+            'author': metadata!['author'].toString(),
+          'kind': kind == 'lx' || kind == 'resolver' ? 'resolver' : 'provider',
+          'enabled': 'false',
+          'legacyEnabled': row['enabled'] == false || row['enabled'] == 'false'
+              ? 'false'
+              : 'true',
+          'requiresUpgrade': 'true',
+          if (replacement is Map) ...{
+            'replacementId': replacement['id'].toString(),
+            'replacementName': replacement['name'].toString(),
+          },
+        });
+      }
+    } catch (_) {
+      startupPluginError = tr('无法读取原有插件列表，请从备份恢复后重试。');
+    }
+  }
+
+  /// Replace only the explicitly selected installation and its unambiguous labels.
+  Future<void> migrateLegacyPlugin(String oldId, String targetId) async {
+    if (_mutating || _identityMigrating) throw StateError(tr('插件操作正在进行'));
+    final old = _legacyPlugins.where((row) => row['id'] == oldId).firstOrNull;
+    final target = pluginFor(targetId);
+    if (old == null ||
+        old['kind'] != 'provider' ||
+        target?.kind != 'provider') {
+      throw StateError(tr('请选择原有音乐插件和已启用的新插件。'));
+    }
+    _mutating = true;
+    _pluginContextRevision++;
+    try {
+      final pluginPermit = await _capturePluginPermit();
+      final libraryPermit = await _captureLibraryPermit();
+      void check() {
+        _requirePluginPermit(pluginPermit);
+        _requireWorkspacePermit(libraryPermit, 'cloudLibrary');
+      }
+
+      check();
+      final prefs = await SharedPreferences.getInstance();
+      check();
+      final replacements = Map<String, Object?>.from(
+        jsonDecode(prefs.getString('plugins.replacements.v2') ?? '{}') as Map,
+      );
+      final prior = replacements[oldId];
+      if ((prior is Map && prior['id'] != targetId) ||
+          (old['replacementId'] != null && old['replacementId'] != targetId)) {
+        throw StateError(tr('请继续上次选择的新插件，完成剩余迁移。'));
+      }
+      final aliases = <String, String>{if (oldId != targetId) oldId: targetId};
+      String? label(Map<String, String> row) {
+        try {
+          final info = jsonDecode(row['metadata'] ?? '{}') as Map;
+          return info['platform'] as String?;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      final alias = label(old);
+      if (alias != null && alias != oldId && alias != targetId) {
+        if (_legacyPlugins.any(
+          (row) =>
+              row['id'] != oldId && (row['id'] == alias || label(row) == alias),
+        )) {
+          throw StateError(tr('多个原有插件使用同一名称，请先确认这些歌曲的来源。'));
+        }
+        aliases[alias] = targetId;
+      }
+      await _performIdentityMigration(() async {
+        await PluginIdentityMigration.migrateProviderIdentities(
+          aliases,
+          checkCurrent: check,
+          beforeMigrate: (_) async {
+            // Pin before crossing stores so partial retries keep one owner.
+            if (!await prefs.setString(
+              'plugins.replacements.v2',
+              jsonEncode({
+                ...replacements,
+                oldId: {'id': targetId, 'name': target!.displayName},
+              }),
+            )) {
+              await prefs.reload();
+              throw StateError(tr('插件保存失败'));
+            }
+            _restoreLegacyPlugins(prefs);
+            check();
+            await migrateDownloadIdentities?.call(aliases);
+          },
+        );
+        return aliases;
+      });
+      check();
+      await _removeLegacyPlugin(oldId, checkCurrent: check);
+    } on StateError catch (error) {
+      if (error.message == 'plugin_identity_collision_unproven') {
+        throw StateError(tr('部分歌曲的记录无法确认对应关系，已保留原有插件和记录，请检查备份后重试。'));
+      }
+      rethrow;
+    } finally {
+      _mutating = false;
+      catalogRevision.value++;
+    }
+  }
+
+  Future<void> removeLegacyPlugin(String oldId) async {
+    if (_mutating || _identityMigrating || _lxUpgrades.contains(oldId))
+      throw StateError(tr('插件操作正在进行'));
+    _mutating = true;
+    try {
+      final permit = await _capturePluginPermit();
+      await _removeLegacyPlugin(
+        oldId,
+        checkCurrent: () => _requirePluginPermit(permit),
+      );
+      catalogRevision.value++;
+    } finally {
+      _mutating = false;
+    }
+  }
+
+  /// Adapt original LX logic into a normal V2 package before retiring its entry.
+  Future<void> upgradeLegacyLxPlugin(String oldId) async {
+    if (_mutating || _identityMigrating) throw StateError(tr('插件操作正在进行'));
+    final old = _legacyPlugins.where((row) => row['id'] == oldId).firstOrNull;
+    if (old == null || old['kind'] != 'resolver') {
+      throw StateError(tr('请选择需要升级的 LX解析。'));
+    }
+    if (!_lxUpgrades.add(oldId)) throw StateError(tr('插件操作正在进行'));
+    try {
+      final permit = await _capturePluginPermit();
+      _requirePluginPermit(permit);
+      final converted = await callEntry('', '__pluginConvertLegacyLx', [
+        {
+          'source': old['source'] ?? '',
+          'id': oldId,
+          'name': old['name'] ?? oldId,
+          'variables': jsonDecode(old['variables'] ?? '{}'),
+          'enabled': old['legacyEnabled'] != 'false',
+          'workspacePermit': ?permit,
+        },
+      ]) as Map;
+      _requirePluginPermit(permit);
+      final current = _legacyPlugins
+          .where((row) => row['id'] == oldId)
+          .firstOrNull;
+      if (current?['source'] != old['source'] ||
+          current?['legacyEnabled'] != old['legacyEnabled']) {
+        throw StateError(tr('插件操作正在进行'));
+      }
+      await importPlugin(
+        old['name'] ?? oldId,
+        converted['source'] as String,
+        srcUrl: old['srcUrl'] ?? '',
+        workspacePermit: permit,
+        acquirePermit: false,
+        legacyLxId: oldId,
+        initialVariables: old['variables'],
+        initialEnabled: old['legacyEnabled'] != 'false',
+        legacyLxSource: old['source'],
+      );
+      _requirePluginPermit(permit);
+      final prefs = await SharedPreferences.getInstance();
+      final selected = prefs.getString('plugins.selectedLx');
+      if (selected == oldId && old['legacyEnabled'] != 'false') {
+        final resolver = pluginFor(converted['id'] as String);
+        if (resolver != null) {
+          if (!await prefs.setString(
+            'plugins.pendingLxSelection.v2',
+            jsonEncode({'id': resolver.id, 'sources': resolver.sources}),
+          )) {
+            await prefs.reload();
+            throw StateError(tr('插件保存失败'));
+          }
+          await _applyPendingLegacyLxSelection(permit);
+        }
+      }
+      if (_mutating ||
+          _identityMigrating ||
+          !_installed.any(
+            (row) =>
+                row['id'] == converted['id'] &&
+                row['source'] == converted['source'],
+          )) {
+        throw StateError(tr('插件操作正在进行'));
+      }
+      _mutating = true;
+      try {
+        await _removeLegacyPlugin(
+          oldId,
+          checkCurrent: () => _requirePluginPermit(permit),
+        );
+      } finally {
+        _mutating = false;
+      }
+      catalogRevision.value++;
+    } catch (error) {
+      if (_workspacePluginError(error)) rethrow;
+      throw StateError(tr('暂时无法升级此 LX解析，请重试或添加更新版本。'));
+    } finally {
+      _lxUpgrades.remove(oldId);
+    }
+  }
+
+  Future<void> _applyPendingLegacyLxSelection(
+    Map<String, dynamic>? permit,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    _requirePluginPermit(permit);
+    final raw = prefs.getString('plugins.pendingLxSelection.v2');
+    if (raw == null) return;
+    final pending = jsonDecode(raw) as Map;
+    final resolver = pluginFor(pending['id'] as String);
+    if (resolver?.kind != 'resolver') return;
+    final sources = (pending['sources'] as List).cast<String>().toSet();
+    final eligible = pluginCatalog
+        .where(
+          (provider) =>
+              provider.supportsResolverBinding &&
+              sources.contains(provider.sourceId) &&
+              resolver!.sources.contains(provider.sourceId),
+        )
+        .toList();
+    if (eligible.isEmpty) return;
+    await _commit(
+      _installed,
+      bindings: [
+        ..._bindings,
+        for (final provider in eligible)
+          if (!_bindings.any((binding) => binding.providerId == provider.id))
+            contract.ResolverBinding.fromJson({
+              'providerId': provider.id,
+              'resolverId': resolver!.id,
+            }),
+      ],
+      workspacePermit: permit,
+      acquirePermit: false,
+    );
+    sources.removeAll(eligible.map((provider) => provider.sourceId));
+    if (!await prefs.setString(
+      'plugins.pendingLxSelection.v2',
+      jsonEncode({'id': resolver!.id, 'sources': sources.toList()}),
+    )) {
+      await prefs.reload();
+      throw StateError(tr('插件保存失败'));
+    }
+  }
+
+  Future<void> _upgradeLegacyLxPlugins() async {
+    for (final row in List.of(_legacyPlugins)) {
+      if (row['kind'] != 'resolver') continue;
+      try {
+        await upgradeLegacyLxPlugin(row['id']!);
+      } catch (error) {
+        if (_workspacePluginError(error)) rethrow;
+        // Its stopped entry remains an actionable retry, rather than vanishing.
+      }
+    }
+  }
+
+  Future<void> _removeLegacyPlugin(
+    String oldId, {
+    required void Function() checkCurrent,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    checkCurrent();
+    final raw = prefs.getString('plugins.sources.v1');
+    if (raw == null) return;
+    final rows = jsonDecode(raw) as List;
+    final remaining = rows.where((value) {
+      final row = value as Map;
+      return (row['platform'] ?? row['id']) != oldId;
+    }).toList();
+    if (!await prefs.setString('plugins.sources.v1', jsonEncode(remaining))) {
+      await prefs.reload();
+      throw StateError(tr('原有插件移除失败，请重试。'));
+    }
+    _restoreLegacyPlugins(prefs);
   }
 
   Future<List<Map<String, String>>> _activate(
@@ -603,7 +974,7 @@ class RustBridge {
     Map<String, dynamic>? workspacePermit,
     bool acquirePermit = true,
   }) async {
-    if (_mutating) throw StateError(tr("插件操作正在进行"));
+    if (_mutating || _identityMigrating) throw StateError(tr("插件操作正在进行"));
     _mutating = true;
     _pluginContextRevision++;
     final previous = _installed;
@@ -701,6 +1072,10 @@ class RustBridge {
     Map<String, dynamic>? workspacePermit,
     bool acquirePermit = true,
     String? expectedId,
+    String? legacyLxId,
+    String? initialVariables,
+    bool initialEnabled = true,
+    String? legacyLxSource,
   }) async {
     if (source.trim().isEmpty || utf8.encode(source).length > 5 * 1024 * 1024)
       throw const FormatException('Plugin is empty or larger than 5 MB');
@@ -708,6 +1083,28 @@ class RustBridge {
         workspacePermit ??
         (acquirePermit ? await _capturePluginPermit() : null);
     _requirePluginPermit(permit);
+    final priorLx = _installed
+        .where((row) => row['id'] == expectedId)
+        .firstOrNull;
+    final lxOrigin = legacyLxId ?? priorLx?['legacyLxId'];
+    if (lxOrigin != null &&
+        !source.trimLeft().startsWith('// @baka-provider 2')) {
+      legacyLxSource = source;
+      final converted = await callEntry('', '__pluginConvertLegacyLx', [
+        {
+          'source': source,
+          'id': lxOrigin,
+          'name': name,
+          'variables': jsonDecode(
+            priorLx?['variables'] ?? initialVariables ?? '{}',
+          ),
+          'enabled': priorLx?['enabled'] != 'false',
+          'workspacePermit': ?permit,
+        },
+      ]) as Map;
+      _requirePluginPermit(permit);
+      source = converted['source'] as String;
+    }
     final inspected = await callEntry('', '__pluginInspect', [
       {
         'source': source,
@@ -729,8 +1126,10 @@ class RustBridge {
       'source': source,
       'srcUrl': srcUrl,
       'kind': manifest.kind.name,
-      'enabled': existing?['enabled'] ?? 'true',
-      'variables': existing?['variables'] ?? '{}',
+      'enabled': existing?['enabled'] ?? initialEnabled.toString(),
+      'variables': existing?['variables'] ?? initialVariables ?? '{}',
+      if (lxOrigin != null) 'legacyLxId': lxOrigin,
+      if (legacyLxSource != null) 'legacyLxSource': legacyLxSource,
       'error': '',
     }..remove('lazySnapshot');
     await _commit(
@@ -745,17 +1144,7 @@ class RustBridge {
       workspacePermit: permit,
       acquirePermit: false,
     );
-    await migratePluginIdentities();
-  }
-
-  Future<void> migratePluginIdentities() async {
-    final permit = await _captureLibraryPermit();
-    await PluginIdentityMigration.run(
-      pluginCatalog
-          .where((item) => item.kind == 'provider')
-          .map((item) => item.contractManifest),
-      checkCurrent: () => _requireWorkspacePermit(permit, 'cloudLibrary'),
-    );
+    await _applyPendingLegacyLxSelection(permit);
   }
 
   Future<void> setPluginVariables(String id, Map<String, String> values) =>
@@ -772,7 +1161,7 @@ class RustBridge {
         ids.any((id) => !byId.containsKey(id))) {
       throw ArgumentError(tr("插件排序列表已变化"));
     }
-    if (_mutating) throw StateError(tr("插件操作正在进行"));
+    if (_mutating || _identityMigrating) throw StateError(tr("插件操作正在进行"));
     final previous = _installed;
     final previousCatalog = pluginCatalog;
     final previousPlatforms = platforms;
@@ -830,17 +1219,45 @@ class RustBridge {
     }
   }
 
-  Future<void> setPluginEnabled(String id, bool enabled) => _commit(
-    _installed,
-    bindings: enabled
-        ? _bindings
-        : _bindings
-              .where((b) => b.providerId != id && b.resolverId != id)
-              .toList(),
-    activation: {
-      'toggle': {'id': id, 'enabled': enabled},
-    },
-  );
+  Future<void> setPluginEnabled(String id, bool enabled) async {
+    final row = _installed.where((row) => row['id'] == id).firstOrNull;
+    if (enabled &&
+        row?['enabled'] == 'false' &&
+        row?['legacyLxSource'] != null) {
+      final permit = await _capturePluginPermit();
+      final converted = await callEntry('', '__pluginConvertLegacyLx', [
+        {
+          'source': row!['legacyLxSource'],
+          'id': row['legacyLxId'],
+          'name': row['name'],
+          'variables': jsonDecode(row['variables'] ?? '{}'),
+          'enabled': true,
+          'workspacePermit': ?permit,
+        },
+      ]) as Map;
+      _requirePluginPermit(permit);
+      await importPlugin(
+        row['name'] ?? id,
+        converted['source'] as String,
+        srcUrl: row['srcUrl'] ?? '',
+        expectedId: id,
+        workspacePermit: permit,
+        acquirePermit: false,
+      );
+    }
+    await _commit(
+      _installed,
+      bindings: enabled
+          ? _bindings
+          : _bindings
+                .where((b) => b.providerId != id && b.resolverId != id)
+                .toList(),
+      activation: {
+        'toggle': {'id': id, 'enabled': enabled},
+      },
+    );
+  }
+
   Future<void> removePlugin(String id) async {
     await removePlugins([id]);
   }
@@ -1519,7 +1936,8 @@ class RustBridge {
     Map<String, Object?> request, {
     Map<String, dynamic>? workspacePermit,
   }) {
-    if (_mutating) throw StateError('provider_context_changed');
+    if (_mutating || _identityMigrating)
+      throw StateError('provider_context_changed');
     final provider = pluginFor(platform);
     final resolver = resolverFor(platform);
     final boundMedia =

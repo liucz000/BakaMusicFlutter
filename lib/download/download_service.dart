@@ -414,6 +414,9 @@ class DownloadService {
   final Map<String, Map<String, dynamic>> _nativeJobs = {};
   final Map<String, Track> _liveTracks = {};
   bool _pumping = false;
+  bool _identityMigrationInProgress = false;
+  late final Future<void> Function(Map<String, String>)
+  _identityMigrationCallback;
   bool _closed = false;
   Future<void>? _dispatching;
   Timer? _retryWakeup;
@@ -636,6 +639,8 @@ class DownloadService {
     await service._ledger.send('open');
     await service._ledger.send('beginRestore');
     await service._restore();
+    service._identityMigrationCallback = service._migrateProviderIdentities;
+    bridge.migrateDownloadIdentities = service._identityMigrationCallback;
     bridge.catalogRevision.addListener(service._dependenciesChanged);
     onOwned?.call(service);
     service._notify();
@@ -676,6 +681,12 @@ class DownloadService {
   @visibleForTesting
   Future<void> closeForTesting() async {
     _closed = true;
+    if (identical(
+      _bridge.migrateDownloadIdentities,
+      _identityMigrationCallback,
+    )) {
+      _bridge.migrateDownloadIdentities = null;
+    }
     _workspaceSuspended = true;
     _retryWakeup?.cancel();
     _bridge.catalogRevision.removeListener(_dependenciesChanged);
@@ -909,8 +920,11 @@ class DownloadService {
     String? qualityLabel,
     bool publish = true,
   }) async {
-    if (_workspaceSuspended || (_workspaceManaged && !_workspace!.active))
+    if (_identityMigrationInProgress ||
+        _workspaceSuspended ||
+        (_workspaceManaged && !_workspace!.active)) {
       return false;
+    }
     final previous = _taskFor(
       track,
       kind: video ? 'video' : 'audio',
@@ -1394,8 +1408,96 @@ class DownloadService {
     }
   }
 
+  /// Refuse active writers before changing any durable owner. A stopped or
+  /// completed artifact keeps its task ID and original on-disk file association.
+  Future<void> _migrateProviderIdentities(Map<String, String> aliases) async {
+    if (_closed || _identityMigrationInProgress) {
+      throw StateError(tr('下载记录正在更新，请稍后重试'));
+    }
+    _identityMigrationInProgress = true;
+    _retryWakeup?.cancel();
+    try {
+      // A claim already in transport must settle before inspecting writers.
+      await _dispatching;
+      await _dependencyRechecks;
+      await _backgroundEventChain;
+      if (_running.any(
+        (id) => aliases.containsKey(_tasks[id]?.track.platform),
+      )) {
+        throw StateError(tr('请先暂停或取消此来源的下载，等待任务停止后重试'));
+      }
+      final legacyRecords = <Map<String, Object?>>[];
+      List<dynamic> legacy = _iosStorage?.restoredTasks ?? const [];
+      if (_iosStorage == null) {
+        final raw = (await SharedPreferences.getInstance()).getString(
+          _tasksPrefsKey,
+        );
+        if (raw != null) {
+          try {
+            final decoded = jsonDecode(raw);
+            if (decoded is List) legacy = decoded;
+          } on FormatException {
+            /* keep damaged recovery input untouched */
+          }
+        }
+      }
+      for (var index = 0; index < legacy.length; index++) {
+        try {
+          final old = DownloadTask.fromJson(
+            Map<String, dynamic>.from(legacy[index] as Map),
+            legacy: true,
+          );
+          final next = aliases[old.track.platform];
+          if (next == null) continue;
+          final track = Track.fromJson(
+            old.track.toPluginJson(),
+            platform: next,
+          );
+          legacyRecords.add({
+            'legacyId': '$index:${old.id}',
+            'oldProviderId': old.track.platform,
+            'job': _jobInput(
+              track,
+              quality: old.requestedQuality ?? old.quality,
+              video: old.isVideo,
+              qualityLabel: old.qualityLabel,
+              filePath: old.filePath,
+            ),
+            'phase': old.state.name,
+            'filePath': old.filePath,
+          });
+        } on FormatException {
+          /* preserve malformed legacy records */
+        } on TypeError {
+          /* preserve malformed legacy records */
+        } on ArgumentError {
+          /* preserve invalid typed IDs */
+        }
+      }
+      final result = await _ledger.send('migrateProviderIdentities', {
+        'aliases': aliases,
+        if (legacyRecords.isNotEmpty) 'legacyRecords': legacyRecords,
+      });
+      for (final entry in result['jobs'] as List) {
+        final job = Map<String, dynamic>.from(entry as Map);
+        _liveTracks.remove(job['taskId']);
+        _acceptJob(job);
+      }
+      _notify();
+    } on DownloadCoordinatorException catch (error) {
+      if (error.code == 'identity_migration_workers_active') {
+        throw StateError(tr('请先暂停或取消此来源的下载，等待任务停止后重试'));
+      }
+      rethrow;
+    } finally {
+      _identityMigrationInProgress = false;
+      _pump();
+    }
+  }
+
   void _pump() {
     if (_closed ||
+        _identityMigrationInProgress ||
         _workspaceStopFailed ||
         _pumping ||
         !_startQueue ||
@@ -1414,6 +1516,7 @@ class DownloadService {
 
   Future<void> _dispatchNative() async {
     while (!_closed &&
+        !_identityMigrationInProgress &&
         !_workspaceSuspended &&
         _running.length < maxConcurrent) {
       final claim = await _ledger.send('next');

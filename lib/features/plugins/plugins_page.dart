@@ -205,7 +205,89 @@ class _PluginsPageState extends State<PluginsPage> {
     );
   });
 
-  Future<void> _remove(String id, String name) async {
+  Future<void> _upgradeLegacy(Map<String, String> item) async {
+    final replacementId = item['replacementId'];
+    final targets = _bridge.pluginCatalog
+        .where(
+          (plugin) =>
+              plugin.kind == 'provider' &&
+              (replacementId == null || plugin.id == replacementId),
+        )
+        .toList();
+    if (targets.isEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(tr('先添加新版插件')),
+          content: Text(
+            replacementId == null
+                ? tr('请先添加对应的新版音乐插件，再回到旧插件选择“迁移到新版”。旧插件已停用，收藏和歌单仍然保留。')
+                : tr('上次迁移尚未完成。请重新添加并启用“{0}”，再继续迁移；关联记录将继续使用上次选择的插件。', [
+                    item['replacementName'] ?? replacementId,
+                  ]),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(tr('关闭')),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final targetId = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(tr('选择对应的新版插件')),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+            child: Text(
+              tr('请选择与“{0}”对应的音乐插件，收藏、歌单等记录会改用它。', [
+                item['name'] ?? item['id']!,
+              ]),
+            ),
+          ),
+          for (final target in targets)
+            SimpleDialogOption(
+              key: ValueKey('plugin-upgrade-target-${target.id}'),
+              onPressed: () => Navigator.pop(context, target.id),
+              child: Text(target.displayName),
+            ),
+        ],
+      ),
+    );
+    if (targetId == null || !mounted) return;
+    final target = targets.firstWhere((plugin) => plugin.id == targetId);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(tr('迁移到 {0}？', [target.displayName])),
+        content: Text(
+          tr(
+            '将“{0}”的收藏、歌单和其他关联记录迁移到所选插件。迁移成功后删除旧插件文件。若未完成，请保留旧插件并重试。请确认两个插件对应同一个音乐来源。',
+            [item['name'] ?? item['id']!],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(tr('取消')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr('确认迁移')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run(() => _bridge.migrateLegacyPlugin(item['id']!, targetId));
+  }
+
+  Future<void> _remove(String id, String name, {bool legacy = false}) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -224,7 +306,12 @@ class _PluginsPageState extends State<PluginsPage> {
         ],
       ),
     );
-    if (confirmed == true) await _run(() => _bridge.removePlugin(id));
+    if (confirmed == true) {
+      await _run(
+        () =>
+            legacy ? _bridge.removeLegacyPlugin(id) : _bridge.removePlugin(id),
+      );
+    }
   }
 
   List<Map<String, String>> get _selectedPlugins => _bridge.installedPlugins
@@ -650,7 +737,7 @@ class _PluginsPageState extends State<PluginsPage> {
               ),
               trailing: PopupMenuButton<String>(
                 enabled: !_busy,
-                tooltip: tr('选择解析器'),
+                tooltip: tr('选择LX解析'),
                 onSelected: (id) => _run(
                   () =>
                       _bridge.bindResolver(provider.id, id.isEmpty ? null : id),
@@ -703,10 +790,12 @@ class _PluginsPageState extends State<PluginsPage> {
   Widget _pluginCard(Map<String, String> item, int index) {
     final colors = Theme.of(context).colorScheme;
     final id = item['id']!;
-    final p = _bridge.installedPluginInfo(id);
-    final enabled = _optimisticEnabled[id] ?? (item['enabled'] != 'false');
+    final legacy = item['requiresUpgrade'] == 'true';
+    final p = legacy ? null : _bridge.installedPluginInfo(id);
+    final enabled =
+        !legacy && (_optimisticEnabled[id] ?? (item['enabled'] != 'false'));
     final isResolver = item['kind'] == 'resolver';
-    final name = p?.displayName ?? item['name']!;
+    final name = p?.displayName ?? item['name'] ?? id;
     return Container(
       margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
       padding: const EdgeInsets.fromLTRB(16, 16, 12, 14),
@@ -725,7 +814,7 @@ class _PluginsPageState extends State<PluginsPage> {
         children: [
           Row(
             children: [
-              if (_selecting)
+              if (_selecting && !legacy)
                 Semantics(
                   label: tr('选择 {0}', [name]),
                   checked: _selected.contains(id),
@@ -802,7 +891,8 @@ class _PluginsPageState extends State<PluginsPage> {
               Switch(
                 key: ValueKey('plugin-switch-$id'),
                 value: enabled,
-                onChanged: _busy || _selecting || _toggling.contains(id)
+                onChanged:
+                    legacy || _busy || _selecting || _toggling.contains(id)
                     ? null
                     : (v) => _togglePlugin(id, v),
               ),
@@ -822,7 +912,37 @@ class _PluginsPageState extends State<PluginsPage> {
                 ),
               ),
             ),
-          if (item['error']?.isNotEmpty ?? false)
+          if (legacy)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    tr(
+                      isResolver
+                          ? '旧版LX解析已停用。可尝试自动升级；升级完成后替换旧版本，失败时保留旧版本以便重试。'
+                          : '旧版插件已停用，收藏和歌单已保留。先添加对应的新版插件，再迁移关联记录。',
+                    ),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  TextButton.icon(
+                    key: ValueKey('plugin-upgrade-$id'),
+                    onPressed: _busy || _selecting
+                        ? null
+                        : () => isResolver
+                              ? _run(() => _bridge.upgradeLegacyLxPlugin(id))
+                              : _upgradeLegacy(item),
+                    icon: const Icon(Icons.upgrade_rounded),
+                    label: Text(tr(isResolver ? '自动升级LX解析' : '迁移到新版')),
+                  ),
+                ],
+              ),
+            ),
+          if (!legacy && (item['error']?.isNotEmpty ?? false))
             Padding(
               padding: const EdgeInsets.only(top: 10),
               child: Text(
@@ -837,7 +957,7 @@ class _PluginsPageState extends State<PluginsPage> {
             children: [
               ReorderableDragStartListener(
                 index: index,
-                enabled: !_busy && !_reordering && !_selecting,
+                enabled: !legacy && !_busy && !_reordering && !_selecting,
                 child: Tooltip(
                   message: tr("拖动排序"),
                   child: Padding(
@@ -849,7 +969,7 @@ class _PluginsPageState extends State<PluginsPage> {
               Expanded(
                 child: isResolver
                     ? Text(
-                        p?.sources.join(' · ') ?? tr("解析器"),
+                        p?.sources.join(' · ') ?? tr("LX解析"),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -902,7 +1022,7 @@ class _PluginsPageState extends State<PluginsPage> {
                     case 'config':
                       _variables(item, p!);
                     case 'remove':
-                      _remove(id, name);
+                      _remove(id, name, legacy: legacy);
                     case 'info':
                       showDialog<void>(
                         context: context,
@@ -911,7 +1031,36 @@ class _PluginsPageState extends State<PluginsPage> {
                           title: Text(name),
                           content: SingleChildScrollView(
                             child: SelectableText(
-                              '${item['srcUrl']!.isEmpty ? '本地导入' : item['srcUrl']}\n\n${p?.description ?? ''}',
+                              [
+                                name,
+                                isResolver ? tr('LX解析') : tr('音乐插件'),
+                                if ((p?.version ?? item['version'] ?? '')
+                                    .isNotEmpty)
+                                  tr('版本：{0}', [
+                                    p?.version ?? item['version']!,
+                                  ]),
+                                if ((p?.author ?? item['author'] ?? '')
+                                    .isNotEmpty)
+                                  tr('作者：{0}', [p?.author ?? item['author']!]),
+                                legacy
+                                    ? tr('已停用 · 待升级')
+                                    : enabled
+                                    ? tr('已启用')
+                                    : tr('已停用'),
+                                (item['srcUrl'] ?? '').isEmpty
+                                    ? tr('本地导入')
+                                    : item['srcUrl']!,
+                                if (p?.sources.isNotEmpty ?? false)
+                                  tr('支持来源：{0}', [p!.sources.join(' · ')]),
+                                if (p?.description.isNotEmpty ?? false)
+                                  p!.description,
+                                if (legacy)
+                                  tr(
+                                    isResolver
+                                        ? '旧版LX解析已停用。可尝试自动升级；升级完成后替换旧版本，失败时保留旧版本以便重试。'
+                                        : '添加对应的新版插件后，可在旧插件卡片迁移收藏、歌单和其他关联记录。',
+                                  ),
+                              ].join('\n\n'),
                             ),
                           ),
                           actions: [
@@ -926,7 +1075,7 @@ class _PluginsPageState extends State<PluginsPage> {
                 },
                 items: [
                   BakaMenuItem('info', tr("插件信息"), icon: Icons.info_outline),
-                  if (item['srcUrl']!.isNotEmpty)
+                  if (!legacy && (item['srcUrl']?.isNotEmpty ?? false))
                     BakaMenuItem(
                       'update',
                       tr("检查更新"),
@@ -1004,9 +1153,12 @@ class _PluginsPageState extends State<PluginsPage> {
             child: ValueListenableBuilder<int>(
               valueListenable: _bridge.catalogRevision,
               builder: (context, _, child) {
-                final installed = _bridge.installedPlugins;
+                final installed = [
+                  ..._bridge.installedPlugins,
+                  ..._bridge.legacyPlugins,
+                ];
                 final visible = installed
-                    .where((p) => p['kind'] == _sectionKind)
+                    .where((p) => (p['kind'] ?? 'provider') == _sectionKind)
                     .toList();
                 return CustomScrollView(
                   slivers: [
@@ -1033,7 +1185,7 @@ class _PluginsPageState extends State<PluginsPage> {
                               const SizedBox(height: 9),
                             ],
                             Text(
-                              tr("为每个音乐插件选择兼容的解析器，或使用插件自身音源。"),
+                              tr("为每个音乐插件选择兼容的LX解析，或使用插件自身音源。"),
                               style: TextStyle(
                                 fontSize: 13,
                                 height: 1.5,
@@ -1062,7 +1214,7 @@ class _PluginsPageState extends State<PluginsPage> {
                                   ButtonSegment(
                                     value: 'resolver',
                                     label: Text(
-                                      tr("解析器 {0}", [
+                                      tr("LX解析 {0}", [
                                         installed
                                             .where(
                                               (p) => p['kind'] == 'resolver',
@@ -1077,7 +1229,15 @@ class _PluginsPageState extends State<PluginsPage> {
                                     setState(() => _sectionKind = v.first),
                               ),
                             ),
-                            if (_selecting) _batchControls(visible),
+                            if (_selecting)
+                              _batchControls(
+                                visible
+                                    .where(
+                                      (item) =>
+                                          item['requiresUpgrade'] != 'true',
+                                    )
+                                    .toList(),
+                              ),
                           ],
                         ),
                       ),
@@ -1129,7 +1289,7 @@ class _PluginsPageState extends State<PluginsPage> {
                               const SizedBox(height: 18),
                               Text(
                                 _sectionKind == 'resolver'
-                                    ? tr("还没有 解析器")
+                                    ? tr("还没有LX解析")
                                     : tr("还没有音乐插件"),
                                 style: const TextStyle(
                                   fontSize: 17,
@@ -1166,9 +1326,24 @@ class _PluginsPageState extends State<PluginsPage> {
                         child: child,
                       ),
                       onReorderItem: (oldIndex, newIndex) =>
-                          _reorder(visible, oldIndex, newIndex),
+                          newIndex >=
+                              _bridge.installedPlugins
+                                  .where((item) => item['kind'] == _sectionKind)
+                                  .length
+                          ? Future<void>.value()
+                          : _reorder(
+                              visible
+                                  .where(
+                                    (item) => item['requiresUpgrade'] != 'true',
+                                  )
+                                  .toList(),
+                              oldIndex,
+                              newIndex,
+                            ),
                       itemBuilder: (context, i) => KeyedSubtree(
-                        key: ValueKey(visible[i]['id']),
+                        key: visible[i]['requiresUpgrade'] == 'true'
+                            ? ValueKey(('legacy', visible[i]['id']))
+                            : ValueKey(visible[i]['id']),
                         child: _pluginCard(visible[i], i),
                       ),
                     ),

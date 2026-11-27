@@ -40,6 +40,7 @@ class PlaybackStatePersistence with WidgetsBindingObserver {
   late final StreamSubscription<bool> _playingSubscription;
   Timer? _timer;
   Future<void> _tail = Future<void>.value();
+  Future<void> flush() => _tail;
 
   static Future<void> _writePreferences(String encoded) async {
     final prefs = await SharedPreferences.getInstance();

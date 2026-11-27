@@ -26,7 +26,7 @@ globalThis.__baka_v2_install = function (plugin, manifest) {
       if ((o.responseType === 'json' || (!o.responseType && r.kind === 'json')) && typeof body === 'string') body = JSON.parse(body);
       return {status:r.status,headers:r.headers,body};
     }}),
-    bytes: Object.freeze({encode:(value,encoding='utf8')=>__baka.bytes_encode(value,encoding),decode:(hex,encoding='utf8')=>__baka.bytes_decode(hex,encoding),decompress:(hex,format='zlib')=>{if(format!=='zlib')throw new Error('unsupported compression');return __baka.inflate_zlib(hex,false);}}),
+    bytes: Object.freeze({encode:(value,encoding='utf8')=>__baka.bytes_encode(value,encoding),decode:(hex,encoding='utf8')=>__baka.bytes_decode(hex,encoding),compress:(hex,format='zlib')=>{if(format!=='zlib')throw new Error('unsupported compression');return __baka.deflate_zlib(hex);},decompress:(hex,format='zlib')=>{if(format!=='zlib')throw new Error('unsupported compression');return __baka.inflate_zlib(hex,false);}}),
     text: Object.freeze({decodeHtml:value=>__baka.html_decode(value)}),
     crypto: Object.freeze({hash(algorithm,dataHex) { if (!['md5','sha1','sha256','sm3'].includes(algorithm)) throw new Error('unsupported hash'); return __baka[algorithm](dataHex); },hmacSha256:(keyHex,dataHex)=>__baka.hmac_sha256(keyHex,dataHex),randomBytes:n=>__baka.random_bytes(n),aesEncrypt:o=>aes('aes_encrypt',o),aesDecrypt:o=>aes('aes_decrypt',o)}),
     storage: Object.freeze({get:key=>storage('get',key),set:(key,value)=>{if(typeof value !== 'string') throw new Error('storage value must be a string');return storage('set',key,value);},remove:key=>storage('remove',key)}),

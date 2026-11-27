@@ -80,6 +80,28 @@ void main() {
   );
 
   test(
+    'automatic conversion never takes another installed package namespace',
+    () {
+      final public = _provider('cc.baka.qq', 'qq.v1');
+      final internal = _provider('lyra.mesh.qq', 'qq.v1');
+      expect(
+        PluginIdentityMigration.mapping(
+          [
+            {
+              'platform': public.id,
+              'metadata': {
+                'manifest': {'id': internal.id},
+              },
+            },
+          ],
+          [public, internal],
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
     'declared stable IDs migrate without depending on display or locator',
     () {
       final provider = _provider('org.example.catalog', 'protocol.v1');

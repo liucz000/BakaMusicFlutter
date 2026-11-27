@@ -200,6 +200,31 @@ impl Queues {
         let name = input["command"]
             .as_str()
             .ok_or("missing queue command name")?;
+        if name == "migrateProviderIdentities" {
+            let aliases = super::playback_queue::provider_aliases(input)?;
+            let active_changed = self.active.migrate_provider_identities(aliases);
+            let mut changed = active_changed;
+            if let Some(managed) = &mut self.managed {
+                for (index, draft) in managed.drafts.iter_mut().enumerate() {
+                    let updated = if index == managed.owner.index() {
+                        draft.queue = self.active.clone();
+                        active_changed
+                    } else {
+                        draft.queue.migrate_provider_identities(aliases)
+                    };
+                    if updated {
+                        draft.dirty = true;
+                        draft.checkpoint = Checkpoint::default();
+                    }
+                    changed |= updated;
+                }
+            } else if changed {
+                self.legacy_checkpoint = Checkpoint::default();
+            }
+            let mut state = self.snapshot()?;
+            state["identitiesChanged"] = json!(changed);
+            return Ok(state);
+        }
         if self.managed.is_none() {
             match name {
                 "queueRestore" => {

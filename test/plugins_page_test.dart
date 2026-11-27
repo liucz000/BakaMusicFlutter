@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -102,10 +104,20 @@ void main() {
             .onChanged,
         isNotNull,
       );
-      await tester.tap(find.text('解析器 1'));
+      await tester.tap(find.text('LX解析 1'));
       await tester.pumpAndSettle();
       expect(find.text('Metadata Resolver'), findsOneWidget);
       expect(find.text('Fixture details'), findsOneWidget);
+      await tester.tap(find.byTooltip('插件选项'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('插件信息'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('LX解析'), findsWidgets);
+      expect(find.textContaining('版本：1.2.0'), findsOneWidget);
+      expect(find.textContaining('作者：Baka'), findsOneWidget);
+      expect(find.textContaining('支持来源：qq.v1'), findsOneWidget);
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
       final before = tester.getTopLeft(find.text('1.2.0 · Baka · 已停用'));
       await tester.tap(
         find.byKey(const ValueKey('plugin-switch-test.resolver')),
@@ -156,9 +168,9 @@ void main() {
           const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
         );
         await tester.pumpAndSettle();
-        expect(find.byTooltip('选择解析器'), findsOneWidget);
+        expect(find.byTooltip('选择LX解析'), findsOneWidget);
         expect(bridge.resolverFor('cc.baka.qq')?.id, 'test.first');
-        await tester.tap(find.text('解析器 2'));
+        await tester.tap(find.text('LX解析 2'));
         await tester.pumpAndSettle();
         Switch control(String id) =>
             tester.widget<Switch>(find.byKey(ValueKey('plugin-switch-$id')));
@@ -181,6 +193,251 @@ void main() {
       },
     );
   }
+  for (final width in [320.0, 900.0]) {
+    testWidgets(
+      'legacy upgrade retains stopped card and asks for explicit target at $width',
+      (tester) async {
+        final bridge = RustBridge.instance;
+        await tester.runAsync(() async {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(
+            'plugins.sources.v1',
+            jsonEncode([
+              {
+                'platform': 'old-ui-install',
+                'name': 'Original.js',
+                'kind': 'musicfree',
+                'source': "module.exports={platform:'Old QQ'}",
+                'metadata': jsonEncode({'platform': 'QQ音乐', 'name': 'Old QQ'}),
+              },
+            ]),
+          );
+          await bridge.restorePlugins();
+        });
+        addTearDown(() async {
+          if (bridge.legacyPlugins.any(
+            (item) => item['id'] == 'old-ui-install',
+          )) {
+            await bridge.removeLegacyPlugin('old-ui-install');
+          }
+          await bridge.removePlugins(['test.ui-upgrade']);
+        });
+        tester.view.physicalSize = Size(width, 1200);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
+        );
+        await tester.pumpAndSettle();
+        expect(bridge.startupPluginError, isNull);
+        final upgrade = find.byKey(
+          const ValueKey('plugin-upgrade-old-ui-install'),
+        );
+        await tester.ensureVisible(upgrade);
+        await tester.pumpAndSettle();
+        final control = tester.widget<Switch>(
+          find.byKey(const ValueKey('plugin-switch-old-ui-install')),
+        );
+        expect(control.value, isFalse);
+        expect(control.onChanged, isNull);
+        await tester.tap(upgrade);
+        await tester.pumpAndSettle();
+        expect(find.text('先添加新版插件'), findsOneWidget);
+        await tester.tap(find.text('关闭'));
+        await tester.pumpAndSettle();
+        await tester.runAsync(
+          () => bridge.importPlugin(
+            'new.js',
+            _package('test.ui-upgrade', 'New QQ', 'provider'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(upgrade);
+        await tester.pumpAndSettle();
+        await tester.tap(upgrade);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('plugin-upgrade-target-test.ui-upgrade')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('迁移到 New QQ？'), findsOneWidget);
+        expect(bridge.legacyPlugins, hasLength(1));
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(bridge.legacyPlugins, hasLength(1));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('shared old and new IDs retain separate cards and metadata', (
+    tester,
+  ) async {
+    final bridge = RustBridge.instance;
+    await tester.runAsync(() async {
+      await bridge.importPlugin(
+        'same.js',
+        _package('test.ui-same', 'New installation', 'provider'),
+      );
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'plugins.sources.v1',
+        jsonEncode([
+          {
+            'platform': 'test.ui-same',
+            'name': 'Old installation',
+            'kind': 'musicfree',
+            'source': 'old',
+          },
+        ]),
+      );
+      await bridge.restorePlugins();
+    });
+    addTearDown(() async {
+      await bridge.removeLegacyPlugin('test.ui-same');
+      await bridge.removePlugin('test.ui-same');
+    });
+    tester.view.physicalSize = const Size(430, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('New installation'), findsOneWidget);
+    expect(find.text('Old installation'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('unfinished migration keeps its original replacement target', (
+    tester,
+  ) async {
+    final bridge = RustBridge.instance;
+    await tester.runAsync(() async {
+      await bridge.importPlugin(
+        'locked.js',
+        _package('test.ui-locked', 'Locked successor', 'provider'),
+      );
+      await bridge.importPlugin(
+        'other.js',
+        _package('test.ui-alternate', 'Other successor', 'provider'),
+      );
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'plugins.sources.v1',
+        jsonEncode([
+          {
+            'platform': 'old-locked-ui',
+            'name': 'Old provider',
+            'kind': 'musicfree',
+            'source': 'old',
+          },
+        ]),
+      );
+      await prefs.setString(
+        'plugins.replacements.v2',
+        jsonEncode({
+          'old-locked-ui': {'id': 'test.ui-locked', 'name': 'Locked successor'},
+        }),
+      );
+      await bridge.restorePlugins();
+    });
+    addTearDown(() async {
+      await bridge.removeLegacyPlugin('old-locked-ui');
+      await bridge.removePlugins(['test.ui-locked', 'test.ui-alternate']);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('plugins.replacements.v2');
+    });
+    tester.view.physicalSize = const Size(430, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
+    );
+    await tester.pumpAndSettle();
+    final upgrade = find.byKey(const ValueKey('plugin-upgrade-old-locked-ui'));
+    await tester.ensureVisible(upgrade);
+    await tester.pumpAndSettle();
+    await tester.tap(upgrade);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('plugin-upgrade-target-test.ui-locked')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('plugin-upgrade-target-test.ui-alternate')),
+      findsNothing,
+    );
+    Navigator.of(tester.element(find.byType(SimpleDialog))).pop();
+    await tester.pumpAndSettle();
+    await tester.runAsync(
+      () => bridge.setPluginEnabled('test.ui-locked', false),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(upgrade);
+    await tester.pumpAndSettle();
+    await tester.tap(upgrade);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('请重新添加并启用“Locked successor”'), findsOneWidget);
+    expect(find.byType(SimpleDialog), findsNothing);
+    expect(bridge.legacyPlugins.single['id'], 'old-locked-ui');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('legacy LX upgrade failure preserves the stopped installation', (
+    tester,
+  ) async {
+    final bridge = RustBridge.instance;
+    await tester.runAsync(() async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'plugins.sources.v1',
+        jsonEncode([
+          {
+            'platform': 'old-lx-ui',
+            'name': 'Old LX',
+            'kind': 'lx',
+            'source': 'this is not a valid LX script',
+          },
+        ]),
+      );
+      await bridge.restorePlugins();
+    });
+    addTearDown(() async {
+      if (bridge.legacyPlugins.any((item) => item['id'] == 'old-lx-ui')) {
+        await bridge.removeLegacyPlugin('old-lx-ui');
+      }
+    });
+    tester.view.physicalSize = const Size(430, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('LX解析 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Old LX'), findsOneWidget);
+    expect(find.text('自动升级LX解析'), findsOneWidget);
+    expect(find.text('迁移到新版'), findsNothing);
+    await tester.tap(find.text('自动升级LX解析'));
+    await _waitMutation(tester);
+    expect(bridge.legacyPlugins.single['id'], 'old-lx-ui');
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getString('plugins.sources.v1'),
+      contains('this is not a valid LX script'),
+    );
+    expect(find.text('Old LX'), findsOneWidget);
+    expect(
+      tester
+          .widget<Switch>(find.byKey(const ValueKey('plugin-switch-old-lx-ui')))
+          .onChanged,
+      isNull,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'legacy pasted imports fail without offering old execution modes',
     (tester) async {

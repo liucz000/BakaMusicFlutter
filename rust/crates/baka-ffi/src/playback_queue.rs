@@ -16,7 +16,74 @@ pub struct Queue {
     lyric_offsets: Arc<Vec<Value>>,
     lyric_sources: Arc<Vec<Value>>,
 }
+/// Alias evidence and installed-provider admission belong to the caller. Reject
+/// malformed destinations and local-library retargeting before any mutation.
+pub(super) fn provider_aliases(input: &Value) -> Result<&serde_json::Map<String, Value>, String> {
+    let aliases = input["aliases"]
+        .as_object()
+        .ok_or("invalid provider aliases")?;
+    for (old, target) in aliases {
+        if old.trim().is_empty()
+            || old == "__local_library__"
+            || target
+                .as_str()
+                .is_none_or(|id| !baka_core::plugin_contract::valid_package_id(id))
+        {
+            return Err("invalid provider alias identity".into());
+        }
+    }
+    Ok(aliases)
+}
+
+fn rewrite_provider_fields(value: &mut Value, aliases: &serde_json::Map<String, Value>) -> bool {
+    let mut changed = false;
+    match value {
+        Value::Array(values) => {
+            for value in values {
+                changed |= rewrite_provider_fields(value, aliases);
+            }
+        }
+        Value::Object(fields) => {
+            for (key, value) in fields.iter_mut() {
+                if matches!(
+                    key.as_str(),
+                    "platform" | "providerId" | "pluginId" | "pluginHash"
+                ) {
+                    if let Some(target) = value.as_str().and_then(|id| aliases.get(id)) {
+                        if value != target {
+                            *value = target.clone();
+                            changed = true;
+                        }
+                    }
+                } else {
+                    changed |= rewrite_provider_fields(value, aliases);
+                }
+            }
+        }
+        _ => {}
+    }
+    changed
+}
+
 impl Queue {
+    /// Change ownership only; retain exact queue/shuffle order and selection.
+    pub fn migrate_provider_identities(
+        &mut self,
+        aliases: &serde_json::Map<String, Value>,
+    ) -> bool {
+        let mut changed = false;
+        for values in [
+            &mut self.tracks,
+            &mut self.artwork_overrides,
+            &mut self.lyric_offsets,
+            &mut self.lyric_sources,
+        ] {
+            for value in Arc::make_mut(values) {
+                changed |= rewrite_provider_fields(value, aliases);
+            }
+        }
+        changed
+    }
     #[cfg(test)]
     pub fn stored(&self, position_ms: i64) -> Result<String, String> {
         self.stored_checkpoint(position_ms, None)
@@ -156,6 +223,13 @@ impl Queue {
             .ok_or("missing queue command name")?
         {
             "snapshot" => {}
+            "migrateProviderIdentities" => {
+                let aliases = provider_aliases(input)?;
+                let changed = self.migrate_provider_identities(aliases);
+                let mut state = self.snapshot("none", true);
+                state["identitiesChanged"] = json!(changed);
+                return Ok(state);
+            }
             "lyricSourceGet" => {
                 return Ok(
                     json!({"source": self.lyric_sources.iter().find(|v| v["platform"] == input["platform"] && v["id"] == input["id"]).map(|v| &v["source"])}),
@@ -467,6 +541,53 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identity_migration_preserves_order_typed_ids_and_overrides() {
+        let mut q = Queue::default();
+        q.command(&json!({"command":"restore","tracks":[
+            {"platform":"old","raw":{"id":7,"title":"old","url":"old","providerId":"old"}},
+            {"platform":"old","raw":{"id":"7"}}, {"platform":"other","raw":{"id":"old"}}
+        ],"index":1,"shuffle":true,"loopMode":"all",
+        "lyricOffsets":[{"platform":"old","id":7,"offsetMs":123}],
+        "artworkOverrides":[{"platform":"old","id":"7","artwork":"old"}],
+        "lyricSources":[{"platform":"old","id":7,"source":{"platform":"old","raw":{"id":"old"}}}]}))
+            .unwrap();
+        let order = q.order.clone();
+        let before = q.snapshot("none", true);
+        let input = json!({"command":"migrateProviderIdentities","aliases":{"old":"cc.baka.qq"}});
+        let state = q.command(&input).unwrap();
+        assert_eq!(state["action"], "none");
+        assert_eq!(state["identitiesChanged"], true);
+        assert!(Arc::ptr_eq(&order, &q.order));
+        for key in ["index", "shuffle", "loopMode", "nextIndex"] {
+            assert_eq!(state[key], before[key]);
+        }
+        assert_eq!(state["tracks"][0]["raw"]["id"], 7);
+        assert_eq!(state["tracks"][1]["raw"]["id"], "7");
+        assert_eq!(state["tracks"][0]["raw"]["title"], "old");
+        assert_eq!(state["tracks"][0]["raw"]["url"], "old");
+        assert_eq!(state["tracks"][0]["raw"]["providerId"], "cc.baka.qq");
+        assert_eq!(state["tracks"][2]["platform"], "other");
+        assert_eq!(state["lyricOffsetMs"], 0);
+        assert_eq!(state["lyricOffsets"][0]["platform"], "cc.baka.qq");
+        assert_eq!(state["artworkOverrides"][0]["platform"], "cc.baka.qq");
+        assert_eq!(state["lyricSources"][0]["source"]["platform"], "cc.baka.qq");
+        assert_eq!(state["lyricSources"][0]["source"]["raw"]["id"], "old");
+        assert_eq!(q.command(&input).unwrap()["identitiesChanged"], false);
+        let before = q.snapshot("none", true);
+        for aliases in [
+            json!({"cc.baka.qq":"bad id"}),
+            json!({"__local_library__":"cc.baka.qq"}),
+            json!({"old":3}),
+        ] {
+            assert!(
+                q.command(&json!({"command":"migrateProviderIdentities","aliases":aliases}))
+                    .is_err()
+            );
+            assert_eq!(q.snapshot("none", true), before);
+        }
+    }
 
     #[test]
     fn origin_modes_set_repeat_and_shuffle_together_without_changing_selection() {

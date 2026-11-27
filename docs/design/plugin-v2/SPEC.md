@@ -155,6 +155,7 @@ The only authoring surface is the `sdk` argument. It does not expose the V1 npm 
 | HTTP body | `responseType:'json'` returns parsed JSON; `'text'` returns string; `'bytes'` returns hex string |
 | `sdk.bytes.encode(value,encoding?)` | hex bytes from `utf8`/`utf-8` (default), `base64` or `hex` input |
 | `sdk.bytes.decode(dataHex,encoding?)` | text using `utf8` (default) or a supported encoding label such as `gb18030`; `base64` returns base64 and `hex` returns normalized hex |
+| `sdk.bytes.compress(dataHex,format?)` | compressed hex bytes; `zlib` only (default); input/output capped at 16 MiB |
 | `sdk.bytes.decompress(dataHex,format?)` | decompressed hex bytes; `zlib` only (default); output capped at 16 MiB |
 | `sdk.text.decodeHtml(value)` | decoded HTML entities; does not parse a DOM |
 | `sdk.crypto.hash(algorithm,dataHex)` | hex digest; `md5`, `sha1`, `sha256`, `sm3` |

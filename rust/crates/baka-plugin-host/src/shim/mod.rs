@@ -122,6 +122,12 @@ fn install_misc(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
         "deflate_zlib",
         Func::from(|ctx: Ctx<'_>, data: String| {
             use std::io::Write;
+            if data.len() > 32 * 1024 * 1024 {
+                return Err(Exception::throw_message(
+                    &ctx,
+                    "compression input exceeds 16 MiB",
+                ));
+            }
             let bytes =
                 hex::decode(data).map_err(|e| Exception::throw_message(&ctx, &e.to_string()))?;
             let mut encoder =
@@ -129,10 +135,16 @@ fn install_misc(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             encoder
                 .write_all(&bytes)
                 .map_err(|e| Exception::throw_message(&ctx, &e.to_string()))?;
-            encoder
+            let compressed = encoder
                 .finish()
-                .map(hex::encode)
-                .map_err(|e| Exception::throw_message(&ctx, &e.to_string()))
+                .map_err(|e| Exception::throw_message(&ctx, &e.to_string()))?;
+            if compressed.len() > 16 * 1024 * 1024 {
+                return Err(Exception::throw_message(
+                    &ctx,
+                    "compression output exceeds 16 MiB",
+                ));
+            }
+            Ok(hex::encode(compressed))
         }),
     )?;
     baka.set(

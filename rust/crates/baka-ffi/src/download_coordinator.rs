@@ -431,6 +431,7 @@ pub(crate) fn command(envelope: Value) -> Result<Value, String> {
             json!({"commandEpoch":next})
         }
         "import" => import(&tx, cmd)?,
+        "migrateProviderIdentities" => migrate_provider_identities(&tx, cmd)?,
         _ => return Err("unsupported_operation".into()),
     };
     out["version"] = 2.into();
@@ -611,7 +612,8 @@ fn event(tx: &Transaction<'_>, cmd: &Value) -> Result<Value, String> {
                 Some("provider" | "resolver" | "binding" | "capability")
             ) && other["phase"] == "queued"
                 && other["entity"]["providerId"] == job["entity"]["providerId"]
-                && (job["error"]["scope"] != "capability" || other["artifactKind"] == job["artifactKind"])
+                && (job["error"]["scope"] != "capability"
+                    || other["artifactKind"] == job["artifactKind"])
             {
                 other["phase"] = "blocked".into();
                 other["dependency"] = dep.clone();
@@ -723,6 +725,160 @@ fn import(tx: &Transaction<'_>, cmd: &Value) -> Result<Value, String> {
     }
     Ok(json!({"jobs":imported,"quarantined":quarantined}))
 }
+/// Explicit owner replacement retains task IDs, file paths and every artifact.
+/// Two jobs can gain the same request key: neither completed file is discarded.
+fn migrate_provider_identities(tx: &Transaction<'_>, cmd: &Value) -> Result<Value, String> {
+    let aliases = cmd["aliases"].as_object().ok_or("invalid_aliases")?;
+    for (old, target) in aliases {
+        let next = target
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or("invalid_aliases")?;
+        if old.is_empty() || (old != next && aliases.contains_key(next)) {
+            return Err("invalid_aliases".into());
+        }
+    }
+    let selected: Vec<_> = jobs(tx)?
+        .into_iter()
+        .filter(|job| {
+            job["entity"]["providerId"].as_str().is_some_and(|old| {
+                aliases
+                    .get(old)
+                    .and_then(Value::as_str)
+                    .is_some_and(|next| old != next)
+            })
+        })
+        .collect();
+    if selected.iter().any(|job| {
+        matches!(
+            job["phase"].as_str(),
+            Some("admitting" | "resolving" | "transferring" | "postprocessing")
+        ) || !job["drainingGeneration"].is_null()
+            || job["inFlight"] == true
+            || !job["lease"].is_null()
+    }) {
+        return Err("identity_migration_workers_active".into());
+    }
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS dl2_identity_backup (
+      task_id TEXT NOT NULL, old_provider TEXT NOT NULL, new_provider TEXT NOT NULL,
+      request_key TEXT NOT NULL, canonical TEXT NOT NULL, snapshot TEXT NOT NULL,
+      PRIMARY KEY(task_id,old_provider,new_provider))",
+    )
+    .map_err(err)?;
+    fn rewrite(value: &mut Value, old: &str, next: &str) {
+        match value {
+            Value::Object(fields) => {
+                for (key, value) in fields {
+                    if matches!(key.as_str(), "platform" | "providerId" | "pluginId")
+                        && value.as_str() == Some(old)
+                    {
+                        *value = next.into();
+                    } else {
+                        rewrite(value, old, next);
+                    }
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    rewrite(item, old, next);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut migrated = Vec::new();
+    for mut job in selected {
+        let old = string(&job["entity"], "providerId")?.to_owned();
+        let next = aliases[&old].as_str().ok_or("invalid_aliases")?;
+        tx.execute(
+            "INSERT OR IGNORE INTO dl2_identity_backup
+          SELECT id,?,?,request_key,canonical,snapshot FROM dl2_jobs WHERE id=?",
+            params![old, next, string(&job, "taskId")?],
+        )
+        .map_err(err)?;
+        job["entity"]["providerId"] = next.into();
+        rewrite(&mut job["track"], &old, next);
+        let identity =
+            ResourceIdentity::new(serde_json::from_value(job["entity"].clone()).map_err(err)?)
+                .map_err(err)?;
+        job["entity"] = serde_json::to_value(identity.entity()).map_err(err)?;
+        let kind = match string(&job, "artifactKind")? {
+            "audio" => DownloadRequestKind::Audio,
+            "video" => DownloadRequestKind::Video {
+                quality: string(&job["request"], "requestedQuality")?.to_owned(),
+            },
+            _ => return Err("invalid_artifactKind".into()),
+        };
+        bump(&mut job, "generation")?;
+        bump(&mut job, "revision")?;
+        job["operationSeq"] = "0".into();
+        tx.execute(
+            "UPDATE dl2_jobs SET request_key=?,canonical=?,snapshot=? WHERE id=?",
+            params![
+                identity.request_key(&kind),
+                identity.canonical_json(),
+                job.to_string(),
+                string(&job, "taskId")?
+            ],
+        )
+        .map_err(err)?;
+        migrated.push(job);
+    }
+    // The pre-V2 preference remains the recovery source. Only retry previously
+    // quarantined rows (or import unseen rows); admitted legacy receipts retain
+    // their mapping so retries never allocate a second job or lose a file.
+    if let Some(records) = cmd["legacyRecords"].as_array() {
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS dl2_identity_legacy_backup (
+          legacy TEXT NOT NULL, old_provider TEXT NOT NULL, new_provider TEXT NOT NULL,
+          original TEXT NOT NULL, job TEXT,
+          PRIMARY KEY(legacy,old_provider,new_provider))",
+        )
+        .map_err(err)?;
+        for record in records {
+            let old = string(record, "oldProviderId")?;
+            let next = aliases
+                .get(old)
+                .and_then(Value::as_str)
+                .ok_or("invalid_aliases")?;
+            if record["job"]["entity"]["providerId"] != next {
+                return Err("invalid_legacy_owner".into());
+            }
+            let legacy = string(record, "legacyId")?;
+            tx.execute("INSERT OR IGNORE INTO dl2_identity_legacy_backup
+              SELECT legacy,?,?,original,job FROM dl2_legacy WHERE run='download.tasks.v1' AND legacy=?",
+                params![old, next, legacy]).map_err(err)?;
+            tx.execute(
+                "DELETE FROM dl2_legacy WHERE run='download.tasks.v1' AND legacy=? AND job IS NULL",
+                [legacy],
+            )
+            .map_err(err)?;
+        }
+        let existing_ids: std::collections::HashSet<_> = jobs(tx)?
+            .into_iter()
+            .filter_map(|job| job["taskId"].as_str().map(str::to_owned))
+            .collect();
+        let recovered = import(
+            tx,
+            &json!({"migrationRunId":"download.tasks.v1","records":records}),
+        )?;
+        migrated.extend(
+            recovered["jobs"]
+                .as_array()
+                .ok_or("invalid_import_result")?
+                .iter()
+                .filter(|job| {
+                    job["taskId"]
+                        .as_str()
+                        .is_some_and(|id| !existing_ids.contains(id))
+                })
+                .cloned(),
+        );
+    }
+    Ok(json!({"jobs":migrated}))
+}
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -787,6 +943,108 @@ mod tests {
             self.call(json!({"op":"restore","ready":true})).unwrap();
         }
     }
+    #[test]
+    fn explicit_owner_migration_preserves_typed_jobs_files_and_retry() {
+        let mut f = Fixture::new();
+        let numeric = f.job(json!(7));
+        let text = f.job(json!("7"));
+        // Persist an already finished file association without touching its file.
+        {
+            let mut stores = STORES.get().unwrap().lock().unwrap();
+            let tx = stores.get_mut(&f.path).unwrap().transaction().unwrap();
+            let mut job = numeric.clone();
+            job["phase"] = "completed".into();
+            job["filePath"] = "untouched/song.flac".into();
+            job["track"]["platform"] = "org.example.music".into();
+            job["track"]["title"] = "org.example.music".into();
+            save(&tx, &job).unwrap();
+            tx.commit().unwrap();
+        }
+        let command =
+            json!({"op":"migrateProviderIdentities","aliases":{"org.example.music":"cc.baka.qq"}});
+        let changed = f.call(command.clone()).unwrap();
+        assert_eq!(changed["jobs"].as_array().unwrap().len(), 2);
+        let listed = f.exact(json!({"op":"list"})).unwrap();
+        let jobs = listed["jobs"].as_array().unwrap();
+        assert_eq!(jobs[0]["taskId"], numeric["taskId"]);
+        assert_eq!(jobs[1]["taskId"], text["taskId"]);
+        assert_eq!(jobs[0]["entity"]["id"], 7);
+        assert_eq!(jobs[1]["entity"]["id"], "7");
+        assert_eq!(jobs[0]["entity"]["providerId"], "cc.baka.qq");
+        assert_eq!(jobs[0]["track"]["platform"], "cc.baka.qq");
+        assert_eq!(jobs[0]["track"]["title"], "org.example.music");
+        assert_eq!(jobs[0]["filePath"], "untouched/song.flac");
+        assert_eq!(jobs[0]["generation"], "2");
+        assert_eq!(f.call(command).unwrap()["jobs"], json!([]));
+        let duplicate = f.call(json!({"op":"enqueue","job":{"entity":{"providerId":"cc.baka.qq","kind":"music","id":7},"artifactKind":"audio","request":{},"track":{}}})).unwrap();
+        assert_eq!(duplicate["job"]["taskId"], numeric["taskId"]);
+        let stores = STORES.get().unwrap().lock().unwrap();
+        let db = stores.get(&f.path).unwrap();
+        assert_eq!(
+            db.query_row("SELECT COUNT(*) FROM dl2_identity_backup", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+    }
+
+    #[test]
+    fn owner_migration_recovers_quarantined_legacy_receipt_once() {
+        let mut f = Fixture::new();
+        let old = json!({"legacyId":"0:old-job","job":{"entity":{"providerId":"QQ Music","kind":"music","id":7},"artifactKind":"audio","request":{},"track":{"id":7}},"phase":"completed","filePath":"original.mp3"});
+        let first = f
+            .call(
+                json!({"op":"import","migrationRunId":"download.tasks.v1","records":[old.clone()]}),
+            )
+            .unwrap();
+        assert_eq!(first["quarantined"], 1);
+        let mut converted = old;
+        converted["oldProviderId"] = "QQ Music".into();
+        converted["job"]["entity"]["providerId"] = "cc.baka.qq".into();
+        let command = json!({"op":"migrateProviderIdentities","aliases":{"QQ Music":"cc.baka.qq"},"legacyRecords":[converted]});
+        let changed = f.call(command.clone()).unwrap();
+        assert_eq!(changed["jobs"].as_array().unwrap().len(), 1);
+        assert_eq!(changed["jobs"][0]["filePath"], "original.mp3");
+        assert_eq!(changed["jobs"][0]["phase"], "completed");
+        let retried = f.call(command).unwrap();
+        assert_eq!(retried["jobs"], json!([]));
+        assert_eq!(
+            f.exact(json!({"op":"list"})).unwrap()["jobs"][0]["taskId"],
+            changed["jobs"][0]["taskId"]
+        );
+        let stores = STORES.get().unwrap().lock().unwrap();
+        let db = stores.get(&f.path).unwrap();
+        assert_eq!(
+            db.query_row("SELECT COUNT(*) FROM dl2_jobs", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            db.query_row("SELECT COUNT(*) FROM dl2_identity_legacy_backup", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+    }
+
+    #[test]
+    fn owner_migration_refuses_active_jobs_without_partial_updates() {
+        let mut f = Fixture::new();
+        let first = f.job(json!(7));
+        let second = f.job(json!("7"));
+        f.ready();
+        let active = f.call(json!({"op":"next"})).unwrap();
+        assert_eq!(active["job"]["taskId"], first["taskId"]);
+        assert_eq!(f.call(json!({"op":"migrateProviderIdentities","aliases":{"org.example.music":"cc.baka.qq"}})).unwrap_err(), "identity_migration_workers_active");
+        let listed = f.exact(json!({"op":"list"})).unwrap();
+        assert_eq!(
+            listed["jobs"][0]["entity"]["providerId"],
+            "org.example.music"
+        );
+        assert_eq!(listed["jobs"][1]["taskId"], second["taskId"]);
+        assert_eq!(listed["jobs"][1]["generation"], "1");
+    }
+
     #[test]
     fn durable_typed_identity_and_replay() {
         let mut f = Fixture::new();
@@ -985,7 +1243,9 @@ mod tests {
     fn provider_block_stops_bulk_and_new_jobs_until_dependency_changes() {
         let mut f = Fixture::new();
         f.job(json!(1));
-        for id in 2..=100 { f.job(json!(id)); }
+        for id in 2..=100 {
+            f.job(json!(id));
+        }
         f.ready();
         let first = f.call(json!({"op":"next"})).unwrap()["job"].clone();
         let blocked = f.call(json!({"op":"event","eventId":"block","taskId":first["taskId"],"generation":first["generation"],"operationSeq":first["operationSeq"],"phase":"blocked","error":{"code":"provider_missing","scope":"provider"},"dependency":{"key":"provider","revision":"old"}})).unwrap()["job"].clone();
@@ -1010,9 +1270,14 @@ mod tests {
         let claimed = f.call(json!({"op":"next"})).unwrap()["job"].clone();
         assert_eq!(claimed["taskId"], first["taskId"]);
         f.call(json!({"op":"event","eventId":"capability","taskId":claimed["taskId"],"generation":claimed["generation"],"operationSeq":claimed["operationSeq"],"phase":"blocked","error":{"code":"capability_missing","scope":"capability"},"dependency":{"key":"video","revision":"v1"}})).unwrap();
-        assert_eq!(f.call(json!({"op":"next"})).unwrap()["job"]["taskId"], audio["taskId"]);
+        assert_eq!(
+            f.call(json!({"op":"next"})).unwrap()["job"]["taskId"],
+            audio["taskId"]
+        );
         assert_eq!(f.job(json!(3))["phase"], "queued");
-        assert_eq!(f.call(json!({"op":"enqueue","job":video(3)})).unwrap()["job"]["phase"], "blocked");
+        assert_eq!(
+            f.call(json!({"op":"enqueue","job":video(3)})).unwrap()["job"]["phase"],
+            "blocked"
+        );
     }
-
 }

@@ -128,6 +128,12 @@ class LibraryImportResult {
 
 class LibraryService {
   static final listeningRevision = ValueNotifier<int>(0);
+  static void notifyPluginIdentitiesMigrated() {
+    _instance?.favoritesRevision.value++;
+    _instance?.playlistsRevision.value++;
+    listeningRevision.value++;
+  }
+
   LibraryService._(this._db) {
     LocalLibraryService.favoritesRevision.addListener(
       () => favoritesRevision.value++,
