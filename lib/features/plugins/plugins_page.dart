@@ -741,7 +741,7 @@ class _PluginsPageState extends State<PluginsPage> {
     }
   }
 
-  Widget _pluginCard(Map<String, String> item, int index) {
+  Widget _pluginItem(Map<String, String> item, int index) {
     final colors = Theme.of(context).colorScheme;
     final id = item['id']!;
     final legacy = item['requiresUpgrade'] == 'true';
@@ -752,17 +752,16 @@ class _PluginsPageState extends State<PluginsPage> {
     final name = p?.displayName ?? item['name'] ?? id;
     final selected = _selected.contains(id);
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-      padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
+      margin: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.fromLTRB(0, 12, 0, 8),
       decoration: BoxDecoration(
         color: selected
-            ? colors.primaryContainer.withValues(alpha: .42)
-            : colors.surfaceContainerLow.withValues(alpha: .82),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: selected
-              ? colors.primary.withValues(alpha: .5)
-              : colors.outlineVariant.withValues(alpha: .45),
+            ? colors.primary.withValues(alpha: .07)
+            : Colors.transparent,
+        border: Border(
+          bottom: BorderSide(
+            color: colors.outlineVariant.withValues(alpha: .35),
+          ),
         ),
       ),
       child: Column(
@@ -804,7 +803,7 @@ class _PluginsPageState extends State<PluginsPage> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 16,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -844,14 +843,8 @@ class _PluginsPageState extends State<PluginsPage> {
               child: TextButton.icon(
                 key: ValueKey('plugin-resolver-${p!.id}'),
                 style: TextButton.styleFrom(
-                  backgroundColor: colors.surfaceContainerHighest.withValues(
-                    alpha: .6,
-                  ),
-                  foregroundColor: colors.onSurface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  foregroundColor: colors.primary,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                   minimumSize: const Size(44, 44),
                 ),
                 onPressed: _busy || _selecting
@@ -867,7 +860,7 @@ class _PluginsPageState extends State<PluginsPage> {
             ),
           if (p?.description.isNotEmpty ?? false)
             Padding(
-              padding: const EdgeInsets.only(top: 12),
+              padding: const EdgeInsets.only(top: 4),
               child: Text(
                 p!.description,
                 maxLines: 2,
@@ -881,7 +874,7 @@ class _PluginsPageState extends State<PluginsPage> {
             ),
           if (legacy)
             Padding(
-              padding: const EdgeInsets.only(top: 12, bottom: 4),
+              padding: const EdgeInsets.only(top: 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -911,26 +904,12 @@ class _PluginsPageState extends State<PluginsPage> {
             ),
           if (!legacy && (item['error']?.isNotEmpty ?? false))
             Padding(
-              padding: const EdgeInsets.only(top: 10, bottom: 4),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 9,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.errorContainer.withValues(alpha: .65),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  item['error']!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: colors.onErrorContainer,
-                  ),
-                ),
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                item['error']!,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: colors.error),
               ),
             ),
           const SizedBox(height: 8),
@@ -1244,39 +1223,14 @@ class _PluginsPageState extends State<PluginsPage> {
                                   child: Padding(
                                     padding: EdgeInsets.fromLTRB(
                                       24,
-                                      compact ? 4 : 24,
+                                      compact ? 4 : 12,
                                       24,
-                                      16,
+                                      8,
                                     ),
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        if (!compact && !_selecting) ...[
-                                          Text(
-                                            (_sectionKind == 'resolver'
-                                                ? tr('LX解析')
-                                                : tr('你的音乐来源')),
-                                            style: const TextStyle(
-                                              fontSize: 26,
-                                              height: 1.2,
-                                              fontWeight: FontWeight.w800,
-                                              letterSpacing: -.6,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 10),
-                                          Text(
-                                            (_sectionKind == 'resolver'
-                                                ? tr('为已有的音乐来源添加播放解析')
-                                                : tr('添加音乐来源，选择喜欢的播放解析。')),
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              height: 1.5,
-                                              color: colors.onSurfaceVariant,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 20),
-                                        ],
                                         SizedBox(
                                           width: double.infinity,
                                           child: SegmentedButton<String>(
@@ -1315,17 +1269,6 @@ class _PluginsPageState extends State<PluginsPage> {
                                             onSelectionChanged: (v) => setState(
                                               () => _sectionKind = v.first,
                                             ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 14),
-                                        Text(
-                                          _sectionKind == 'resolver'
-                                              ? tr('为已有音乐来源提供播放解析，可在音乐插件中选择。')
-                                              : tr('搜索歌曲、浏览歌单，从这里开始。'),
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            height: 1.5,
-                                            color: colors.onSurfaceVariant,
                                           ),
                                         ),
                                       ],
@@ -1398,7 +1341,13 @@ class _PluginsPageState extends State<PluginsPage> {
                                   itemCount: visible.length,
                                   proxyDecorator: (child, index, animation) =>
                                       Material(
-                                        color: colors.surfaceContainerLow,
+                                        color: colors.surface,
+                                        elevation: 2,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                        ),
                                         child: child,
                                       ),
                                   onReorderItem: (oldIndex, newIndex) =>
@@ -1413,7 +1362,7 @@ class _PluginsPageState extends State<PluginsPage> {
                                     key: visible[i]['requiresUpgrade'] == 'true'
                                         ? ValueKey(('legacy', visible[i]['id']))
                                         : ValueKey(visible[i]['id']),
-                                    child: _pluginCard(visible[i], i),
+                                    child: _pluginItem(visible[i], i),
                                   ),
                                 ),
                                 SliverToBoxAdapter(

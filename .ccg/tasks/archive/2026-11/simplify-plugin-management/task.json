@@ -1,0 +1,12 @@
+{
+  "id": "simplify-plugin-management",
+  "title": "Simplify plugin management page visual hierarchy",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived",
+  "createdAt": "2026-11-27T17:50:38.7546240Z",
+  "branch": "main"
+}
