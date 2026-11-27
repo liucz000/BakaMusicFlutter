@@ -1,0 +1,15 @@
+{
+  "id": "fix-backup-plugin-v2-null",
+  "title": "修复本地与 WebDAV 备份导出空值异常",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "flutter",
+  "currentPhase": "completed",
+  "nextAction": "Archived; Android/iOS manual validation remains separate from host regression evidence",
+  "createdAt": "2026-11-27T20:47:32.8304749Z",
+  "branch": "main",
+  "completedAt": "2026-11-27T20:56:38.9793045Z",
+  "implementationCommit": "e9172b6",
+  "validation": "43 related tests passed; both randomized Settings export tests passed; analyzer: existing import deprecation info only"
+}
