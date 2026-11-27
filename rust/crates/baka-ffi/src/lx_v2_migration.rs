@@ -19,6 +19,109 @@ fn header(source: &str, key: &str) -> Option<String> {
             .then(|| value.trim().to_owned())
     })
 }
+
+fn marked_source(source: &str) -> Option<&str> {
+    let normalized = source.trim_start_matches('\u{feff}').trim_start();
+    normalized
+        .starts_with("// @baka-provider")
+        .then_some(normalized)
+}
+
+/// Prepare imports without weakening the runtime's V2-only admission contract.
+/// Marked packages stay V2 even when malformed or explicitly imported as LX.
+pub(super) async fn prepare_import(
+    request: &Value,
+    network: PluginNetwork,
+    lease: &Lease,
+) -> Result<Value, String> {
+    let source = request["source"]
+        .as_str()
+        .ok_or("plugin_import_missing_source")?;
+    if source.len() > MAX_SOURCE {
+        return Err("Plugin exceeds 5 MB".into());
+    }
+    let kind = request["kind"].as_str().unwrap_or("auto");
+    if !matches!(kind, "auto" | "v2" | "lx") {
+        return Err("plugin_import_invalid_kind".into());
+    }
+    if let Some(source) = marked_source(source) {
+        return Ok(json!({"source":source}));
+    }
+    if kind == "v2" {
+        return Err("V2 plugins must begin with // @baka-provider 2".into());
+    }
+    if kind == "auto"
+        && ![
+            "lx.",
+            "window.lx",
+            "globalThis.lx",
+            "EVENT_NAMES",
+            "currentScriptInfo",
+        ]
+        .iter()
+        .any(|hint| source.contains(hint))
+        && header(source, "name").is_none()
+    {
+        return Err(
+            "Cannot detect plugin format; select LX to import an obfuscated LX script".into(),
+        );
+    }
+    let explicit_id = request["id"].as_str().filter(|id| !id.trim().is_empty());
+    let script_name = header(source, "name");
+    let effective_name = script_name.as_deref().or_else(|| {
+        request["name"]
+            .as_str()
+            .filter(|value| !value.trim().is_empty())
+    });
+    let default_identity = script_name
+        .as_ref()
+        .map(|name| format!("lx:name:{name}"))
+        .or_else(|| {
+            request["locator"]
+                .as_str()
+                .filter(|value| !value.trim().is_empty())
+                .map(|value| format!("lx:locator:{value}"))
+        })
+        .or_else(|| {
+            request["name"]
+                .as_str()
+                .filter(|value| !value.trim().is_empty())
+                .map(|value| format!("lx:name:{value}"))
+        });
+    let installed = if explicit_id.is_none() {
+        request["installedLx"].as_array().and_then(|installed| {
+            installed.iter().find(|candidate| {
+                (effective_name.is_some_and(|name| candidate["name"].as_str() == Some(name))
+                    || default_identity
+                        .as_deref()
+                        .is_some_and(|identity| candidate["id"].as_str() == Some(identity)))
+                    && candidate["id"]
+                        .as_str()
+                        .is_some_and(|id| !id.trim().is_empty())
+            })
+        })
+    } else {
+        None
+    };
+    let identity = explicit_id
+        .or_else(|| installed.and_then(|candidate| candidate["id"].as_str()))
+        .map(str::to_owned)
+        .or(default_identity)
+        .ok_or("LX import requires a name or source location")?;
+    let mut conversion_request = request.clone();
+    conversion_request["id"] = json!(identity);
+    if let Some(installed) = installed {
+        for key in ["enabled", "variables"] {
+            if let Some(value) = installed.get(key) {
+                conversion_request[key] = value.clone();
+            }
+        }
+    }
+    let converted = convert(&conversion_request, network, lease).await?;
+    Ok(json!({"source":converted["source"],"id":converted["id"],
+        "originalId":converted["conversion"]["originalId"],"manifest":converted["manifest"]}))
+}
+
 fn generated(
     request: &Value,
     sources: Vec<String>,
@@ -36,7 +139,7 @@ fn generated(
     if original.len() > MAX_SOURCE {
         return Err("LX source exceeds 5 MB".into());
     }
-    if original.lines().next() == Some("// @baka-provider 2") {
+    if marked_source(original).is_some() {
         return Err("lx_conversion_already_v2".into());
     }
     let identity = request["id"]
@@ -173,6 +276,10 @@ mod tests {
         let owner = Arc::new(crate::plugin_lifecycle::Owner::default());
         super::convert(request, network, &owner.capture()?).await
     }
+    async fn prepare(request: Value) -> Result<Value, String> {
+        let owner = Arc::new(crate::plugin_lifecycle::Owner::default());
+        prepare_import(&request, Default::default(), &owner.capture()?).await
+    }
     const ORIGINAL: &str = r#"/**
  * @name Original LX fixture
  * @author Original contributor
@@ -186,6 +293,155 @@ mod tests {
  });
  await send(EVENT_NAMES.inited,{sources:{tx:{type:'music',actions:['musicUrl'],qualitys:['128k','flac']}}});
 })();"#;
+    #[tokio::test]
+    async fn prepare_keeps_marked_v2_out_of_lx_conversion_even_when_invalid() {
+        for kind in ["auto", "v2", "lx"] {
+            for source in [
+                "// @baka-provider 2\nmodule.exports={};",
+                "// @baka-provider 2\nconst = ; // lx.",
+                "// @baka-provider 3\nconst = ; // lx.",
+            ] {
+                let result =
+                    prepare(json!({"source":format!("\u{feff} \r\n{source}"),"kind":kind}))
+                        .await
+                        .unwrap();
+                assert_eq!(result, json!({"source":source}));
+                assert!(generated(&json!({"source":source,"id":"old"}), vec![], vec![]).is_err());
+            }
+        }
+        assert!(
+            prepare(json!({"source":ORIGINAL,"kind":"v2"}))
+                .await
+                .unwrap_err()
+                .contains("V2")
+        );
+    }
+
+    #[tokio::test]
+    async fn prepare_requires_detection_or_explicit_lx_for_obfuscated_source() {
+        let obfuscated = "globalThis['l'+'x']['on']('request',()=> 'https://fixture.invalid/ok');globalThis['l'+'x']['send']('inited',{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});";
+        let mut request = json!({"source":obfuscated,"name":"hidden.js","kind":"auto"});
+        assert!(
+            prepare(request.clone())
+                .await
+                .unwrap_err()
+                .starts_with("Cannot detect plugin format; select LX")
+        );
+        request["kind"] = json!("lx");
+        let converted = prepare(request).await.unwrap();
+        assert_eq!(converted["originalId"], "lx:name:hidden.js");
+        assert!(
+            converted["source"]
+                .as_str()
+                .unwrap()
+                .starts_with("// @baka-provider 2\n")
+        );
+        assert!(
+            prepare(json!({"source":"throw Error('unknown')","name":"unknown.js"}))
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn prepare_named_lx_identity_survives_filename_and_locator_changes() {
+        let first = prepare(json!({"source":format!("\u{feff}  {ORIGINAL}"),"name":"before.js","locator":"/before.js"})).await.unwrap();
+        let renamed = prepare(json!({"source":ORIGINAL,"name":"after.js","locator":"https://fixture.invalid/after.js"})).await.unwrap();
+        assert_eq!(first["id"], renamed["id"]);
+        assert_eq!(first["originalId"], "lx:name:Original LX fixture");
+        let existing = prepare(json!({"source":ORIGINAL,"id":"installed-before-upgrade"}))
+            .await
+            .unwrap();
+        assert_eq!(existing["originalId"], "installed-before-upgrade");
+        let update = prepare(json!({"source":ORIGINAL.replace("Original LX fixture", "Updated title"),"id":existing["id"]})).await.unwrap();
+        assert_eq!(existing["id"], update["id"]);
+    }
+
+    #[tokio::test]
+    async fn prepare_detects_historical_hints_and_header_and_uses_locator_fallback() {
+        for hint in [
+            "lx.",
+            "window.lx",
+            "globalThis.lx",
+            "EVENT_NAMES",
+            "currentScriptInfo",
+            "/** @name Header fixture */",
+        ] {
+            let source = if hint.starts_with("/**") {
+                hint.to_owned()
+            } else {
+                format!("// {hint}")
+            };
+            let result = prepare(json!({"source":format!("{source}\nthrow Error('disabled')"),"locator":"/fixture.js","enabled":false})).await.unwrap();
+            if hint.starts_with("/**") {
+                assert_eq!(result["originalId"], "lx:name:Header fixture");
+            } else {
+                assert_eq!(result["originalId"], "lx:locator:/fixture.js");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn prepare_matches_installed_name_before_executing_disabled_source() {
+        let installed = json!([{"id":"legacy-installed-id","name":"Original LX fixture","enabled":false,"variables":{"retained":true}}]);
+        let source = "/** @name Original LX fixture */\nthrow Error('must not initialize disabled installation');";
+        let prepared = prepare(
+            json!({"source":source,"name":"renamed.js","installedLx":installed,"enabled":true}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(prepared["originalId"], "legacy-installed-id");
+        assert_eq!(
+            prepared["manifest"]["conversion"]["initializationVerified"],
+            false
+        );
+        let explicit =
+            prepare(json!({"source":ORIGINAL,"id":"explicit-wins","installedLx":installed}))
+                .await
+                .unwrap();
+        assert_eq!(explicit["originalId"], "explicit-wins");
+        assert_eq!(
+            explicit["manifest"]["conversion"]["initializationVerified"],
+            true
+        );
+    }
+
+    #[tokio::test]
+    async fn prepare_matches_headerless_locator_or_filename_and_retains_variables() {
+        for (id, name) in [
+            ("lx:locator:/fixture.js", "old.js"),
+            ("old-id", "renamed.js"),
+        ] {
+            let mut installed =
+                json!([{"id":id,"name":name,"enabled":false,"variables":{"retained":true}}]);
+            let disabled = prepare(json!({
+                "source":"// lx.\nthrow Error('must not initialize disabled installation')",
+                "name":"renamed.js","locator":"/fixture.js","enabled":true,
+                "variables":{"retained":false},"installedLx":installed
+            }))
+            .await
+            .unwrap();
+            assert_eq!(disabled["originalId"], id);
+            assert_eq!(
+                disabled["manifest"]["conversion"]["initializationVerified"],
+                false
+            );
+            installed[0]["enabled"] = json!(true);
+            let source = "if(env.retained!==true)throw Error('installed variables lost');lx.on('request',()=>null);lx.send('inited',{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});";
+            let enabled = prepare(json!({
+                "source":source,"name":"renamed.js","locator":"/fixture.js","enabled":false,
+                "variables":{"retained":false},"installedLx":installed
+            }))
+            .await
+            .unwrap();
+            assert_eq!(enabled["id"], disabled["id"]);
+            assert_eq!(
+                enabled["manifest"]["conversion"]["initializationVerified"],
+                true
+            );
+        }
+    }
+
     #[test]
     fn lx_display_version_is_retained_without_weakening_runtime_semver() {
         for version in ["v3.2 beta", "2026-11-28", "3.2.1"] {

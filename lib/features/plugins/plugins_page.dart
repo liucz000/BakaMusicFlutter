@@ -29,7 +29,6 @@ class PluginsPage extends StatefulWidget {
 
 class _PluginsPageState extends State<PluginsPage> {
   final _input = TextEditingController();
-  final _code = TextEditingController();
   final _bridge = RustBridge.instance;
   bool _busy = false;
   bool _reordering = false;
@@ -58,7 +57,6 @@ class _PluginsPageState extends State<PluginsPage> {
       _drainExternalPlugins,
     );
     _input.dispose();
-    _code.dispose();
     super.dispose();
   }
 
@@ -118,7 +116,12 @@ class _PluginsPageState extends State<PluginsPage> {
         }
         try {
           final source = await File(document.path).readAsString();
+          final previous = {
+            for (final item in _bridge.installedPlugins)
+              item['id']: item['source'],
+          };
           await _bridge.importPluginContent(document.name, source);
+          _showImportedSection(previous);
           await document.delete();
           if (mounted) {
             ScaffoldMessenger.of(context)
@@ -158,22 +161,27 @@ class _PluginsPageState extends State<PluginsPage> {
     }
   }
 
+  String _importKind = 'auto';
+
   Future<void> _import() => _run(() async {
+    final previous = {
+      for (final item in _bridge.installedPlugins) item['id']: item['source'],
+    };
     // Clipboard URLs may carry a BOM; stripping it prevents falling through
     // to File.length(), which produces a misleading PathNotFoundException.
     final input = _input.text.replaceFirst('\uFEFF', '').trim();
-    if (_code.text.trim().isNotEmpty) {
-      await _bridge.importPluginContent(
-        input.isEmpty ? 'plugin.js' : input,
-        _code.text,
-      );
-      _code.clear();
-    } else if (_isRemotePluginUrl(input)) {
-      final result = await _bridge.reloadPluginsFromUrls([input]);
+    if (_isRemotePluginUrl(input)) {
+      final result = await _bridge.reloadPluginsFromUrls([
+        input,
+      ], kind: _importKind);
+      _showImportedSection(previous, kind: _importKind);
       if (result.failures.isNotEmpty) {
         throw StateError(result.failures.join('\n'));
       }
     } else {
+      if (input.isEmpty) {
+        throw FormatException(tr('请输入插件地址或选择本地文件。'));
+      }
       final file = File(input);
       if (await file.length() > 5 * 1024 * 1024) {
         throw FormatException(tr("插件超过 5 MB"));
@@ -181,9 +189,30 @@ class _PluginsPageState extends State<PluginsPage> {
       await _bridge.importPluginContent(
         file.uri.pathSegments.last,
         await file.readAsString(),
+        kind: _importKind,
       );
     }
+    _showImportedSection(previous, kind: _importKind);
   });
+
+  void _showImportedSection(
+    Map<String?, String?> previous, {
+    String kind = 'auto',
+  }) {
+    if (!mounted) return;
+    final changed = _bridge.installedPlugins.where(
+      (item) =>
+          !previous.containsKey(item['id']) ||
+          previous[item['id']] != item['source'],
+    );
+    if (changed.any((item) => item['kind'] == 'resolver')) {
+      setState(() => _sectionKind = 'resolver');
+    } else if (changed.any((item) => item['kind'] == 'provider')) {
+      setState(() => _sectionKind = 'provider');
+    } else if (kind == 'lx') {
+      setState(() => _sectionKind = 'resolver');
+    }
+  }
 
   bool _isRemotePluginUrl(String value) {
     final uri = Uri.tryParse(value);
@@ -193,6 +222,9 @@ class _PluginsPageState extends State<PluginsPage> {
   }
 
   Future<void> _pick() => _run(() async {
+    final previous = {
+      for (final item in _bridge.installedPlugins) item['id']: item['source'],
+    };
     final channel = const MethodChannel('cc.baka.music/documents');
     final info = await channel.invokeMapMethod<String, dynamic>(
       'downloadStorageInfo',
@@ -202,10 +234,16 @@ class _PluginsPageState extends State<PluginsPage> {
         !await Permission.storage.request().isGranted) {
       throw StateError(tr("请授予存储访问权限后重试"));
     }
-    await importLocalPlugins(
-      channel: channel,
-      importPlugin: (name, source) => _bridge.importPluginContent(name, source),
-    );
+    try {
+      await importLocalPlugins(
+        channel: channel,
+        importPlugin: (name, source) =>
+            _bridge.importPluginContent(name, source, kind: _importKind),
+      );
+    } finally {
+      // A multi-file import can install valid sources before reporting failures.
+      _showImportedSection(previous);
+    }
   });
 
   Future<void> _upgradeLegacy(Map<String, String> item) async {
@@ -578,8 +616,8 @@ class _PluginsPageState extends State<PluginsPage> {
   String _sectionKind = 'provider';
 
   Future<void> _showImport() async {
-    var mode = 0;
     var working = false;
+    _message = null;
     await showAdaptiveSheet<void>(
       context,
       builder: (sheetContext) => StatefulBuilder(
@@ -600,51 +638,83 @@ class _PluginsPageState extends State<PluginsPage> {
                 const SizedBox(height: 12),
                 Text(tr('导入你信任的插件，扩展音乐来源。')),
                 const SizedBox(height: 20),
-                SegmentedButton<int>(
-                  segments: [
-                    ButtonSegment(value: 0, label: Text(tr('链接 / 订阅'))),
-                    ButtonSegment(value: 1, label: Text(tr('粘贴代码'))),
-                  ],
-                  selected: {mode},
-                  onSelectionChanged: working
-                      ? null
-                      : (value) => update(() => mode = value.first),
-                ),
-                const SizedBox(height: 16),
                 TextField(
+                  key: const ValueKey('plugin-import-input'),
                   controller: _input,
                   enabled: !working,
                   decoration: InputDecoration(
-                    labelText: mode == 0 ? tr('插件或订阅地址') : tr('脚本名称'),
+                    labelText: tr('插件或订阅地址'),
                     border: const OutlineInputBorder(),
                   ),
                 ),
-                if (mode == 1) ...[
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _code,
-                    enabled: !working,
-                    minLines: 5,
-                    maxLines: 8,
-                    decoration: const InputDecoration(
-                      labelText: 'JavaScript',
-                      border: OutlineInputBorder(),
+                const SizedBox(height: 16),
+                BakaMenu<String>(
+                  key: const ValueKey('plugin-import-kind'),
+                  tooltip: tr('插件类型'),
+                  selected: _importKind,
+                  enabled: !working,
+                  items: [
+                    BakaMenuItem(
+                      'auto',
+                      tr('自动识别'),
+                      icon: Icons.auto_awesome_outlined,
+                    ),
+                    BakaMenuItem('v2', 'V2', icon: Icons.extension_outlined),
+                    BakaMenuItem(
+                      'lx',
+                      tr('LX 音源'),
+                      icon: Icons.graphic_eq_rounded,
+                    ),
+                  ],
+                  onSelected: (value) => update(() {
+                    _importKind = value;
+                    _message = null;
+                  }),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.extension_outlined, size: 20),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text(tr('插件类型'))),
+                        Text(
+                          {
+                            'auto': tr('自动识别'),
+                            'v2': 'V2',
+                            'lx': tr('LX 音源'),
+                          }[_importKind]!,
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(Icons.expand_more, size: 18),
+                      ],
                     ),
                   ),
-                ],
+                ),
+                if (_message != null &&
+                    _message != '操作完成' &&
+                    _importKind == 'auto')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(tr('请选择插件类型后重新导入。')),
+                  ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
+                  key: const ValueKey('plugin-import-submit'),
                   onPressed: working
                       ? null
                       : () async {
                           update(() => working = true);
-                          if (mode == 0) _code.clear();
                           await _import();
                           if (!sheetContext.mounted) return;
                           update(() => working = false);
                           if (_message == '操作完成') Navigator.pop(sheetContext);
                         },
-                  icon: const Icon(Icons.add_rounded),
+                  icon: working
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.add_rounded),
                   label: Text(tr(working ? '正在导入…' : '导入插件')),
                 ),
                 if (Platform.isAndroid)

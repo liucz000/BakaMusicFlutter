@@ -1151,6 +1151,15 @@ unsafe fn call_impl(
         engine.playback.invalidate();
         return to_c_string("null".into());
     }
+    if entry == "__pluginPrepareImport" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("plugin_import_invalid_envelope".into());
+        }
+        let request = &args[0];
+        let lease = plugin_registry_lease(engine, request)?;
+        let prepared = engine.rt.block_on(lx_v2_migration::prepare_import(request, engine.plugin_network.clone(), &lease))?;
+        return lease.publish(|| to_c_string(prepared.to_string()));
+    }
     if entry == "__pluginConvertLegacyLx" {
         if !platform.is_empty() || args.len() != 1 {
             return Err("lx_conversion_invalid_envelope".into());

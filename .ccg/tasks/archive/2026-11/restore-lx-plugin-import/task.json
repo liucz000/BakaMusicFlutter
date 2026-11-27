@@ -1,0 +1,11 @@
+{
+  "id": "restore-lx-plugin-import",
+  "title": "恢复 LX 插件识别、导入面板与导入更新流程",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "plugins",
+  "currentPhase": "completed",
+  "nextAction": "已归档；手机导入接收器按设计另行实现",
+  "createdAt": "2026-11-28T00:00:00Z"
+}

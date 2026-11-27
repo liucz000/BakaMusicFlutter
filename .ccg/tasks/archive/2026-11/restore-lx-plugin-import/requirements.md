@@ -1,0 +1,2 @@
+# Requirements
+Restore LX script import and the historical import panel options using commit history. Support file, paste, URL, subscription and external-document recognition while preserving V2 validation/runtime. Reuse the Rust LX converter, preserve resolver bindings and update identity. Do not include pre-existing data migration changes in the commit. External Claude is disabled by user instruction.

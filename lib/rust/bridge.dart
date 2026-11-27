@@ -1047,10 +1047,14 @@ class RustBridge {
   }
 
   /// Import a selected/pasted document by content, including subscriptions.
-  Future<void> importPluginContent(String name, String source) async {
+  Future<void> importPluginContent(
+    String name,
+    String source, {
+    String kind = 'auto',
+  }) async {
     final entries = pluginSubscriptionEntries(source);
     if (entries == null) {
-      await importPlugin(name, source.replaceFirst('\uFEFF', ''));
+      await importPlugin(name, source.replaceFirst('\uFEFF', ''), kind: kind);
       return;
     }
     final urls = <String>[];
@@ -1066,7 +1070,7 @@ class RustBridge {
       }
       urls.add(uri.toString());
     }
-    final result = await reloadPluginsFromUrls(urls);
+    final result = await reloadPluginsFromUrls(urls, kind: kind);
     if (result.failures.isNotEmpty) {
       throw StateError(result.failures.join('\n'));
     }
@@ -1083,6 +1087,7 @@ class RustBridge {
     String? initialVariables,
     bool initialEnabled = true,
     String? legacyLxSource,
+    String kind = 'auto',
   }) async {
     if (source.trim().isEmpty || utf8.encode(source).length > 5 * 1024 * 1024)
       throw const FormatException('Plugin is empty or larger than 5 MB');
@@ -1090,27 +1095,49 @@ class RustBridge {
         workspacePermit ??
         (acquirePermit ? await _capturePluginPermit() : null);
     _requirePluginPermit(permit);
+    if (!const ['auto', 'v2', 'lx'].contains(kind)) {
+      throw ArgumentError.value(kind, 'kind');
+    }
     final priorLx = _installed
         .where((row) => row['id'] == expectedId)
         .firstOrNull;
-    final lxOrigin = legacyLxId ?? priorLx?['legacyLxId'];
-    if (lxOrigin != null &&
-        !source.trimLeft().startsWith('// @baka-provider 2')) {
-      legacyLxSource = source;
-      final converted = await callEntry('', '__pluginConvertLegacyLx', [
+    var lxOrigin = legacyLxId ?? priorLx?['legacyLxId'];
+    final original = source.replaceFirst('\uFEFF', '').trimLeft();
+    if (!original.startsWith('// @baka-provider 2')) {
+      final converted = await callEntry('', '__pluginPrepareImport', [
         {
-          'source': source,
-          'id': lxOrigin,
+          'source': original,
+          'kind': kind,
+          'id': ?lxOrigin,
           'name': name,
+          'locator': srcUrl.isEmpty ? name : srcUrl,
+          'installedLx': [
+            for (final row in _installed)
+              if (row['legacyLxId'] != null)
+                {
+                  'id': row['legacyLxId'],
+                  'name': installedPluginInfo(row['id']!)?.displayName,
+                  'enabled': row['enabled'] != 'false',
+                  'variables': jsonDecode(row['variables'] ?? '{}'),
+                },
+          ],
           'variables': jsonDecode(
             priorLx?['variables'] ?? initialVariables ?? '{}',
           ),
-          'enabled': priorLx?['enabled'] != 'false',
+          'enabled': priorLx == null
+              ? initialEnabled
+              : priorLx['enabled'] != 'false',
           'workspacePermit': ?permit,
         },
       ]) as Map;
       _requirePluginPermit(permit);
+      lxOrigin ??= converted['originalId'] as String?;
+      if (converted['originalId'] != null) legacyLxSource = original;
       source = converted['source'] as String;
+    } else {
+      // A marked V2 document must always use strict V2 validation, including
+      // when the user selected LX. Invalid V2 never falls back to execution.
+      source = original;
     }
     final inspected = await callEntry('', '__pluginInspect', [
       {
@@ -2047,6 +2074,7 @@ class RustBridge {
   /// 建立新 QuickJS context，全部加载成功后才换入运行 catalog。
   Future<PluginReloadResult> reloadPluginsFromUrls(
     Iterable<String> srcUrls, {
+    String kind = 'auto',
     Map<String, dynamic>? workspacePermit,
     bool acquirePermit = true,
   }) async {
@@ -2098,6 +2126,7 @@ class RustBridge {
               Uri.parse(childUrl).pathSegments.lastOrNull ?? 'plugin',
               script.payload!['source']!,
               srcUrl: childUrl,
+              kind: kind,
               expectedId: _installed
                   .where((row) => row['srcUrl'] == childUrl)
                   .firstOrNull?['id'],
@@ -2112,6 +2141,7 @@ class RustBridge {
           uri.pathSegments.isEmpty ? 'plugin.js' : uri.pathSegments.last,
           source,
           srcUrl: url,
+          kind: kind,
           expectedId: _installed
               .where((row) => row['srcUrl'] == url)
               .firstOrNull?['id'],
