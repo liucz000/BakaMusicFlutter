@@ -1,0 +1,12 @@
+{
+  "id": "tune-plugin-batch-toolbar",
+  "title": "Refine plugin batch controls and wallpaper header",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived",
+  "createdAt": "2026-11-27T18:15:54.9394174Z",
+  "branch": "main"
+}

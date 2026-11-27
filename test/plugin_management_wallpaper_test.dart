@@ -78,10 +78,16 @@ void main() {
           capture.dispose();
           return bytes!;
         });
-        // Unoccupied lower page must show the wallpaper through both scaffolds.
-        final offset = (780 * 430 + 4) * 4;
         final rgba = bytes!.buffer.asUint8List();
-        expect(rgba[offset + 2], greaterThan(rgba[offset] + 30));
+        // Include the header: the lower body alone misses an opaque top bar.
+        for (final y in [20, 48, 780]) {
+          final offset = (y * 430 + 4) * 4;
+          expect(
+            rgba[offset + 2],
+            greaterThan(rgba[offset] + 30),
+            reason: 'wallpaper must remain visible at y=$y',
+          );
+        }
 
         await tester.tap(find.byTooltip('批量管理'));
         await tester.pumpAndSettle();

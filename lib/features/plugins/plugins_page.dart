@@ -436,8 +436,10 @@ class _PluginsPageState extends State<PluginsPage> {
     return Semantics(
       checked: all,
       mixed: !all && ids.any(_selected.contains),
-      child: TextButton(
+      label: tr('全选'),
+      child: IconButton(
         key: const ValueKey('plugin-batch-select-all'),
+        tooltip: tr('全选'),
         onPressed: _busy || ids.isEmpty
             ? null
             : () => setState(() {
@@ -447,18 +449,7 @@ class _PluginsPageState extends State<PluginsPage> {
                   _selected.addAll(ids);
                 }
               }),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IgnorePointer(
-              child: ExcludeSemantics(
-                child: MiuixCheckbox(value: all, onChanged: (_) {}),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Text(tr('全选')),
-          ],
-        ),
+        icon: const Icon(Icons.select_all_rounded),
       ),
     );
   }
@@ -1104,6 +1095,12 @@ class _PluginsPageState extends State<PluginsPage> {
                   return Scaffold(
                     backgroundColor: Colors.transparent,
                     appBar: AppBar(
+                      // Match other wallpaper secondary headers: no Material
+                      // fill/tint may be composited over the shared backdrop.
+                      forceMaterialTransparency:
+                          WallpaperScope.activeOf(context) &&
+                          !MediaQuery.highContrastOf(context),
+                      surfaceTintColor: Colors.transparent,
                       backgroundColor: WallpaperScope.surface(
                         context,
                         colors.surface,
@@ -1118,6 +1115,12 @@ class _PluginsPageState extends State<PluginsPage> {
                         _selecting
                             ? tr('已选择 {0} 个插件', [_selectedPlugins.length])
                             : tr('插件管理'),
+                        style: _selecting
+                            ? const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w600,
+                              )
+                            : null,
                       ),
                       leading: _selecting
                           ? IconButton(

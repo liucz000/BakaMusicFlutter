@@ -115,7 +115,11 @@ void main() {
         ),
       );
       await showPage(tester, width);
-      expect(find.byType(MiuixCheckbox), findsNWidgets(3));
+      expect(find.byType(MiuixCheckbox), findsNWidgets(2));
+      expect(find.byTooltip('全选'), findsOneWidget);
+      expect(find.text('全选'), findsNothing);
+      expect(find.byIcon(Icons.select_all_rounded), findsOneWidget);
+      expect(tester.widget<Text>(find.text('已选择 0 个插件')).style?.fontSize, 17);
       expect(find.byIcon(Icons.check_box_outline_blank_rounded), findsNothing);
       expect(
         tester
@@ -128,7 +132,7 @@ void main() {
         for (final control in controls)
           tester.getRect(find.byKey(ValueKey('plugin-batch-$control'))),
       ];
-      await tester.tap(find.text('全选'));
+      await tester.tap(find.byKey(const ValueKey('plugin-batch-select-all')));
       await tester.pumpAndSettle();
       expect(find.text('已选择 2 个插件'), findsOneWidget);
       expect([
@@ -142,22 +146,22 @@ void main() {
             .every((s) => s.onChanged == null),
         isTrue,
       );
-      await tester.tap(find.text('全选'));
+      await tester.tap(find.byKey(const ValueKey('plugin-batch-select-all')));
       await tester.pumpAndSettle();
       expect(find.text('已选择 0 个插件'), findsOneWidget);
-      await tester.tap(find.text('全选'));
+      await tester.tap(find.byKey(const ValueKey('plugin-batch-select-all')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('LX解析 1'));
       await tester.pumpAndSettle();
       expect(find.text('已选择 2 个插件'), findsOneWidget);
-      await tester.tap(find.text('全选'));
+      await tester.tap(find.byKey(const ValueKey('plugin-batch-select-all')));
       await tester.pumpAndSettle();
       expect(find.text('已选择 3 个插件'), findsOneWidget);
       await tester.tap(find.byTooltip('清空选择'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('音乐插件 2'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('全选'));
+      await tester.tap(find.byKey(const ValueKey('plugin-batch-select-all')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('批量删除'));
       await tester.pumpAndSettle();
@@ -229,7 +233,7 @@ void main() {
       );
     });
     await showPage(tester, 320);
-    await tester.tap(find.text('全选'));
+    await tester.tap(find.byKey(const ValueKey('plugin-batch-select-all')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('批量更新'));
     for (var i = 0; i < 200; i++) {
