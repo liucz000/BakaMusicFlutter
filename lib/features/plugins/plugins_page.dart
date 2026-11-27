@@ -406,7 +406,7 @@ class _PluginsPageState extends State<PluginsPage> {
   }
 
   Widget _batchControls() => Padding(
-    padding: const EdgeInsets.only(top: 12),
+    padding: const EdgeInsets.only(top: 8),
     child: Row(
       children: [
         Expanded(
@@ -750,14 +750,19 @@ class _PluginsPageState extends State<PluginsPage> {
         !legacy && (_optimisticEnabled[id] ?? (item['enabled'] != 'false'));
     final isResolver = item['kind'] == 'resolver';
     final name = p?.displayName ?? item['name'] ?? id;
+    final selected = _selected.contains(id);
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 24),
-      padding: const EdgeInsets.fromLTRB(0, 20, 0, 10),
+      margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+      padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
       decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: colors.outlineVariant.withValues(alpha: .5),
-          ),
+        color: selected
+            ? colors.primaryContainer.withValues(alpha: .42)
+            : colors.surfaceContainerLow.withValues(alpha: .82),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: selected
+              ? colors.primary.withValues(alpha: .5)
+              : colors.outlineVariant.withValues(alpha: .45),
         ),
       ),
       child: Column(
@@ -839,7 +844,14 @@ class _PluginsPageState extends State<PluginsPage> {
               child: TextButton.icon(
                 key: ValueKey('plugin-resolver-${p!.id}'),
                 style: TextButton.styleFrom(
-                  padding: EdgeInsets.zero,
+                  backgroundColor: colors.surfaceContainerHighest.withValues(
+                    alpha: .6,
+                  ),
+                  foregroundColor: colors.onSurface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   minimumSize: const Size(44, 44),
                 ),
                 onPressed: _busy || _selecting
@@ -869,7 +881,7 @@ class _PluginsPageState extends State<PluginsPage> {
             ),
           if (legacy)
             Padding(
-              padding: const EdgeInsets.only(top: 12),
+              padding: const EdgeInsets.only(top: 12, bottom: 4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -899,12 +911,26 @@ class _PluginsPageState extends State<PluginsPage> {
             ),
           if (!legacy && (item['error']?.isNotEmpty ?? false))
             Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text(
-                item['error']!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: colors.error),
+              padding: const EdgeInsets.only(top: 10, bottom: 4),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.errorContainer.withValues(alpha: .65),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  item['error']!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: colors.onErrorContainer,
+                  ),
+                ),
               ),
             ),
           const SizedBox(height: 8),
@@ -1232,24 +1258,24 @@ class _PluginsPageState extends State<PluginsPage> {
                                                 ? tr('LX解析')
                                                 : tr('你的音乐来源')),
                                             style: const TextStyle(
-                                              fontSize: 30,
+                                              fontSize: 26,
                                               height: 1.2,
                                               fontWeight: FontWeight.w800,
-                                              letterSpacing: -1,
+                                              letterSpacing: -.6,
                                             ),
                                           ),
-                                          const SizedBox(height: 12),
+                                          const SizedBox(height: 10),
                                           Text(
                                             (_sectionKind == 'resolver'
                                                 ? tr('为已有的音乐来源添加播放解析')
                                                 : tr('添加音乐来源，选择喜欢的播放解析。')),
                                             style: TextStyle(
-                                              fontSize: 14,
+                                              fontSize: 13,
                                               height: 1.5,
                                               color: colors.onSurfaceVariant,
                                             ),
                                           ),
-                                          const SizedBox(height: 28),
+                                          const SizedBox(height: 20),
                                         ],
                                         SizedBox(
                                           width: double.infinity,

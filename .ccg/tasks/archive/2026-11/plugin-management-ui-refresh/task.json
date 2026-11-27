@@ -1,0 +1,12 @@
+{
+  "id": "plugin-management-ui-refresh",
+  "title": "Refresh plugin management page UI",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived",
+  "createdAt": "2026-11-28T00:00:00Z",
+  "branch": "main"
+}
