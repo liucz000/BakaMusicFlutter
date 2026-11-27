@@ -4,7 +4,8 @@ function createLegacyLxAdapter(original, info) {
   let session;
   // Capture the native timers before publishing LX wrappers on this context.
   const nativeSetTimeout=setTimeout,nativeClearTimeout=clearTimeout;
-  const evaluate = new Function('globalThis','window','self','global','lx','module','exports','require','Buffer','setTimeout','clearTimeout','setInterval','clearInterval','env', original);
+  // Parameters would collide with top-level lexical bindings in unchanged sources.
+  const evaluate = new Function(original);
   function initialize(sdk) {
     let handler, initialized=false, resolveReady, rejectReady;
     const ready=new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});
@@ -105,11 +106,11 @@ function createLegacyLxAdapter(original, info) {
     // their global object. A lexical facade alone cannot preserve those lookups.
     const facade=globalThis;Object.defineProperty(facade,'lx',{value:Object.freeze(api),enumerable:true});
     for(const key of ['globalThis','global','window','self'])Object.defineProperty(facade,key,{value:facade});
-    Object.assign(facade,{Buffer:Bytes,setTimeout:delay,clearTimeout:cancel,setInterval:interval,clearInterval});
-    Object.defineProperty(facade,'env',{value:sdk.settings,enumerable:true});
     const module={exports:{}};
+    Object.assign(facade,{module,exports:module.exports,require:()=>{throw Error('LX scripts cannot import npm modules');},Buffer:Bytes,setTimeout:delay,clearTimeout:cancel,setInterval:interval,clearInterval});
+    Object.defineProperty(facade,'env',{value:sdk.settings,enumerable:true});
     let startupError;
-    try{evaluate.call(facade,facade,facade,facade,facade,api,module,module.exports,()=>{throw Error('LX scripts cannot import npm modules');},Bytes,delay,cancel,interval,clearInterval,sdk.settings);}catch(error){startupError=error;rejectReady(error);}
+    try{evaluate.call(facade);}catch(error){startupError=error;rejectReady(error);}
     const timeout=delay(()=>rejectReady(Error('LX initialization timed out')),10000);
     const initializedPromise=ready.then(()=>{cancel(timeout);if(startupError)throw startupError;if(typeof handler!=='function')throw Error('LX request handler missing');},error=>{cancel(timeout);throw error;});
     return {ready:initializedPromise,sources,call:request=>handler.call(api,request)};

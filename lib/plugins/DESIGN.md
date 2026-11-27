@@ -1,5 +1,14 @@
 # Contract design
 
+2026-11-28: evaluate original LX documents without injecting named function
+parameters, which conflict with scripts declaring lexical bindings such as
+`const { env, lx } = globalThis`. Publish the module/exports facade and rejecting
+require stub on the package's isolated compatibility global so indirect lookups
+retain the same behavior. Preserve the original source and header metadata.
+Announcement events do not impose an update gate; native regressions cover an
+announcement followed by successful delayed initialization, settings, disabled
+compilation, dynamic globals and denied Node access.
+
 2026-11-28: playlist/chart browser headings resolve the current installed
 manifest name without changing request ownership. Native discovery normalizes
 both nested category groups and the flat `group`/`category` metadata emitted by

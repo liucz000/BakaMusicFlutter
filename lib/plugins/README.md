@@ -12,6 +12,12 @@ Run `flutter test test/plugins/plugin_contract_test.dart` and analyze `lib/plugi
 
 Plugin/subscription imports identify content instead of file suffix or MIME. URL imports resolve relative subscription entries against the subscription URL; local/pasted subscriptions use absolute HTTP(S) entries. Android selection accepts all readable document types. Shared open-in documents are identified by the V2 marker or subscription structure. Existing byte limits and native V2 validation still apply.
 
+Original LX scripts run unchanged in a parameterless function inside their own
+QuickJS context, so top-level declarations can reuse LX API names. Compatibility
+globals support indirect lookups without exposing Node or npm modules.
+`updateAlert` is a nonblocking script announcement; successful initialization
+still depends on the script sending `inited` and registering its request handler.
+
 Current music providers expose an explicit **迁移数据** overflow action. Only a
 different enabled provider with the same exact `sourceId` can receive data. The
 bridge reuses the existing identity migration for library records, preferences,

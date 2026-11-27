@@ -539,6 +539,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn lexical_api_bindings_and_announcements_preserve_original_initialization() {
+        let original = r#"/** @name Lexical LX
+ * @version v8
+ * @author Fixture author
+ */
+"use strict";
+const {globalThis,window,self,global,lx,module,exports,require,Buffer,setTimeout,clearTimeout,setInterval,clearInterval,env}=this;
+if(globalThis!==this||window!==this||self!==this||global!==this)throw Error('global identity changed');
+if(lx.currentScriptInfo.rawScript!==env.original||lx.currentScriptInfo.version!=='v8')throw Error('original metadata lost');
+if(module.exports!==exports||Function('return module.exports===exports')()!==true)throw Error('module lookup failed');
+if(Function('return typeof process')()!=='undefined')throw Error('Node process exposed');
+let denied=false;try{Function('return require')()('node:fs');}catch(error){denied=/cannot import npm modules/.test(error.message);}if(!denied)throw Error('npm require exposed');
+clearTimeout(setTimeout(()=>{throw Error('cancelled timeout ran');},100));
+clearInterval(setInterval(()=>{throw Error('cancelled interval ran');},100));
+module.exports.fixture=Buffer.from('lexical').toString();
+lx.send('updateAlert',{log:'Fixture announcement before initialization'});
+lx.on('request',()=>new Promise(resolve=>setTimeout(()=>resolve('https://fixture.invalid/'+exports.fixture+'/'+env.token),1)));
+setTimeout(()=>lx.send('inited',{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}}),1);
+"#;
+        let variables = json!({"original":original,"token":"saved"});
+        let request = json!({"source":original,"id":"lexical-fixture","variables":variables});
+        let converted = prepare(request.clone()).await.unwrap();
+        assert_eq!(converted["manifest"]["name"], "Lexical LX");
+        assert_eq!(converted["manifest"]["conversion"]["originalVersion"], "v8");
+        assert_eq!(
+            converted["manifest"]["conversion"]["initializationVerified"],
+            true
+        );
+        assert!(
+            converted["source"]
+                .as_str()
+                .unwrap()
+                .contains(&serde_json::to_string(original).unwrap())
+        );
+        let host = PluginHost::new(converted["id"].as_str().unwrap())
+            .await
+            .unwrap();
+        host.eval(&format!("globalThis.env={variables}"))
+            .await
+            .unwrap();
+        host.load_v2_script(converted["source"].as_str().unwrap())
+            .await
+            .unwrap();
+        host.eval("delete globalThis.env").await.unwrap();
+        let result = host.call_entry("media.resolve", &[json!({"quality":"128k","context":{"protocol":"lx","source":"qq","musicInfo":{"songmid":42}}})]).await.unwrap();
+        assert_eq!(result["url"], "https://fixture.invalid/lexical/saved");
+        host.shutdown();
+        let mut disabled = request;
+        disabled["enabled"] = json!(false);
+        disabled["variables"] = json!({});
+        assert_eq!(
+            prepare(disabled).await.unwrap()["manifest"]["conversion"]["initializationVerified"],
+            false
+        );
+    }
+
+    #[tokio::test]
     async fn obfuscated_global_lookups_run_unchanged_in_isolated_lx_contexts() {
         for lookup in [
             "Function('return this')().lx",
@@ -546,7 +603,9 @@ mod tests {
             "(0,eval)('lx')",
             "({}).constructor.constructor('return lx')()",
         ] {
-            let original = format!("const api={lookup};if(globalThis!==window||window!==self||self!==global||api!==lx)throw Error('global identity changed');if(Function('return env.token')()!=='saved')throw Error('global settings lost');setTimeout(()=>{{api.on('request',()=> 'https://fixture.invalid/unchanged');api.send('inited',{{sources:{{tx:{{actions:['musicUrl'],qualitys:['128k']}}}}}});}},1);");
+            let original = format!(
+                "const api={lookup};if(globalThis!==window||window!==self||self!==global||api!==lx)throw Error('global identity changed');if(Function('return env.token')()!=='saved')throw Error('global settings lost');setTimeout(()=>{{api.on('request',()=> 'https://fixture.invalid/unchanged');api.send('inited',{{sources:{{tx:{{actions:['musicUrl'],qualitys:['128k']}}}}}});}},1);"
+            );
             let converted = convert(
                 &json!({"source":original,"id":"dynamic-global-fixture","variables":{"token":"saved"}}),
                 Default::default(),
@@ -562,7 +621,22 @@ mod tests {
         }
         let ordinary = PluginHost::new("org.example.ordinary").await.unwrap();
         ordinary.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'org.example.ordinary',sourceId:'fixture.v1',name:'Ordinary V2',author:'Fixture',version:'1.0.0',capabilities:['search']},handlers:{search:()=>({items:[],nextCursor:null})}};").await.unwrap();
-        assert_eq!(ordinary.eval_json("[typeof lx,typeof window,typeof self,typeof global,typeof Buffer,typeof env]").await.unwrap(), json!(["undefined","undefined","undefined","undefined","undefined","undefined"]));
+        assert_eq!(
+            ordinary
+                .eval_json(
+                    "[typeof lx,typeof window,typeof self,typeof global,typeof Buffer,typeof env]"
+                )
+                .await
+                .unwrap(),
+            json!([
+                "undefined",
+                "undefined",
+                "undefined",
+                "undefined",
+                "undefined",
+                "undefined"
+            ])
+        );
         ordinary.shutdown();
     }
 
