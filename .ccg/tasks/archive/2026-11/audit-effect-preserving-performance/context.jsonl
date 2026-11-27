@@ -1,0 +1,5 @@
+{"path":"AGENTS.md","role":"project constraints; atomic commits; native logic and shared UI ownership"}
+{"path":".ccg/spec/guides/index.md","role":"behavior preservation and evidence boundaries"}
+{"path":"PERFORMANCE_REVIEW.md","role":"prior completed optimizations excluded from findings"}
+{"path":"BUG_PERFORMANCE_AUDIT.md","role":"current persistence audit and remaining candidates"}
+{"path":"PERFORMANCE_AUDIT_2026-11-28.md","role":"current audit deliverable"}

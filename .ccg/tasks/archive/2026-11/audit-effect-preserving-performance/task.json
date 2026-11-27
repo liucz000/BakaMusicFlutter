@@ -1,0 +1,12 @@
+{
+  "id": "audit-effect-preserving-performance",
+  "title": "审查不改变视觉、交互和音频效果的性能优化点",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "low",
+  "domain": "flutter-rust-performance",
+  "currentPhase": "completed",
+  "nextAction": "审查报告已完成；后续按建议优先级实施并单独验证等价行为与设备收益",
+  "createdAt": "2026-11-27T22:00:00Z",
+  "branch": "main"
+}
