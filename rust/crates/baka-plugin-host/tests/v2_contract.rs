@@ -4,8 +4,16 @@ use serde_json::json;
 #[tokio::test]
 async fn strict_manifest_direct_cursor_and_no_compatibility_globals() {
     let h=common::host(&["search","media.prepare"],"{search:r=>({items:[{id:r.cursor||'first'}],nextCursor:r.cursor?null:'opaque',total:2}),media:{prepare:r=>r}}").await;
-    assert_eq!(h.manifest().await.unwrap()["kind"], "provider");
-    assert_eq!(h.manifest().await.unwrap()["author"], "Fixture author");
+    let mut snapshot = h.manifest().await.unwrap();
+    assert_eq!(snapshot["kind"], "provider");
+    assert_eq!(snapshot["author"], "Fixture author");
+    snapshot["capabilities"] = json!([]);
+    assert!(
+        h.manifest().await.unwrap()["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("media.prepare"))
+    );
     assert_eq!(
         h.eval_json(
             "[typeof require,typeof Buffer,typeof axios,typeof lx,typeof document,typeof process]"
@@ -48,6 +56,13 @@ async fn strict_manifest_direct_cursor_and_no_compatibility_globals() {
             .await
             .unwrap()["entity"]["id"],
         42
+    );
+    assert!(
+        h.call_entry("lyrics.get", &[json!({})])
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("undeclared V2 capability: lyrics.get")
     );
 }
 #[tokio::test]

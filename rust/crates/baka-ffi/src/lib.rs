@@ -2331,7 +2331,7 @@ pub unsafe extern "C" fn baka_backup_codec(input: *const c_char) -> *mut c_char 
     let result = std::panic::catch_unwind(|| {
         let input = unsafe { read_str(input, "backup codec") }?;
         let value = serde_json::from_str(&input).map_err(|e| e.to_string())?;
-        to_c_string(baka_core::backup::command(&value)?.to_string())
+        to_c_string(baka_core::backup::command_encoded(&value)?)
     });
     match result {
         Ok(Ok(value)) => value,

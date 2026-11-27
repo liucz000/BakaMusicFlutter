@@ -7,6 +7,7 @@ use super::RegisteredPlugin;
 use super::{BakaEngine, quality_request::ORDER};
 use baka_core::workspace::{NetworkCapability, Permit};
 use baka_plugin_host::workspace_transport::WorkspaceRequestGuard;
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -23,6 +24,20 @@ const MAX_CACHE: usize = 32;
 const TOTAL_BUDGET: Duration = Duration::from_secs(30);
 const ATTEMPT_BUDGET: Duration = Duration::from_secs(8);
 const MEDIA_BUDGET: Duration = Duration::from_secs(3);
+
+#[derive(Serialize)]
+// Match the original json! request's insertion order: it is part of the key
+// while serde_json's preserve_order feature is enabled at the FFI boundary.
+struct PrefetchKey<'a> {
+    track: &'a Value,
+    #[serde(rename = "providerId")]
+    provider_id: &'a Value,
+    preferred: &'a Value,
+    token: Option<u64>,
+    prefetch: bool,
+    #[serde(rename = "softwareFlac")]
+    software_flac: &'a Value,
+}
 
 struct Cached {
     created: Instant,
@@ -122,8 +137,15 @@ pub fn progress(engine: &BakaEngine, input: &Value) -> Value {
     if next["providerId"] == "__local_library__" {
         return Value::Null;
     }
-    let request = json!({"track":next,"providerId":next["providerId"],"preferred":input["preferred"],"token":token,"prefetch":true,"softwareFlac":input["softwareFlac"]});
-    let key = request.to_string();
+    let key = serde_json::to_string(&PrefetchKey {
+        track: next,
+        provider_id: &next["providerId"],
+        preferred: &input["preferred"],
+        token,
+        prefetch: true,
+        software_flac: &input["softwareFlac"],
+    })
+    .expect("a serde_json::Value prefetch key is always serializable");
     let mut previous = engine
         .playback
         .prefetched
@@ -133,7 +155,8 @@ pub fn progress(engine: &BakaEngine, input: &Value) -> Value {
         return Value::Null;
     }
     *previous = Some(key);
-    request
+    drop(previous);
+    json!({"track":next,"providerId":next["providerId"],"preferred":input["preferred"],"token":token,"prefetch":true,"softwareFlac":input["softwareFlac"]})
 }
 fn cached(cache: &Mutex<HashMap<String, Cached>>, key: &str, ttl: Duration) -> Option<Value> {
     let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
@@ -532,8 +555,51 @@ async fn resolve_admitted(
 }
 
 #[cfg(test)]
+#[path = "playback_performance_tests.rs"]
+mod performance_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn borrowed_prefetch_key_matches_the_original_owned_request_encoding() {
+        let track = json!({
+            "providerId":"org.example.music",
+            "kind":"music",
+            "id":7,
+            "title":"Track",
+            "metadata":{"providerId":"opaque","nested":[1,"two"]}
+        });
+        let input = json!({
+            "preferred":"flac",
+            "softwareFlac":true
+        });
+        let token = Some(41);
+        let borrowed = serde_json::to_string(&PrefetchKey {
+            track: &track,
+            provider_id: &track["providerId"],
+            preferred: &input["preferred"],
+            token,
+            prefetch: true,
+            software_flac: &input["softwareFlac"],
+        })
+        .unwrap();
+        let original = json!({
+            "track":track,
+            "providerId":track["providerId"],
+            "preferred":input["preferred"],
+            "token":token,
+            "prefetch":true,
+            "softwareFlac":input["softwareFlac"]
+        })
+        .to_string();
+        assert_eq!(borrowed, original);
+        assert_eq!(
+            borrowed,
+            r#"{"track":{"providerId":"org.example.music","kind":"music","id":7,"title":"Track","metadata":{"providerId":"opaque","nested":[1,"two"]}},"providerId":"org.example.music","preferred":"flac","token":41,"prefetch":true,"softwareFlac":true}"#
+        );
+    }
+
     #[test]
     fn policy_preserves_quality_order_and_duration_contract() {
         assert_eq!(ladder("320k"), ["320k", "192k", "128k", "96k"]);

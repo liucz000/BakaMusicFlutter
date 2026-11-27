@@ -435,13 +435,17 @@ impl PluginHost {
                 "inspection cannot execute handlers",
             ));
         }
-        let manifest = self.manifest().await?;
-        if !manifest["capabilities"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|v| v.as_str() == Some(name))
-        {
+        let declared = {
+            let manifest = self.v2.manifest.lock().unwrap_or_else(|p| p.into_inner());
+            manifest
+                .as_ref()
+                .ok_or_else(|| BakaError::js(self.id.as_str(), "V2 package not loaded"))?["capabilities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v.as_str() == Some(name))
+        };
+        if !declared {
             return Err(BakaError::js(
                 self.id.as_str(),
                 format!("undeclared V2 capability: {name}"),

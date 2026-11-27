@@ -2,7 +2,10 @@
 //! here; current backups contain canonical entity identity and collection owners.
 use crate::{entity_snapshot, plugin_contract::EntityId};
 use serde_json::{Map, Value, json};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    io::{self, Write},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 pub const SCHEMA: &str = "bakamusic.music-sheet-backup";
 pub const VERSION: u32 = 5;
@@ -10,6 +13,46 @@ pub const MAX_BYTES: usize = 128 * 1024 * 1024;
 const MAX_SHEETS: usize = 2000;
 const MAX_TRACKS: usize = 200_000;
 const MAX_PLUGINS: usize = 1000;
+
+struct SizeCounter {
+    size: usize,
+    limit: usize,
+    exceeded: bool,
+}
+
+impl Write for SizeCounter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let Some(size) = self.size.checked_add(bytes.len()) else {
+            self.exceeded = true;
+            return Err(io::Error::other("serialized value exceeds limit"));
+        };
+        if size > self.limit {
+            self.exceeded = true;
+            return Err(io::Error::other("serialized value exceeds limit"));
+        }
+        self.size = size;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn serialized_size(value: &Value, limit: usize) -> Result<usize, String> {
+    let mut counter = SizeCounter {
+        size: 0,
+        limit,
+        exceeded: false,
+    };
+    if let Err(error) = serde_json::to_writer(&mut counter, value) {
+        if counter.exceeded {
+            return Err("Backup exceeds the size limit".into());
+        }
+        return Err(error.to_string());
+    }
+    Ok(counter.size)
+}
 
 fn text(value: &Value, max: usize, allow_empty: bool) -> Result<&str, String> {
     value
@@ -222,12 +265,30 @@ pub fn parse(value: &Value) -> Result<Value, String> {
     )
 }
 
+fn create_envelope(request: &Value) -> Result<Value, String> {
+    let now = request.get("createdAt").cloned().unwrap_or_else(|| {
+        json!(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64
+        )
+    });
+    Ok(json!({"schema":SCHEMA,"version":VERSION,"createdAt":now,
+        "data":{"musicSheets":sheets(&request["musicSheets"],false,false,false)?,
+            "plugins":plugins(&request["plugins"])?}}))
+}
+
 pub fn command(request: &Value) -> Result<Value, String> {
+    command_with_limit(request, MAX_BYTES)
+}
+
+fn command_with_limit(request: &Value, limit: usize) -> Result<Value, String> {
     match request["op"].as_str() {
         Some("parse") => {
             let parsed;
             let payload = if let Some(source) = request["payload"].as_str() {
-                if source.len() > MAX_BYTES {
+                if source.len() > limit {
                     return Err("Backup exceeds the size limit".into());
                 }
                 parsed = serde_json::from_str::<Value>(source).map_err(|e| e.to_string())?;
@@ -235,31 +296,39 @@ pub fn command(request: &Value) -> Result<Value, String> {
             } else {
                 &request["payload"]
             };
-            if payload.to_string().len() > MAX_BYTES {
-                return Err("Backup exceeds the size limit".into());
-            }
+            serialized_size(payload, limit)?;
             parse(payload)
         }
         Some("create") => {
-            let now = request.get("createdAt").cloned().unwrap_or_else(|| {
-                json!(
-                    SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_millis() as u64
-                )
-            });
-            let envelope = json!({"schema":SCHEMA,"version":VERSION,"createdAt":now,
-                "data":{"musicSheets":sheets(&request["musicSheets"],false,false,false)?,
-                    "plugins":plugins(&request["plugins"])?}});
-            if envelope.to_string().len() > MAX_BYTES {
-                return Err("Backup exceeds the size limit".into());
-            }
+            let envelope = create_envelope(request)?;
+            serialized_size(&envelope, limit)?;
             Ok(envelope)
         }
         _ => Err("Invalid backup codec operation".into()),
     }
 }
+
+/// Encode the public backup response directly so create does not serialize its
+/// normalized envelope once for sizing and a second time for the FFI response.
+pub fn command_encoded(request: &Value) -> Result<String, String> {
+    command_encoded_with_limit(request, MAX_BYTES)
+}
+
+fn command_encoded_with_limit(request: &Value, limit: usize) -> Result<String, String> {
+    if request["op"] == "create" {
+        let envelope = create_envelope(request)?;
+        let encoded = serde_json::to_string(&envelope).map_err(|error| error.to_string())?;
+        if encoded.len() > limit {
+            return Err("Backup exceeds the size limit".into());
+        }
+        return Ok(encoded);
+    }
+    serde_json::to_string(&command_with_limit(request, limit)?).map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+#[path = "backup_performance_tests.rs"]
+mod performance_tests;
 
 #[cfg(test)]
 mod tests {
@@ -268,6 +337,36 @@ mod tests {
     fn legacy(version: u32, tracks: Value) -> Value {
         json!({"schema":SCHEMA,"version":version,"data":{"musicSheets":[
             {"id":"list","platform":"baka","title":"List","musicList":tracks}]}})
+    }
+
+    #[test]
+    fn size_counter_matches_json_utf8_and_escaped_byte_lengths_at_boundary() {
+        let value = json!({"text":"音楽\n\"\\","nested":[1,true,null]});
+        let encoded = value.to_string();
+        assert_eq!(
+            serialized_size(&value, encoded.len()).unwrap(),
+            encoded.len()
+        );
+        assert_eq!(
+            serialized_size(&value, encoded.len() - 1).unwrap_err(),
+            "Backup exceeds the size limit"
+        );
+    }
+
+    #[test]
+    fn encoded_create_and_parse_match_the_value_response_byte_for_byte() {
+        let create = json!({
+            "op":"create",
+            "createdAt":123,
+            "musicSheets":[{"ownerId":"baka","id":"list","title":"音楽","musicList":[]}],
+            "plugins":[{"srcUrl":"https://example.test/plugin.js","version":"1.2.3"}]
+        });
+        let expected = command(&create).unwrap().to_string();
+        assert_eq!(command_encoded(&create).unwrap(), expected);
+
+        let parse = json!({"op":"parse","payload":command(&create).unwrap()});
+        let expected = command(&parse).unwrap().to_string();
+        assert_eq!(command_encoded(&parse).unwrap(), expected);
     }
 
     #[test]
