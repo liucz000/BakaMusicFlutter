@@ -7,9 +7,7 @@ import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/features/plugins/plugins_page.dart';
 
 String _package(String id, String name, String kind) {
-  final source = kind == 'provider'
-      ? "sourceId:'fixture.v1'"
-      : "sources:['fixture.v1']";
+  final source = kind == 'provider' ? "sourceId:'qq.v1'" : "sources:['qq.v1']";
   final caps = kind == 'provider'
       ? "['search','media.prepare','media.resolve']"
       : "['media.resolve']";
@@ -127,7 +125,11 @@ void main() {
         await tester.runAsync(() async {
           await bridge.importPlugin(
             'provider.js',
-            _package('test.provider', 'Owner', 'provider'),
+            _package('cc.baka.qq', 'Owner', 'provider'),
+          );
+          await bridge.importPlugin(
+            'internal.js',
+            _package('lyra.mesh.qq', 'Internal', 'provider'),
           );
           await bridge.importPlugin(
             'first.js',
@@ -137,11 +139,12 @@ void main() {
             'second.js',
             _package('test.second', 'Second resolver', 'resolver'),
           );
-          await bridge.bindResolver('test.provider', 'test.first');
+          await bridge.bindResolver('cc.baka.qq', 'test.first');
         });
         addTearDown(
           () => bridge.removePlugins([
-            'test.provider',
+            'cc.baka.qq',
+            'lyra.mesh.qq',
             'test.first',
             'test.second',
           ]),
@@ -154,7 +157,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byTooltip('选择解析器'), findsOneWidget);
-        expect(bridge.resolverFor('test.provider')?.id, 'test.first');
+        expect(bridge.resolverFor('cc.baka.qq')?.id, 'test.first');
         await tester.tap(find.text('解析器 2'));
         await tester.pumpAndSettle();
         Switch control(String id) =>
@@ -167,7 +170,7 @@ void main() {
         await _waitMutation(tester);
         expect(control('test.first').value, isTrue);
         expect(control('test.second').value, isFalse);
-        expect(bridge.resolverFor('test.provider')?.id, 'test.first');
+        expect(bridge.resolverFor('cc.baka.qq')?.id, 'test.first');
         await tester.tap(
           find.byKey(const ValueKey('plugin-switch-test.first')),
         );

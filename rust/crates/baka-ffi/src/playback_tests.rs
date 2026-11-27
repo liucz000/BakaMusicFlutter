@@ -315,11 +315,11 @@ fn bound_resolver_retains_context_and_probe_does_not_consume_plugin_budget() {
     let server = native
         .rt
         .spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let manifest=json!({"apiVersion":2,"kind":"provider","id":"test.fixture","sourceId":"fixture.v1","name":"Fixture","author":"Tests","version":"1.0.0","capabilities":["media.prepare"],"supportedQualities":["flac","128k"]});
+    let manifest=json!({"apiVersion":2,"kind":"provider","id":"cc.baka.qq","sourceId":"qq.v1","name":"Fixture","author":"Tests","version":"1.0.0","capabilities":["media.prepare"],"supportedQualities":["flac","128k"]});
     let provider="// @baka-provider 2\nmodule.exports={manifest:".to_owned()+&manifest.to_string()+",handlers:{media:{prepare:({entity,quality})=>({owner:entity.id,quality})}}};";
-    let resolver_manifest=json!({"apiVersion":2,"kind":"resolver","id":"test.resolver","sources":["fixture.v1"],"name":"Resolver","author":"Tests","version":"1.0.0","capabilities":["media.resolve"]});
-    let resolver="// @baka-provider 2\nmodule.exports={manifest:".to_owned()+&resolver_manifest.to_string()+",handlers:{media:{resolve:({providerId,sourceId,entity,quality,context})=>{if(providerId!=='test.fixture'||sourceId!=='fixture.v1'||context.owner!==entity.id||context.quality!==quality)throw Error('binding context lost');return {url:"+&json!(url).to_string()+",quality}}}}};";
-    let input=CString::new(json!({"plugins":[{"id":"test.fixture","enabled":true,"variables":{},"source":provider},{"id":"test.resolver","enabled":true,"variables":{},"source":resolver}],"bindings":[{"providerId":"test.fixture","resolverId":"test.resolver"}]}).to_string()).unwrap();
+    let resolver_manifest=json!({"apiVersion":2,"kind":"resolver","id":"test.resolver","sources":["qq.v1"],"name":"Resolver","author":"Tests","version":"1.0.0","capabilities":["media.resolve"]});
+    let resolver="// @baka-provider 2\nmodule.exports={manifest:".to_owned()+&resolver_manifest.to_string()+",handlers:{media:{resolve:({providerId,sourceId,entity,quality,context})=>{if(providerId!=='cc.baka.qq'||sourceId!=='qq.v1'||context.owner!==entity.id||context.quality!==quality)throw Error('binding context lost');return {url:"+&json!(url).to_string()+",quality}}}}};";
+    let input=CString::new(json!({"plugins":[{"id":"cc.baka.qq","enabled":true,"variables":{},"source":provider},{"id":"test.resolver","enabled":true,"variables":{},"source":resolver}],"bindings":[{"providerId":"cc.baka.qq","resolverId":"test.resolver"}]}).to_string()).unwrap();
     result(unsafe{reload_plugins_impl(engine,input.as_ptr(),false)}.unwrap());
     native.plugin_network.configure(None, true).unwrap();
     let started = Instant::now();
@@ -327,7 +327,7 @@ fn bound_resolver_retains_context_and_probe_does_not_consume_plugin_budget() {
         engine,
         "__playbackResolve",
         json!([{
-            "platform":"test.fixture","track":{"id":1},"preferred":"flac",
+            "platform":"cc.baka.qq","track":{"id":1},"preferred":"flac",
             "fallback":false
         }]),
     );

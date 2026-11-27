@@ -28,7 +28,7 @@ void main() {
     final provider = PluginManifest.fromJson({
       'apiVersion': 2,
       'kind': 'provider',
-      'id': 'org.bakamusic.qq',
+      'id': 'cc.baka.qq',
       'sourceId': 'qq.v1',
       'name': 'Renamed',
       'author': 'Original',

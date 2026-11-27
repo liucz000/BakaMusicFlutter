@@ -10,7 +10,7 @@ String _package(
   String id,
   String kind,
   String handlers, {
-  String protocol = 'fixture.v1',
+  String protocol = 'qq.v1',
 }) {
   final manifest = <String, Object?>{
     'apiVersion': 2,
@@ -42,14 +42,14 @@ void main() {
       PathProviderPlatform.instance = previousPaths;
       await root.delete(recursive: true);
     });
-    final provider = _package('test.provider', 'provider', '''{
+    final provider = _package('cc.baka.qq', 'provider', '''{
       search:()=>({items:[{id:42,title:'Owned'}],nextCursor:null}),
       media:{prepare:({entity,providerId,sourceId})=>({raw:entity.id,providerId,sourceId}),
       resolve:()=>{console.log('owner resolved');return {url:'https://example.test/owner.mp3'}}}
     }''');
     final first = _package('test.first', 'resolver', '''{media:{resolve:r=>{
       console.log('selected resolved');if(r.entity.fail)throw Error('selected resolver failed');
-      if(r.providerId!=='test.provider'||r.sourceId!=='fixture.v1'||r.context.raw!==r.entity.id)throw Error('owner context lost');
+      if(r.providerId!=='cc.baka.qq'||r.sourceId!=='qq.v1'||r.context.raw!==r.entity.id)throw Error('owner context lost');
       return {url:'https://example.test/selected.mp3',owner:r.providerId,raw:r.entity.id,context:r.context};
     }}}''');
     final second = _package(
@@ -60,32 +60,47 @@ void main() {
     await bridge.importPlugin('provider.js', provider);
     await bridge.importPlugin('first.js', first);
     await bridge.importPlugin('second.js', second);
-    await bridge.bindResolver('test.provider', 'test.first');
-    expect(bridge.resolverFor('test.provider')?.id, 'test.first');
+    for (final id in ['lyra.mesh.qq', 'org.bakamusic.qq', 'cc.baka.qq-copy']) {
+      await bridge.importPlugin(id, provider.replaceAll('cc.baka.qq', id));
+      await expectLater(
+        bridge.bindResolver(id, 'test.first'),
+        throwsStateError,
+      );
+      expect(bridge.resolverBindings, isEmpty);
+      expect(
+        (await bridge.callProviderCapability(id, 'media.resolve', {
+          'entity': {'providerId': id, 'id': 42},
+        }) as Map)['url'],
+        'https://example.test/owner.mp3',
+      );
+      await bridge.removePlugin(id);
+    }
+    await bridge.bindResolver('cc.baka.qq', 'test.first');
+    expect(bridge.resolverFor('cc.baka.qq')?.id, 'test.first');
     final result = await bridge.callProviderCapability(
-      'test.provider',
+      'cc.baka.qq',
       'media.resolve',
       {
-        'entity': {'providerId': 'test.provider', 'kind': 'track', 'id': 42},
+        'entity': {'providerId': 'cc.baka.qq', 'kind': 'track', 'id': 42},
         'quality': '128k',
       },
     ) as Map;
     expect(result['url'], 'https://example.test/selected.mp3');
-    expect(result['owner'], 'test.provider');
+    expect(result['owner'], 'cc.baka.qq');
     expect(result['raw'], 42);
     final stringId = await bridge.callProviderCapability(
-      'test.provider',
+      'cc.baka.qq',
       'media.resolve',
       {
-        'entity': {'providerId': 'test.provider', 'kind': 'track', 'id': '42'},
+        'entity': {'providerId': 'cc.baka.qq', 'kind': 'track', 'id': '42'},
         'quality': '128k',
       },
     ) as Map;
     expect(stringId['raw'], '42');
     await expectLater(
-      bridge.callProviderCapability('test.provider', 'media.resolve', {
+      bridge.callProviderCapability('cc.baka.qq', 'media.resolve', {
         'entity': {
-          'providerId': 'test.provider',
+          'providerId': 'cc.baka.qq',
           'kind': 'track',
           'id': 42,
           'fail': true,
@@ -94,23 +109,19 @@ void main() {
       throwsA(isA<RustBridgeException>()),
     );
     expect(await bridge.callEntry('test.second', '__hostLogs', []), isEmpty);
-    expect(await bridge.callEntry('test.provider', '__hostLogs', []), isEmpty);
+    expect(await bridge.callEntry('cc.baka.qq', '__hostLogs', []), isEmpty);
     await expectLater(
-      bridge.callProviderCapability('test.provider', 'media.resolve', {
+      bridge.callProviderCapability('cc.baka.qq', 'media.resolve', {
         'entity': {'providerId': 'test.second', 'kind': 'track', 'id': 42},
       }),
       throwsA(isA<RustBridgeException>()),
     );
-    final (tracks, cursor) = await bridge.search(
-      'test.provider',
-      'owned',
-      null,
-    );
-    expect(tracks.single.platform, 'test.provider');
+    final (tracks, cursor) = await bridge.search('cc.baka.qq', 'owned', null);
+    expect(tracks.single.platform, 'cc.baka.qq');
     expect(cursor, isNull);
     await bridge.setPluginEnabled('test.first', false);
     expect(bridge.resolverBindings, isEmpty);
-    expect(bridge.resolverFor('test.provider'), isNull);
+    expect(bridge.resolverFor('cc.baka.qq'), isNull);
     expect(bridge.pluginFor('test.first'), isNull);
     final prefs = await SharedPreferences.getInstance();
     final registry = jsonDecode(prefs.getString('plugins.registry.v2')!) as Map;
@@ -123,11 +134,11 @@ void main() {
       'false',
     );
     await expectLater(
-      bridge.bindResolver('test.provider', 'test.first'),
+      bridge.bindResolver('cc.baka.qq', 'test.first'),
       throwsA(anything),
     );
     expect(bridge.resolverBindings, isEmpty);
-    expect(bridge.pluginFor('test.provider')?.id, 'test.provider');
+    expect(bridge.pluginFor('cc.baka.qq')?.id, 'cc.baka.qq');
   });
 }
 

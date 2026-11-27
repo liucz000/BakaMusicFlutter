@@ -1667,7 +1667,7 @@ mod tests {
     #[test]
     fn resolver_bindings_validate_kinds_protocols_and_disabled_updates_atomically() {
         let e = engine();
-        let mut provider = package("test.provider", "Same", "return 1");
+        let mut provider = package("cc.baka.qq", "Same", "return 1");
         provider["source"] = json!(
             provider["source"]
                 .as_str()
@@ -1676,6 +1676,7 @@ mod tests {
                     "capabilities:['media.resolve']",
                     "capabilities:['media.prepare','media.resolve']"
                 )
+                .replace("fixture.v1", "qq.v1")
                 .replace("media:{resolve:", "media:{prepare:r=>r,resolve:")
         );
         let mut resolver = package(
@@ -1688,9 +1689,9 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .replace("kind:'provider'", "kind:'resolver'")
-                .replace("sourceId:'fixture.v1'", "sources:['fixture.v1']")
+                .replace("sourceId:'fixture.v1'", "sources:['qq.v1']")
         );
-        let binding = json!([{"providerId":"test.provider","resolverId":"test.resolver"}]);
+        let binding = json!([{"providerId":"cc.baka.qq","resolverId":"test.resolver"}]);
         let initial = restore(
             e,
             json!({"plugins":[provider.clone(),resolver.clone()],"bindings":binding}),
@@ -1706,7 +1707,7 @@ mod tests {
             incompatible["source"]
                 .as_str()
                 .unwrap()
-                .replace("fixture.v1", "other.v1")
+                .replace("qq.v1", "other.v1")
         );
         for plugins in [
             json!([provider.clone(), disabled]),
@@ -1723,7 +1724,49 @@ mod tests {
                 .unwrap()
             );
         }
-        assert!(restore(e,json!({"plugins":[provider,resolver],"bindings":[{"providerId":"test.resolver","resolverId":"test.provider"}]}),false).is_err());
+        // Reject app-ineligible identities even when the generic protocol matches.
+        for (id, source) in [
+            ("lyra.mesh.qq", "qq.v1"),
+            ("org.bakamusic.qq", "qq.v1"),
+            ("test.provider", "qq.v1"),
+            ("cc.baka.qq.forged", "qq.v1"),
+            ("cc.baka.unknown", "qq.v1"),
+            ("cc.baka.qq", "wy.v1"),
+        ] {
+            let mut candidate = provider.clone();
+            candidate["id"] = json!(id);
+            candidate["source"] = json!(
+                candidate["source"]
+                    .as_str()
+                    .unwrap()
+                    .replace("cc.baka.qq", id)
+                    .replace("qq.v1", source)
+            );
+            let mut matching_resolver = resolver.clone();
+            matching_resolver["source"] = json!(
+                matching_resolver["source"]
+                    .as_str()
+                    .unwrap()
+                    .replace("qq.v1", source)
+            );
+            let error = restore(
+                e,
+                json!({"plugins":[candidate, matching_resolver],
+                "bindings":[{"providerId":id,"resolverId":"test.resolver"}]}),
+                false,
+            )
+            .unwrap_err();
+            assert!(
+                error.contains("not eligible") || error.contains("sourceId does not match"),
+                "{id}: {error}"
+            );
+            assert_eq!(catalog(e), initial["catalog"]);
+            assert_eq!(
+                serde_json::to_value(&*unsafe { &*e }.bindings.lock().unwrap()).unwrap(),
+                binding
+            );
+        }
+        assert!(restore(e,json!({"plugins":[provider,resolver],"bindings":[{"providerId":"test.resolver","resolverId":"cc.baka.qq"}]}),false).is_err());
         assert_eq!(catalog(e), initial["catalog"]);
         unsafe { baka_engine_free(e) };
     }

@@ -76,10 +76,10 @@ class PluginIdentityMigration {
       String? target;
       if (declaredId is String && installed.containsKey(declaredId)) {
         target = declaredId;
-      } else {
+      } else if (declaredId == null) {
         final platform = info['platform'];
         for (final entry in _primary.entries) {
-          final id = 'org.bakamusic.${entry.key}';
+          final id = 'cc.baka.${entry.key}';
           if (entry.value.contains(platform) &&
               installed[id]?.sourceId == '${entry.key}.v1') {
             target = id;

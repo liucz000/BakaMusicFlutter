@@ -255,9 +255,9 @@ mod tests {
     fn package(id: &str, kind: &str, handlers: &str) -> Value {
         let mut manifest = json!({"apiVersion":2,"kind":kind,"id":id,"name":"Same display name","author":"Tests","version":"1.0.0","capabilities":if kind=="provider" {vec!["media.prepare","media.resolve","search"]} else {vec!["media.resolve","media.video","media.license"]},"supportedQualities":["128k"]});
         if kind == "provider" {
-            manifest["sourceId"] = json!("fixture.v1");
+            manifest["sourceId"] = json!("qq.v1");
         } else {
-            manifest["sources"] = json!(["fixture.v1"]);
+            manifest["sources"] = json!(["qq.v1"]);
         }
         let source = "// @baka-provider 2\nmodule.exports={manifest:".to_owned()
             + &manifest.to_string()
@@ -269,14 +269,14 @@ mod tests {
     fn plugins() -> Value {
         json!([
             package(
-                "test.provider",
+                "cc.baka.qq",
                 "provider",
                 "{media:{prepare:({entity,quality})=>({raw:entity.id,quality,secret:entity.secret}),resolve:()=>{throw Error('provider substitution forbidden')}},search:()=>{throw Error('search fallback forbidden')}}"
             ),
             package(
                 "test.first",
                 "resolver",
-                "{media:{resolve:({entity,sourceId,providerId,context,quality})=>{if(entity.fail)throw Error('selected resolver failed');if(sourceId!=='fixture.v1'||providerId!=='test.provider'||context.raw!==entity.id||context.secret!=='private'||context.quality!==quality)throw Error('context lost');return {url:'https://example.test/first.mp3',quality}},video:request=>({...request,url:'https://example.test/first.m4s',videoQuality:request.quality}),license:request=>request}}"
+                "{media:{resolve:({entity,sourceId,providerId,context,quality})=>{if(entity.fail)throw Error('selected resolver failed');if(sourceId!=='qq.v1'||providerId!=='cc.baka.qq'||context.raw!==entity.id||context.secret!=='private'||context.quality!==quality)throw Error('context lost');return {url:'https://example.test/first.mp3',quality}},video:request=>({...request,url:'https://example.test/first.m4s',videoQuality:request.quality}),license:request=>request}}"
             ),
             package(
                 "test.second",
@@ -299,11 +299,40 @@ mod tests {
             Self(ptr)
         }
         fn bind(&self, resolver: &str) -> Result<(), String> {
-            let input=CString::new(json!({"plugins":plugins(),"bindings":[{"providerId":"test.provider","resolverId":resolver}]}).to_string()).unwrap();
+            let input=CString::new(json!({"plugins":plugins(),"bindings":[{"providerId":"cc.baka.qq","resolverId":resolver}]}).to_string()).unwrap();
             let output = unsafe { reload_plugins_impl(self.0, input.as_ptr(), false) }?;
             drop(unsafe { CString::from_raw(output) });
             Ok(())
         }
+    }
+    #[test]
+    fn unbound_internal_provider_resolves_its_own_media() {
+        let fixture = Fixture::new();
+        let plugins = json!([package(
+            "lyra.mesh.qq",
+            "provider",
+            "{media:{prepare:()=>{throw Error('prepare must not run')},resolve:()=>({url:'https://example.test/internal.mp3',quality:'128k'})},search:()=>[]}",
+        )]);
+        let input = CString::new(json!({"plugins":plugins,"bindings":[]}).to_string()).unwrap();
+        let output = unsafe { reload_plugins_impl(fixture.0, input.as_ptr(), false) }.unwrap();
+        drop(unsafe { CString::from_raw(output) });
+        let engine = unsafe { &*fixture.0 };
+        let hosts = engine.hosts.lock().unwrap().clone();
+        let bindings = engine.bindings.lock().unwrap().clone();
+        let (value, target, _) = engine
+            .rt
+            .block_on(resolve(
+                engine,
+                &hosts,
+                &bindings,
+                "lyra.mesh.qq",
+                "media.resolve",
+                &json!({"entity":{"id":42},"quality":"128k"}),
+                Duration::from_secs(1),
+            ))
+            .unwrap();
+        assert_eq!(target.metadata["id"], "lyra.mesh.qq");
+        assert_eq!(value["url"], "https://example.test/internal.mp3");
     }
     #[test]
     fn binding_context_canonical_media_and_owner_never_substitute() {
@@ -313,14 +342,14 @@ mod tests {
         let hosts = engine.hosts.lock().unwrap().clone();
         let bindings = engine.bindings.lock().unwrap().clone();
         engine.rt.block_on(async {
-            let input=json!({"entity":{"id":42,"providerId":"test.provider","secret":"private"},"quality":"128k"});
+            let input=json!({"entity":{"id":42,"providerId":"cc.baka.qq","secret":"private"},"quality":"128k"});
             for capability in ["media.resolve","media.video","media.license"] {
-                let (value,target,named)=resolve(engine,&hosts,&bindings,"test.provider",capability,&input,Duration::from_secs(1)).await.unwrap();
+                let (value,target,named)=resolve(engine,&hosts,&bindings,"cc.baka.qq",capability,&input,Duration::from_secs(1)).await.unwrap();
                 assert_eq!(target.metadata["id"],"test.first");assert_eq!(named["entity"],input["entity"]);assert_eq!(named["context"]["raw"],42);
                 if capability=="media.license" {assert_eq!(value,named);} else if capability=="media.video" {assert_eq!(value["context"],named["context"]);}
             }
-            let error=resolve(engine,&hosts,&bindings,"test.provider","media.resolve",&json!({"entity":{"id":42,"providerId":"test.second"},"quality":"128k"}),Duration::from_secs(1)).await.err().unwrap();assert!(error.contains("identity mismatch"));
-            let error=resolve(engine,&hosts,&bindings,"test.provider","media.resolve",&json!({"entity":{"id":42,"fail":true,"secret":"private"},"quality":"128k"}),Duration::from_secs(1)).await.err().unwrap();assert!(error.contains("selected resolver failed"));
+            let error=resolve(engine,&hosts,&bindings,"cc.baka.qq","media.resolve",&json!({"entity":{"id":42,"providerId":"test.second"},"quality":"128k"}),Duration::from_secs(1)).await.err().unwrap();assert!(error.contains("identity mismatch"));
+            let error=resolve(engine,&hosts,&bindings,"cc.baka.qq","media.resolve",&json!({"entity":{"id":42,"fail":true,"secret":"private"},"quality":"128k"}),Duration::from_secs(1)).await.err().unwrap();assert!(error.contains("selected resolver failed"));
         });
     }
     #[test]
@@ -336,7 +365,7 @@ mod tests {
                 engine,
                 &hosts,
                 &bindings,
-                "test.provider",
+                "cc.baka.qq",
                 &json!({"entity":entity,"quality":"1080p"}),
                 true,
             )
@@ -358,7 +387,7 @@ mod tests {
         fixture.bind("test.first").unwrap();
         let engine = unsafe { &*fixture.0 };
         let args = [
-            json!({"platform":"test.provider","track":{"id":"0042","secret":"private"},"preferred":"128k","fallback":true}),
+            json!({"platform":"cc.baka.qq","track":{"id":"0042","secret":"private"},"preferred":"128k","fallback":true}),
         ];
         let first = engine
             .rt
@@ -374,7 +403,7 @@ mod tests {
             true
         );
         let explicit_default = [
-            json!({"platform":"test.provider","track":{"id":"0042","secret":"private"},"preferred":"128k"}),
+            json!({"platform":"cc.baka.qq","track":{"id":"0042","secret":"private"},"preferred":"128k"}),
         ];
         assert_eq!(
             engine
@@ -384,7 +413,7 @@ mod tests {
             true
         );
         let restricted = [
-            json!({"platform":"test.provider","track":{"id":"0042","secret":"private"},"preferred":"128k","fallback":false}),
+            json!({"platform":"cc.baka.qq","track":{"id":"0042","secret":"private"},"preferred":"128k","fallback":false}),
         ];
         assert_eq!(
             engine
@@ -400,7 +429,7 @@ mod tests {
             .unwrap();
         assert_eq!(second["cacheHit"], false);
         assert_eq!(second["source"]["url"], "https://example.test/second.mp3");
-        assert_eq!(second["platform"], "test.provider");
+        assert_eq!(second["platform"], "cc.baka.qq");
         assert_eq!(second["track"], args[0]["track"]);
         let unavailable = [
             json!({"platform":"test.missing","track":{"id":42},"preferred":"128k","fallback":true}),

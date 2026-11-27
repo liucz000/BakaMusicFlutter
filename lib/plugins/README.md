@@ -2,7 +2,9 @@
 
 `plugin_contract.dart` validates the target V2-only manifest, owned entity references and explicit provider/resolver bindings. It preserves complete immutable metadata and exact package identity so the client cannot route by an install URL or display name.
 
-These contracts are staged before runtime and persisted-registry replacement; they do not activate the new plugin system. Rust's authoritative counterpart is `baka_core::plugin_contract`; the authoring checker and all three suites share `plugins/v2/contract-vectors.json`.
+Rust's authoritative contract counterpart is `baka_core::plugin_contract`; the authoring checker and all three suites share `plugins/v2/contract-vectors.json`. The application runtime uses this V2 contract.
+
+The separate application policy in `plugin_binding_policy.dart` permits external LX resolver bindings only for the seven public V2 packages `cc.baka.{am,wy,qq,kg,kw,mg,bilibili}`, with matching `{platform}.v1` protocols and `media.prepare`. `lyra.mesh.*` and other providers use their own sources. Both the client controls and native registry enforce this boundary; a matching display name or protocol alone cannot grant eligibility. Historical public-label storage migration targets `cc.baka.*` only.
 
 Use `PluginManifest.fromJson`, `EntityRef.fromJson` and `ResolverBinding.fromJson`, then validate bindings against the current enabled `PluginPackage` registry. Parse errors are `FormatException`. See [DESIGN.md](DESIGN.md) and the [canonical specification](../../docs/design/plugin-v2/CANONICAL_CONTRACT.md).
 

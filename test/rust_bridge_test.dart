@@ -25,7 +25,7 @@ String _source(
     'userVariables': [
       {'key': 'token', 'name': 'Token'},
     ],
-    if (resolver) 'sources': ['fixture.v1'] else 'sourceId': 'fixture.v1',
+    if (resolver) 'sources': ['qq.v1'] else 'sourceId': 'qq.v1',
   };
   final handlers = resolver
       ? "{media:{resolve:r=>({url:'https://example.test/resolver/'+r.quality})}}"
@@ -45,9 +45,9 @@ void main() {
       expect(bridge.platforms, isEmpty);
       await bridge.importPlugin(
         'custom.js',
-        _source('test.music', 'Music', '1.0.0'),
+        _source('cc.baka.qq', 'Music', '1.0.0'),
       );
-      final (tracks, next) = await bridge.search('test.music', 'Song', null);
+      final (tracks, next) = await bridge.search('cc.baka.qq', 'Song', null);
       expect(next, isNull);
       expect(tracks.single.id, 42);
       expect(
@@ -56,13 +56,13 @@ void main() {
       );
       expect((await bridge.getLyric(tracks.single)).rawLrc, contains('hello'));
       expect(bridge.pluginCatalog.single.userVariables.single['key'], 'token');
-      await bridge.setPluginVariables('test.music', {'token': 'configured'});
+      await bridge.setPluginVariables('cc.baka.qq', {'token': 'configured'});
       expect(
         (await bridge.getLyric(tracks.single)).rawLrc,
         contains('configured'),
       );
       expect(
-        await bridge.callEntry('test.music', '__hostLogs', []),
+        await bridge.callEntry('cc.baka.qq', '__hostLogs', []),
         isNotEmpty,
       );
       await bridge.importPlugin(
@@ -70,8 +70,8 @@ void main() {
         _source('test.resolver', 'Resolver', '2.0.0', resolver: true),
       );
       expect(bridge.resolverBindings, isEmpty);
-      expect(bridge.platforms, ['test.music']);
-      await bridge.bindResolver('test.music', 'test.resolver');
+      expect(bridge.platforms, ['cc.baka.qq']);
+      await bridge.bindResolver('cc.baka.qq', 'test.resolver');
       expect(
         (await bridge.getMediaSource(tracks.single, quality: 'master')).url,
         'https://example.test/resolver/master',
@@ -81,7 +81,7 @@ void main() {
       expect(saved['version'], 2);
       expect(saved['plugins'], hasLength(2));
       expect(saved['bindings'], [
-        {'providerId': 'test.music', 'resolverId': 'test.resolver'},
+        {'providerId': 'cc.baka.qq', 'resolverId': 'test.resolver'},
       ]);
       await expectLater(
         bridge.importPlugin('bad.js', 'throw Error("bad script")'),
@@ -107,14 +107,14 @@ void main() {
         'Resolver',
       );
       await bridge.setPluginEnabled('test.resolver', true);
-      await bridge.bindResolver('test.music', 'test.resolver');
+      await bridge.bindResolver('cc.baka.qq', 'test.resolver');
       expect(
         (await bridge.getMediaSource(tracks.single, quality: 'master')).url,
         'https://example.test/resolver/master',
       );
       await bridge.removePlugin('test.resolver');
       expect(bridge.resolverBindings, isEmpty);
-      await bridge.removePlugin('test.music');
+      await bridge.removePlugin('cc.baka.qq');
       expect(bridge.platforms, isEmpty);
       expect(bridge.pluginCatalog, isEmpty);
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

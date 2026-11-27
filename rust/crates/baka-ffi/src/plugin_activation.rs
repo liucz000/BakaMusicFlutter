@@ -101,6 +101,23 @@ impl RegistryUpdate {
                 return Err("duplicate provider resolver binding".into());
             }
             binding.validate(&registry).map_err(|e| e.to_string())?;
+            let expected_source = match binding.provider_id() {
+                "cc.baka.am" => "am.v1",
+                "cc.baka.wy" => "wy.v1",
+                "cc.baka.qq" => "qq.v1",
+                "cc.baka.kg" => "kg.v1",
+                "cc.baka.kw" => "kw.v1",
+                "cc.baka.mg" => "mg.v1",
+                "cc.baka.bilibili" => "bilibili.v1",
+                _ => return Err("provider is not eligible for external resolver binding".into()),
+            };
+            let provider = registry
+                .iter()
+                .find(|package| package.manifest.id() == binding.provider_id())
+                .expect("binding validation requires the provider to exist");
+            if provider.manifest.source_id() != Some(expected_source) {
+                return Err("public provider sourceId does not match its package id".into());
+            }
         }
         Ok(())
     }
@@ -118,4 +135,41 @@ pub(super) fn validate_provider_identity(
         return Err("V2 update package id does not match installed plugin".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_seven_public_provider_bindings_require_matching_source_and_prepare() {
+        for platform in ["am", "wy", "qq", "kg", "kw", "mg", "bilibili"] {
+            let id = format!("cc.baka.{platform}");
+            let source = format!("{platform}.v1");
+            let mut update = RegistryUpdate::new(&json!({
+                "plugins":[
+                    {"id":id,"enabled":true,"metadata":{"manifest":{
+                        "apiVersion":2,"kind":"provider","id":id,"sourceId":source,
+                        "name":"Same","author":"Tests","version":"1.0.0",
+                        "capabilities":["media.prepare","media.resolve"]}}},
+                    {"id":"test.resolver","enabled":true,"metadata":{"manifest":{
+                        "apiVersion":2,"kind":"resolver","id":"test.resolver","sources":[source],
+                        "name":"Same","author":"Tests","version":"1.0.0",
+                        "capabilities":["media.resolve"]}}}],
+                "bindings":[{"providerId":id,"resolverId":"test.resolver"}]
+            }))
+            .unwrap();
+            update.validate_bindings().unwrap();
+            update.plugins[0]["metadata"]["manifest"]["capabilities"] = json!(["media.resolve"]);
+            assert!(
+                update
+                    .validate_bindings()
+                    .unwrap_err()
+                    .contains("media.prepare")
+            );
+            // No binding is required for providers that resolve their own media.
+            update.bindings.clear();
+            update.validate_bindings().unwrap();
+        }
+    }
 }

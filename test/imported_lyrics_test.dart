@@ -17,7 +17,7 @@ void main() {
       await bridge.importPlugin(
         'import-source.js',
         v2Fixture(
-          id: 'fixture.importsource',
+          id: 'cc.baka.qq',
           capabilities: [
             'search',
             'entities.get',
@@ -26,6 +26,7 @@ void main() {
             'lyrics.get',
           ],
           metadata: {
+            'sourceId': 'qq.v1',
             'supportedQualities': ['320k'],
           },
           handlers: """search:async()=>({items:[],nextCursor:null}),
@@ -47,7 +48,7 @@ void main() {
       expect(imported.raw.containsKey('songmid'), isFalse);
 
       await bridge.importPlugin('resolver.js', """// @baka-provider 2
-module.exports={manifest:{apiVersion:2,id:'fixture.resolver',kind:'resolver',sources:['fixture.v1'],name:'Resolver',author:'Tests',version:'1.0.0',capabilities:['media.resolve']},handlers:{media:{resolve:async({entity,context})=>{if(entity.id!==42||context.token!=='preserved')throw Error('lost owner');return {url:'https://example.test/audio'};}}}};
+module.exports={manifest:{apiVersion:2,id:'fixture.resolver',kind:'resolver',sources:['qq.v1'],name:'Resolver',author:'Tests',version:'1.0.0',capabilities:['media.resolve']},handlers:{media:{resolve:async({entity,context})=>{if(entity.id!==42||context.token!=='preserved')throw Error('lost owner');return {url:'https://example.test/audio'};}}}};
 """);
       await bridge.bindResolver(originalPlatform, 'fixture.resolver');
       final media = await QualityResolver(bridge).resolveDetailed(imported);

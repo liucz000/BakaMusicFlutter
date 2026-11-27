@@ -573,7 +573,7 @@ mod snapshot_tests {
                 storage_root: None,
                 snapshot: None,
             };
-            let metadata = json!({"id":id,"kind":kind,"sourceId":"fixture.v1","sources":["fixture.v1"],"capabilities":["media.prepare","media.resolve","media.video"]});
+            let metadata = json!({"id":id,"kind":kind,"sourceId":"qq.v1","sources":["qq.v1"],"capabilities":["media.prepare","media.resolve","media.video"]});
             let slot = RegisteredPlugin::deferred(source, metadata, lease);
             engine.hosts.lock().unwrap().insert(id.into(), slot.clone());
             slot
@@ -583,15 +583,15 @@ mod snapshot_tests {
     fn frozen_binding_rejects_later_registry_selection_and_old_requests() {
         let (fixture, lease) = Fixture::new();
         let engine = unsafe { &*fixture.0 };
-        fixture.install("test.provider", "provider");
+        fixture.install("cc.baka.qq", "provider");
         let first = fixture.install("test.first", "resolver");
         fixture.install("test.second", "resolver");
         let bind = |id: &str| {
-            baka_core::plugin_contract::ResolverBinding::new("test.provider".into(), id.into())
+            baka_core::plugin_contract::ResolverBinding::new("cc.baka.qq".into(), id.into())
                 .unwrap()
         };
         *engine.bindings.lock().unwrap() = vec![bind("test.first")];
-        let request = json!({"taskLease":lease,"providerId":"test.provider"});
+        let request = json!({"taskLease":lease,"providerId":"cc.baka.qq"});
         let accepted = admission(engine, &request).unwrap();
         assert_eq!(accepted["ok"], true);
         assert_eq!(accepted["resolverId"], "test.first");
@@ -611,7 +611,7 @@ mod snapshot_tests {
             .snapshot(&lease)
             .unwrap();
         assert!(Arc::ptr_eq(frozen.resolver.as_ref().unwrap(), &first));
-        assert_eq!(command(engine,&json!({"taskLease":lease,"platform":"test.provider","kind":"audio","args":[{"id":1},"128k"]})).unwrap_err(),"download_dependency_changed");
+        assert_eq!(command(engine,&json!({"taskLease":lease,"platform":"cc.baka.qq","kind":"audio","args":[{"id":1},"128k"]})).unwrap_err(),"download_dependency_changed");
         // Repeated admission must not silently replace the frozen first binding.
         assert_eq!(
             admission(engine, &request).unwrap_err(),
@@ -624,16 +624,16 @@ mod snapshot_tests {
     fn admission_returns_stable_dependency_failures_before_execution() {
         let (fixture, lease) = Fixture::new();
         let engine = unsafe { &*fixture.0 };
-        let request = json!({"taskLease":lease,"providerId":"test.provider"});
+        let request = json!({"taskLease":lease,"providerId":"cc.baka.qq"});
         let missing = admission(engine, &request).unwrap();
         assert_eq!(
             missing["error"],
             json!({"code":"provider_missing","scope":"provider","stage":"admission"})
         );
-        fixture.install("test.provider", "provider");
+        fixture.install("cc.baka.qq", "provider");
         *engine.bindings.lock().unwrap() = vec![
             baka_core::plugin_contract::ResolverBinding::new(
-                "test.provider".into(),
+                "cc.baka.qq".into(),
                 "test.missing".into(),
             )
             .unwrap(),

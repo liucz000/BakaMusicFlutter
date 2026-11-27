@@ -621,10 +621,7 @@ class _PluginsPageState extends State<PluginsPage> {
 
   Widget _resolverBindings() {
     final providers = _bridge.pluginCatalog
-        .where(
-          (p) =>
-              p.kind == 'provider' && p.capabilities.contains('media.prepare'),
-        )
+        .where((p) => p.supportsResolverBinding)
         .toList();
     if (providers.isEmpty) return const SizedBox.shrink();
     return Material(

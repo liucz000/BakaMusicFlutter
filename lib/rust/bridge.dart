@@ -32,6 +32,7 @@ import '../data/model/music_comment.dart';
 import 'native_library.dart';
 import '../plugins/plugin_contract.dart' as contract;
 import '../plugins/plugin_identity_migration.dart';
+import '../plugins/plugin_binding_policy.dart';
 
 Future<String?> _pluginStorageRoot() async {
   try {
@@ -356,18 +357,24 @@ class RustBridge {
     return binding == null ? null : pluginFor(binding.resolverId);
   }
 
-  Future<void> bindResolver(String providerId, String? resolverId) => _commit(
-    _installed,
-    bindings: [
-      for (final binding in _bindings)
-        if (binding.providerId != providerId) binding,
-      if (resolverId != null)
-        contract.ResolverBinding.fromJson({
-          'providerId': providerId,
-          'resolverId': resolverId,
-        }),
-    ],
-  );
+  Future<void> bindResolver(String providerId, String? resolverId) async {
+    if (resolverId != null &&
+        pluginFor(providerId)?.supportsResolverBinding != true) {
+      throw StateError(tr('仅公开 V2 插件可绑定解析器'));
+    }
+    await _commit(
+      _installed,
+      bindings: [
+        for (final binding in _bindings)
+          if (binding.providerId != providerId) binding,
+        if (resolverId != null)
+          contract.ResolverBinding.fromJson({
+            'providerId': providerId,
+            'resolverId': resolverId,
+          }),
+      ],
+    );
+  }
 
   String? startupPluginError;
 
@@ -1740,6 +1747,13 @@ class PluginCatalogItem {
   String? get sourceId => contractManifest.sourceId;
   List<String> get sources => contractManifest.sources;
   List<String> get capabilities => contractManifest.capabilities;
+  bool get supportsResolverBinding =>
+      kind == 'provider' &&
+      supportsPublicResolverBinding(
+        providerId: id,
+        sourceId: sourceId,
+        capabilities: capabilities,
+      );
   Map<String, dynamic> get manifest =>
       Map<String, dynamic>.from(contractManifest.toJson());
   String get description => manifest['description'] is String

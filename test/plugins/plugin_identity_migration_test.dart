@@ -19,7 +19,7 @@ void main() {
   test(
     'one-time mapping uses stored metadata and rejects shared old names',
     () {
-      final provider = _provider('org.bakamusic.qq', 'qq.v1');
+      final provider = _provider('cc.baka.qq', 'qq.v1');
       final a = <String, Object?>{
         'platform': 'old-install-A',
         'metadata': jsonEncode({'platform': 'QQ音乐'}),
@@ -57,7 +57,22 @@ void main() {
       expect(
         PluginIdentityMigration.mapping(
           [a],
-          [_provider('org.bakamusic.qq', 'incompatible.v2')],
+          [_provider('cc.baka.qq', 'incompatible.v2')],
+        ),
+        isEmpty,
+      );
+      expect(
+        PluginIdentityMigration.mapping(
+          [
+            {
+              'platform': 'internal-install',
+              'metadata': {
+                'platform': 'QQ音乐',
+                'manifest': {'id': 'org.lyramesh.qq.l2'},
+              },
+            },
+          ],
+          [provider, _provider('lyra.mesh.qq', 'qq.v1')],
         ),
         isEmpty,
       );
