@@ -20,3 +20,19 @@ settings remain unchanged. The user must confirm that business IDs correspond.
 `plugins.dataMigration.pending.v2` pins the destination before crossing stores,
 blocks overlapping pending moves, and is cleared only after queues complete.
 Importing or restoring plugins never performs this move automatically.
+
+The import panel also supports **Phone import** alongside link import. The
+local-file entry remains below the tabs. Opening the phone tab creates a
+five-minute Rust LAN receiver with a QR link; the phone sends an HTTP(S) plugin
+or subscription URL. The receiving device explicitly approves download, reviews
+metadata, then approves installation. Downloaded bytes and manifest snapshots
+are retained for that confirmation; installation does not fetch the URL again.
+Existing package identity, disabled state, variables and resolver bindings use
+the ordinary LX/V2 import rules. A subscription preview installs atomically.
+
+Dismissal, tab changes, backgrounding, expiry and workspace revocation stop the
+receiver and cancel its downloads. The submitted URL stays out of UI state and
+diagnostics; it enters ordinary installed source metadata only after confirmation.
+See DESIGN.md for the network boundary and limits. Host tests cover native HTTP,
+Flutter lifecycle/focus and native-backed bridge behavior; phone/car/TV device
+and platform firewall verification remain separate.

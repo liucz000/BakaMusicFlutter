@@ -69,6 +69,7 @@ mod download_state;
 mod download_store;
 mod download_tags;
 mod hpx;
+mod lx_v2_migration;
 mod lyric_render;
 mod lyric_request;
 #[cfg(feature = "native-lyric-renderer")]
@@ -76,13 +77,13 @@ mod lyric_surface;
 mod music_input;
 mod playback;
 mod playback_queue;
-mod lx_v2_migration;
 mod plugin_activation;
 mod plugin_call;
 #[cfg(test)]
 mod plugin_call_tests;
 mod plugin_lifecycle;
 mod plugin_media;
+mod plugin_phone_import;
 mod plugin_source_request;
 #[cfg(test)]
 mod plugin_v2_tests;
@@ -128,6 +129,7 @@ mod workspace_download_tasks;
 mod workspace_queues;
 
 pub struct BakaEngine {
+    plugin_phone_import: Mutex<plugin_phone_import::Owner>,
     playlist_sync: Mutex<playlist_sync::Sessions>,
     download_tasks: Mutex<workspace_download_tasks::Owner>,
     plugin_lifecycle: Arc<plugin_lifecycle::Owner>,
@@ -230,6 +232,19 @@ fn load_host(
     network: baka_plugin_host::plugin_network::PluginNetwork,
     lease: &plugin_lifecycle::Lease,
 ) -> Result<Arc<PluginHost>, String> {
+    load_host_cancellable(rt, id, source, _url, variables, network, lease, None)
+}
+
+fn load_host_cancellable(
+    rt: &tokio::runtime::Runtime,
+    id: &str,
+    source: &str,
+    _url: &str,
+    variables: &str,
+    network: baka_plugin_host::plugin_network::PluginNetwork,
+    lease: &plugin_lifecycle::Lease,
+    cancellation: Option<&plugin_phone_import::Cancellation>,
+) -> Result<Arc<PluginHost>, String> {
     let vars: serde_json::Value = serde_json::from_str(variables).map_err(|e| e.to_string())?;
     if !vars.is_object() {
         return Err("Plugin variables must be an object".into());
@@ -239,12 +254,31 @@ fn load_host(
             .map_err(|e| e.to_string())?,
     );
     lease.observe(&host)?;
-    rt.block_on(host.eval(&format!("globalThis.env = {vars};")))
-        .map_err(|e| e.to_string())?;
-    rt.block_on(host.load_v2_script(source))
-        .map_err(|e| format!("{PLUGIN_RUNTIME_MARKER} load {id}: {e}"))?;
-    rt.block_on(host.eval("delete globalThis.env"))
-        .map_err(|e| e.to_string())?;
+    rt.block_on(async {
+        let load = async {
+            host.eval(&format!("globalThis.env = {vars};"))
+                .await
+                .map_err(|e| e.to_string())?;
+            host.load_v2_script(source)
+                .await
+                .map_err(|e| format!("{PLUGIN_RUNTIME_MARKER} load {id}: {e}"))?;
+            host.eval("delete globalThis.env")
+                .await
+                .map_err(|e| e.to_string())
+        };
+        if let Some(cancel) = cancellation {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => {
+                    host.shutdown();
+                    Err("phone_import_session_closed".into())
+                },
+                result = load => result,
+            }
+        } else {
+            load.await
+        }
+    })?;
     Ok(host)
 }
 
@@ -290,6 +324,18 @@ fn load_pending(
     plugin: &PendingPlugin,
     lazy: bool,
 ) -> Result<LoadedPlugin, String> {
+    load_pending_cancellable(rt, plugin, lazy, None)
+}
+
+fn load_pending_cancellable(
+    rt: &tokio::runtime::Runtime,
+    plugin: &PendingPlugin,
+    lazy: bool,
+    cancellation: Option<&plugin_phone_import::Cancellation>,
+) -> Result<LoadedPlugin, String> {
+    if cancellation.is_some_and(|cancel| !cancel.is_active()) {
+        return Err("phone_import_session_closed".into());
+    }
     let started = std::time::Instant::now();
     let lease = plugin
         .lease
@@ -305,7 +351,7 @@ fn load_pending(
             elapsed_ms: started.elapsed().as_secs_f64() * 1000.,
         });
     }
-    let host = load_host(
+    let host = load_host_cancellable(
         rt,
         &plugin.id,
         &plugin.source,
@@ -313,6 +359,7 @@ fn load_pending(
         &plugin.variables,
         plugin.network.clone(),
         &lease,
+        cancellation,
     )?;
     if let Some(root) = &plugin.storage_root {
         rt.block_on(host.configure_storage(std::path::Path::new(root)))
@@ -337,7 +384,12 @@ fn load_pending(
 /// `baka_call`. Results keep their input order, so the caller's error and
 /// duplicate-platform checks report exactly what the former sequential loop
 /// reported.
-fn load_all(rt: &tokio::runtime::Runtime, pending: Vec<PendingPlugin>, lazy: bool) -> LoadStage {
+fn load_all(
+    rt: &tokio::runtime::Runtime,
+    pending: Vec<PendingPlugin>,
+    lazy: bool,
+    cancellation: Option<&plugin_phone_import::Cancellation>,
+) -> LoadStage {
     let started = std::time::Instant::now();
     let count = pending.len();
     let workers = load_worker_count(count);
@@ -345,7 +397,7 @@ fn load_all(rt: &tokio::runtime::Runtime, pending: Vec<PendingPlugin>, lazy: boo
     let results = if workers < 2 {
         pending
             .iter()
-            .map(|plugin| load_pending(rt, plugin, lazy))
+            .map(|plugin| load_pending_cancellable(rt, plugin, lazy, cancellation))
             .collect()
     } else {
         let queue = Mutex::new(pending.into_iter().enumerate());
@@ -360,7 +412,7 @@ fn load_all(rt: &tokio::runtime::Runtime, pending: Vec<PendingPlugin>, lazy: boo
                             queue.next()
                         };
                         let Some((index, plugin)) = next else { break };
-                        let outcome = load_pending(rt, &plugin, lazy);
+                        let outcome = load_pending_cancellable(rt, &plugin, lazy, cancellation);
                         *slots[index].lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
                     }
                 });
@@ -445,6 +497,7 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
     let mut order: Vec<_> = hosts.keys().cloned().collect();
     order.sort();
     let engine = Box::new(BakaEngine {
+        plugin_phone_import: Mutex::default(),
         plugin_lifecycle,
         local_library: Mutex::new(local_library::Owner::default()),
         plugin_network: network,
@@ -670,6 +723,7 @@ unsafe fn reload_plugins_impl(
     let plugins = serde_json::from_str::<serde_json::Value>(&raw)
         .map_err(|e| format!("bad plugins_json: {e}"))?;
     let lease = plugin_registry_lease(engine, &plugins)?;
+    let cancellation = plugin_phone_import::for_request(engine, &plugins["activation"])?;
     let _operation = engine.operation.lock().unwrap_or_else(|p| p.into_inner());
     let installed: HashMap<_, _> = engine
         .hosts
@@ -679,6 +733,10 @@ unsafe fn reload_plugins_impl(
         .map(|(id, slot)| (id.clone(), slot.metadata.clone()))
         .collect();
     let mut update = plugin_activation::RegistryUpdate::new(&plugins)?;
+    let phone_manifests = plugins["activation"].get("phoneManifests");
+    if phone_manifests.is_some_and(|value| !value.is_object()) {
+        return Err("phone_import_invalid_manifests".into());
+    }
     let plugins = update.load_entries();
     if plugins.len() > 64 {
         return Err("At most 64 installed plugins are supported".into());
@@ -736,11 +794,16 @@ unsafe fn reload_plugins_impl(
         });
     }
 
-    let stage = load_all(&engine.rt, pending, lazy);
+    let stage = load_all(&engine.rt, pending, lazy, cancellation.as_ref());
     let mut loaded = Vec::with_capacity(stage.results.len());
     // Preserve input-order error precedence, including duplicate platforms.
     for outcome in stage.results {
         let plugin = outcome?;
+        if let Some(manifest) = phone_manifests.and_then(|value| value.get(&plugin.id)) {
+            if manifest != &plugin.metadata["manifest"] {
+                return Err("phone_import_preview_changed".into());
+            }
+        }
         if let Some(previous) = installed.get(&plugin.id) {
             plugin_activation::validate_provider_identity(previous, &plugin.metadata)?;
         }
@@ -776,7 +839,7 @@ unsafe fn reload_plugins_impl(
         serde_json::json!({"plugins":update.plugins,"catalog":catalog,"bindings":bindings})
             .to_string();
     let order = replacements.iter().map(|(id, _)| id.clone()).collect();
-    lease.publish(|| {
+    let publish = || {
         {
             let mut hosts = engine
                 .hosts
@@ -791,6 +854,10 @@ unsafe fn reload_plugins_impl(
         *engine.order.lock().unwrap_or_else(|p| p.into_inner()) = order;
         *engine.catalog.lock().unwrap_or_else(|p| p.into_inner()) = catalog;
         Ok(())
+    };
+    lease.publish(|| match &cancellation {
+        Some(cancel) => cancel.publish(publish),
+        None => publish(),
     })?;
     download_source::registry_changed(engine)?;
     engine.playback.invalidate();
@@ -1151,14 +1218,42 @@ unsafe fn call_impl(
         engine.playback.invalidate();
         return to_c_string("null".into());
     }
+    if entry == "__pluginPhoneImport" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("phone_import_invalid_envelope".into());
+        }
+        return to_c_string(plugin_phone_import::command(engine, &args[0])?.to_string());
+    }
     if entry == "__pluginPrepareImport" {
         if !platform.is_empty() || args.len() != 1 {
             return Err("plugin_import_invalid_envelope".into());
         }
         let request = &args[0];
         let lease = plugin_registry_lease(engine, request)?;
-        let prepared = engine.rt.block_on(lx_v2_migration::prepare_import(request, engine.plugin_network.clone(), &lease))?;
-        return lease.publish(|| to_c_string(prepared.to_string()));
+        let cancellation = plugin_phone_import::for_request(engine, request)?;
+        let prepared = engine.rt.block_on(async {
+            let prepare =
+                lx_v2_migration::prepare_import(request, engine.plugin_network.clone(), &lease);
+            if let Some(cancel) = &cancellation {
+                tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => Err("phone_import_session_expired".into()),
+                    result = prepare => result,
+                }
+            } else {
+                prepare.await
+            }
+        })?;
+        if cancellation
+            .as_ref()
+            .is_some_and(|cancel| !cancel.is_active())
+        {
+            return Err("phone_import_session_expired".into());
+        }
+        return lease.publish(|| match &cancellation {
+            Some(cancel) => cancel.publish(|| to_c_string(prepared.to_string())),
+            None => to_c_string(prepared.to_string()),
+        });
     }
     if entry == "__pluginConvertLegacyLx" {
         if !platform.is_empty() || args.len() != 1 {
@@ -1166,7 +1261,11 @@ unsafe fn call_impl(
         }
         let request = &args[0];
         let lease = plugin_registry_lease(engine, request)?;
-        let converted = engine.rt.block_on(lx_v2_migration::convert(request, engine.plugin_network.clone(), &lease))?;
+        let converted = engine.rt.block_on(lx_v2_migration::convert(
+            request,
+            engine.plugin_network.clone(),
+            &lease,
+        ))?;
         return lease.publish(|| to_c_string(converted.to_string()));
     }
     if entry == "__pluginInspect" {
@@ -1185,17 +1284,45 @@ unsafe fn call_impl(
             .get("variables")
             .cloned()
             .unwrap_or_else(|| serde_json::json!({}));
-        let manifest = engine
-            .rt
-            .block_on(PluginHost::inspect_source(source, variables))
-            .map_err(|e| e.to_string())?;
-        return lease.publish(|| to_c_string(manifest.to_string()));
+        let cancellation = plugin_phone_import::for_request(engine, request)?;
+        let manifest = engine.rt.block_on(async {
+            let inspect = async {
+                PluginHost::inspect_source(source, variables)
+                    .await
+                    .map_err(|e| e.to_string())
+            };
+            if let Some(cancel) = &cancellation {
+                tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => Err("phone_import_session_expired".into()),
+                    result = inspect => result,
+                }
+            } else {
+                inspect.await
+            }
+        })?;
+        if cancellation
+            .as_ref()
+            .is_some_and(|cancel| !cancel.is_active())
+        {
+            return Err("phone_import_session_expired".into());
+        }
+        return lease.publish(|| match &cancellation {
+            Some(cancel) => cancel.publish(|| to_c_string(manifest.to_string())),
+            None => to_c_string(manifest.to_string()),
+        });
     }
     // Metadata probes do not execute plugins or hold up music/lyric requests.
     if entry == "__musicIdentity" {
         return to_c_string(
             music_identity::metadata(args.first().unwrap_or(&serde_json::Value::Null)).to_string(),
         );
+    }
+    if entry == "__pluginPhoneSource" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("phone_import_invalid_envelope".into());
+        }
+        return to_c_string(plugin_source_request::phone_command(engine, &args)?.to_string());
     }
     if entry == "__pluginSourceFetch" {
         if !platform.is_empty() || args.len() != 1 {
@@ -1303,9 +1430,15 @@ unsafe fn call_impl(
             Some(_) => return Err("workspace_download_invalid_lease".into()),
             None => None,
         };
-        let snapshot = engine.download_tasks.lock()
+        let snapshot = engine
+            .download_tasks
+            .lock()
             .map_err(|_| "workspace_download_owner_poisoned")?
-            .snapshot(args.first().and_then(|r| r["taskLease"].as_str()).unwrap_or(""));
+            .snapshot(
+                args.first()
+                    .and_then(|r| r["taskLease"].as_str())
+                    .unwrap_or(""),
+            );
         return to_c_string(
             video_download::command_with_snapshot(
                 &engine.rt,

@@ -1,0 +1,12 @@
+{
+  "id": "phone-plugin-import",
+  "title": "实现车机与 TV 的局域网手机插件导入",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "high",
+  "domain": "plugins",
+  "currentPhase": "completed",
+  "nextAction": "Host validation complete; physical phone/car/TV acceptance remains separate",
+  "createdAt": "2026-11-28T00:00:00Z",
+  "branch": "main"
+}

@@ -72,6 +72,54 @@ void main() {
   }
 
   testWidgets(
+    'link import is default and file entry stays outside the two tabs',
+    (tester) async {
+      await openPanel(tester);
+      final tabs = tester.widget<SegmentedButton<bool>>(
+        find.byKey(const ValueKey('plugin-import-tabs')),
+      );
+      expect(tabs.selected, {false});
+      expect(tabs.segments.map((item) => (item.label! as Text).data), [
+        '链接导入',
+        '手机导入',
+      ]);
+      expect(find.byKey(const ValueKey('plugin-import-input')), findsOneWidget);
+      expect(find.byKey(const ValueKey('plugin-import-code')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('plugin-import-local-file')),
+        Platform.isAndroid ? findsOneWidget : findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('link controls stay reachable in a landscape keyboard viewport', (
+    tester,
+  ) async {
+    await openPanel(tester);
+    tester.view.physicalSize = const Size(568, 320);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 140);
+    await tester.pumpAndSettle();
+    final input = find.byKey(const ValueKey('plugin-import-input'));
+    await tester.ensureVisible(input);
+    await tester.enterText(input, 'https://example.test/plugin.js');
+    await tester.pumpAndSettle();
+    final submit = find.byKey(const ValueKey('plugin-import-submit'));
+    await tester.ensureVisible(submit);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(submit).bottom, lessThanOrEqualTo(180));
+    expect(
+      tester.widget<TextField>(input).controller!.text,
+      'https://example.test/plugin.js',
+    );
+    expect(tester.takeException(), isNull);
+    FocusManager.instance.primaryFocus?.unfocus();
+    tester.view.viewInsets = FakeViewPadding.zero;
+    Navigator.of(tester.element(submit)).pop();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
     'file path survives automatic detection failure for explicit LX retry',
     (tester) async {
       late Directory directory;

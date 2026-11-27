@@ -126,6 +126,10 @@ from an overflow menu must wait for that menu to close. Secondary plugin pages
 paint the shared wallpaper themselves, with transparent scaffold layers and
 stable ancestry so cosmetic toggles retain selection and scroll state.
 
+## Foreground phone import sessions
+
+Keep receiver authentication and cancellation in Rust, retaining the original workspace permit. A preview must pin both source bytes and the full manifest, since preserved variables can change a manifest at activation. Propagate session cancellation through downloads, inspection, registry activation and pending LX selection. Test actual stalled sockets and a held platform preference write: dismissal before publication must preserve originals, while cancellation during persistence must compensate the durable registry. Reject stale previews after any registry mutation. Foreground lifecycle and tab/route disposal stop the receiver independently of delayed Flutter disposal frames.
+
 ## LX document admission after V2 cutover
 
 Keep the V2 execution contract strict while admitting original LX documents through the existing Rust source converter. Cover every entry (paste, local picker, URL, subscriptions, shared open-in) and explicit LX fallback for obfuscated scripts. Match historical named LX installations before initialization so replacements retain identity, settings, disabled state and resolver bindings; remote updates pin the existing ID even across header-name changes. Marked V2 documents must never fall back to LX.

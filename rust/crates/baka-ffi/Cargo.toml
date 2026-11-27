@@ -36,6 +36,7 @@ cbc = { version = "0.2.1", features = ["alloc"] }
 unicode-segmentation = "1.12"
 cosmic-text = { version = "0.14", optional = true }
 getrandom = "0.4.3"
+if-addrs = "0.15"
 reqwest.workspace = true
 
 # call_entry is async (plugins await HTTP); the FFI side blocks on it. This

@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -19,6 +20,8 @@ import 'local_plugin_import.dart';
 import 'plugin_network_dialog.dart';
 import '../../services/external_document_inbox.dart';
 import '../../plugins/plugin_import_content.dart';
+import '../../plugins/phone_plugin_import.dart';
+import 'phone_plugin_import_panel.dart';
 
 class PluginsPage extends StatefulWidget {
   const PluginsPage({super.key, this.wallpaperSettings});
@@ -686,6 +689,9 @@ class _PluginsPageState extends State<PluginsPage> {
 
   Future<void> _showImport() async {
     var working = false;
+    var phone = false;
+    PhonePluginImportClient? phoneClient;
+    Map<String?, String?> previous = {};
     _message = null;
     await showAdaptiveSheet<void>(
       context,
@@ -693,129 +699,186 @@ class _PluginsPageState extends State<PluginsPage> {
         builder: (sheetContext, update) => Padding(
           padding: const EdgeInsets.all(24),
           child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  tr('添加插件'),
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(tr('导入你信任的插件，扩展音乐来源。')),
-                const SizedBox(height: 20),
-                TextField(
-                  key: const ValueKey('plugin-import-input'),
-                  controller: _input,
-                  enabled: !working,
-                  decoration: InputDecoration(
-                    labelText: tr('插件或订阅地址'),
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                BakaMenu<String>(
-                  key: const ValueKey('plugin-import-kind'),
-                  tooltip: tr('插件类型'),
-                  selected: _importKind,
-                  enabled: !working,
-                  items: [
-                    BakaMenuItem(
-                      'auto',
-                      tr('自动识别'),
-                      icon: Icons.auto_awesome_outlined,
-                    ),
-                    BakaMenuItem('v2', 'V2', icon: Icons.extension_outlined),
-                    BakaMenuItem(
-                      'lx',
-                      tr('LX 音源'),
-                      icon: Icons.graphic_eq_rounded,
-                    ),
-                  ],
-                  onSelected: (value) => update(() {
-                    _importKind = value;
-                    _message = null;
-                  }),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.extension_outlined, size: 20),
-                        const SizedBox(width: 12),
-                        Expanded(child: Text(tr('插件类型'))),
-                        Text(
-                          {
-                            'auto': tr('自动识别'),
-                            'v2': 'V2',
-                            'lx': tr('LX 音源'),
-                          }[_importKind]!,
-                        ),
-                        const SizedBox(width: 8),
-                        const Icon(Icons.expand_more, size: 18),
-                      ],
+            child: FocusTraversalGroup(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    tr('添加插件'),
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                ),
-                if (_message != null &&
-                    _message != '操作完成' &&
-                    _importKind == 'auto')
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(tr('请选择插件类型后重新导入。')),
-                  ),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  key: const ValueKey('plugin-import-submit'),
-                  onPressed: working
-                      ? null
-                      : () async {
-                          update(() => working = true);
-                          await _import();
-                          if (!sheetContext.mounted) return;
-                          update(() => working = false);
-                          if (_message == '操作完成') Navigator.pop(sheetContext);
-                        },
-                  icon: working
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.add_rounded),
-                  label: Text(tr(working ? '正在导入…' : '导入插件')),
-                ),
-                if (Platform.isAndroid)
-                  TextButton.icon(
-                    onPressed: working
+                  const SizedBox(height: 12),
+                  Text(tr('导入你信任的插件，扩展音乐来源。')),
+                  const SizedBox(height: 20),
+                  SegmentedButton<bool>(
+                    key: const ValueKey('plugin-import-tabs'),
+                    showSelectedIcon: false,
+                    segments: [
+                      ButtonSegment(value: false, label: Text(tr('链接导入'))),
+                      ButtonSegment(value: true, label: Text(tr('手机导入'))),
+                    ],
+                    selected: {phone},
+                    onSelectionChanged: working
                         ? null
-                        : () async {
-                            update(() => working = true);
-                            await _pick();
-                            if (!sheetContext.mounted) return;
-                            update(() => working = false);
-                            if (_message == '操作完成') Navigator.pop(sheetContext);
+                        : (value) {
+                            if (phone == value.first) return;
+                            FocusScope.of(sheetContext).unfocus();
+                            update(() {
+                              phone = value.first;
+                              if (phone) {
+                                phoneClient = _bridge
+                                    .createPhonePluginImportClient();
+                                previous = {
+                                  for (final item in _bridge.installedPlugins)
+                                    item['id']: item['source'],
+                                };
+                              }
+                            });
                           },
-                    icon: const Icon(Icons.folder_open_rounded),
-                    label: Text(tr('从设备选择插件或订阅（可多选）')),
                   ),
-                if (_message != null && _message != '操作完成')
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(
-                      _message!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+                  const SizedBox(height: 16),
+                  if (phone)
+                    PhonePluginImportPanel(
+                      client: phoneClient!,
+                      kind: _importKind,
+                      onImported: () {
+                        _showImportedSection(previous, kind: _importKind);
+                        if (sheetContext.mounted) Navigator.pop(sheetContext);
+                      },
+                    )
+                  else ...[
+                    TextField(
+                      key: const ValueKey('plugin-import-input'),
+                      controller: _input,
+                      enabled: !working,
+                      decoration: InputDecoration(
+                        labelText: tr('插件或订阅地址'),
+                        border: const OutlineInputBorder(),
                       ),
                     ),
-                  ),
-              ],
+                    const SizedBox(height: 16),
+                    BakaMenu<String>(
+                      key: const ValueKey('plugin-import-kind'),
+                      tooltip: tr('插件类型'),
+                      selected: _importKind,
+                      enabled: !working,
+                      items: [
+                        BakaMenuItem(
+                          'auto',
+                          tr('自动识别'),
+                          icon: Icons.auto_awesome_outlined,
+                        ),
+                        BakaMenuItem(
+                          'v2',
+                          'V2',
+                          icon: Icons.extension_outlined,
+                        ),
+                        BakaMenuItem(
+                          'lx',
+                          tr('LX 音源'),
+                          icon: Icons.graphic_eq_rounded,
+                        ),
+                      ],
+                      onSelected: (value) => update(() {
+                        _importKind = value;
+                        _message = null;
+                      }),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.extension_outlined, size: 20),
+                            const SizedBox(width: 12),
+                            Expanded(child: Text(tr('插件类型'))),
+                            Text(
+                              {
+                                'auto': tr('自动识别'),
+                                'v2': 'V2',
+                                'lx': tr('LX 音源'),
+                              }[_importKind]!,
+                            ),
+                            const SizedBox(width: 8),
+                            const Icon(Icons.expand_more, size: 18),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (_message != null &&
+                        _message != '操作完成' &&
+                        _importKind == 'auto')
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Text(tr('请选择插件类型后重新导入。')),
+                      ),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      key: const ValueKey('plugin-import-submit'),
+                      onPressed: working
+                          ? null
+                          : () async {
+                              update(() => working = true);
+                              await _import();
+                              if (!sheetContext.mounted) return;
+                              update(() => working = false);
+                              if (_message == '操作完成') {
+                                Navigator.pop(sheetContext);
+                              }
+                            },
+                      icon: working
+                          ? const SizedBox.square(
+                              dimension: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.add_rounded),
+                      label: Text(tr(working ? '正在导入…' : '导入插件')),
+                    ),
+                  ],
+                  if (Platform.isAndroid)
+                    TextButton.icon(
+                      key: const ValueKey('plugin-import-local-file'),
+                      onPressed: working
+                          ? null
+                          : () async {
+                              update(() => working = true);
+                              await _pick();
+                              if (!sheetContext.mounted) return;
+                              update(() => working = false);
+                              if (_message == '操作完成') {
+                                Navigator.pop(sheetContext);
+                              }
+                            },
+                      icon: const Icon(Icons.folder_open_rounded),
+                      label: Text(tr('从设备选择插件或订阅（可多选）')),
+                    ),
+                  if (_message != null && _message != '操作完成')
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        _message!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
       ),
-    );
+    ).whenComplete(() async {
+      // A popped sheet can remain mounted through its exit animation.
+      // Close the receiver as soon as dismissal completes its route future.
+      try {
+        await phoneClient?.stop();
+      } catch (_) {
+        // Cleanup diagnostics must not expose a credential-bearing address.
+      }
+    });
   }
 
   Future<void> _chooseResolver(PluginCatalogItem provider) async {

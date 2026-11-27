@@ -29,6 +29,10 @@ pub fn command(
     workspace: &WorkspaceTransport,
     args: &[Value],
 ) -> Result<Value, String> {
+    rt.block_on(fetch(workspace, args))
+}
+
+async fn fetch(workspace: &WorkspaceTransport, args: &[Value]) -> Result<Value, String> {
     let input: Request = serde_json::from_value(
         args.first()
             .cloned()
@@ -44,61 +48,88 @@ pub fn command(
     }
     let admission = workspace.admit_platform(NetworkCapability::Plugin, input.permit.as_ref())?;
     let guard = admission.guard();
-    rt.block_on(admission.run(async move {
-        let redirects = reqwest::redirect::Policy::custom(move |attempt| {
-            if !guard.is_current() {
-                return attempt.error("workspace_request_expired");
+    admission
+        .run(async move {
+            let redirects = reqwest::redirect::Policy::custom(move |attempt| {
+                if !guard.is_current() {
+                    return attempt.error("workspace_request_expired");
+                }
+                if attempt.previous().len() > 10 {
+                    return attempt.error("plugin_source_redirect_limit");
+                }
+                if !valid_url(attempt.url()) {
+                    return attempt.error("plugin_source_invalid_redirect");
+                }
+                attempt.follow()
+            });
+            let client = baka_plugin_host::http_client_builder()
+                .connect_timeout(Duration::from_secs(15))
+                .timeout(Duration::from_secs(20))
+                .redirect(redirects)
+                .build()
+                .map_err(|_| "plugin_source_client_failed")?;
+            let mut response = client
+                .get(url)
+                .header(
+                    header::ACCEPT,
+                    "application/javascript, text/javascript, */*",
+                )
+                .header(header::ACCEPT_ENCODING, "identity")
+                .send()
+                .await
+                .map_err(|_| "plugin_source_request_failed")?;
+            if !response.status().is_success() {
+                return Err(format!("plugin_source_http_{}", response.status().as_u16()));
             }
-            if attempt.previous().len() > 10 {
-                return attempt.error("plugin_source_redirect_limit");
-            }
-            if !valid_url(attempt.url()) {
-                return attempt.error("plugin_source_invalid_redirect");
-            }
-            attempt.follow()
-        });
-        let client = baka_plugin_host::http_client_builder()
-            .connect_timeout(Duration::from_secs(15))
-            .timeout(Duration::from_secs(20))
-            .redirect(redirects)
-            .build()
-            .map_err(|_| "plugin_source_client_failed")?;
-        let mut response = client
-            .get(url)
-            .header(
-                header::ACCEPT,
-                "application/javascript, text/javascript, */*",
-            )
-            .header(header::ACCEPT_ENCODING, "identity")
-            .send()
-            .await
-            .map_err(|_| "plugin_source_request_failed")?;
-        if !response.status().is_success() {
-            return Err(format!("plugin_source_http_{}", response.status().as_u16()));
-        }
-        if response
-            .content_length()
-            .is_some_and(|size| size > MAX_BYTES as u64)
-        {
-            return Err("plugin_source_exceeds_byte_limit".into());
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|_| "plugin_source_body_failed")?
-        {
-            if chunk.len() > MAX_BYTES.saturating_sub(bytes.len()) {
+            if response
+                .content_length()
+                .is_some_and(|size| size > MAX_BYTES as u64)
+            {
                 return Err("plugin_source_exceeds_byte_limit".into());
             }
-            bytes.extend_from_slice(&chunk);
+            let mut bytes = Vec::new();
+            while let Some(chunk) = response
+                .chunk()
+                .await
+                .map_err(|_| "plugin_source_body_failed")?
+            {
+                if chunk.len() > MAX_BYTES.saturating_sub(bytes.len()) {
+                    return Err("plugin_source_exceeds_byte_limit".into());
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            let source = String::from_utf8(bytes).map_err(|_| "plugin_source_invalid_utf8")?;
+            if source.trim().is_empty() {
+                return Err("plugin_source_empty_response".into());
+            }
+            Ok(json!({"version":1,"source":source}))
+        })
+        .await
+}
+
+/// Phone previews keep the original workspace admission and also abort when
+/// their foreground receiver is dismissed, expires or is replaced.
+pub(super) fn phone_command(engine: &super::BakaEngine, args: &[Value]) -> Result<Value, String> {
+    let input = args.first().ok_or("phone_import_missing_request")?;
+    let session_id = input["sessionId"]
+        .as_str()
+        .ok_or("phone_import_missing_session")?;
+    let cancellation = super::plugin_phone_import::cancellation(engine, session_id)?;
+    let mut request = input.clone();
+    request
+        .as_object_mut()
+        .ok_or("phone_import_invalid_request")?
+        .remove("sessionId");
+    let args = [request];
+    engine.rt.block_on(async {
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => Err("phone_import_session_closed".into()),
+            value = fetch(&engine.plugin_network.workspace, &args) => {
+                cancellation.publish(|| value)
+            }
         }
-        let source = String::from_utf8(bytes).map_err(|_| "plugin_source_invalid_utf8")?;
-        if source.trim().is_empty() {
-            return Err("plugin_source_empty_response".into());
-        }
-        Ok(json!({"version":1,"source":source}))
-    }))
+    })
 }
 
 #[cfg(test)]

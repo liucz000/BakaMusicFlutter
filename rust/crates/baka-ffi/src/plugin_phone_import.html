@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Send plugin link</title>
+<style>
+body{font:18px system-ui;max-width:32rem;margin:3rem auto;padding:1rem;background:#f7f5f0;color:#242424}
+input,button{box-sizing:border-box;width:100%;padding:1rem;font:inherit;margin:.6rem 0;border:1px solid #888;border-radius:.5rem}
+button{background:#263d31;color:white}label{display:block}p{line-height:1.5}
+</style>
+<h1 id="heading">Send plugin link</h1>
+<p id="intro">Paste an HTTP or HTTPS plugin link. Confirm the import on the receiving device.</p>
+<form>
+<label id="label" for="link">Plugin link</label>
+<input id="link" type="url" autocomplete="off" maxlength="8000" required placeholder="https://…">
+<button>Send to receiving device</button>
+</form>
+<p role="status" id="status" aria-live="polite"></p>
+<script>
+const token = location.hash.slice(1);
+history.replaceState(null, '', location.pathname);
+const chinese = (navigator.language || '').toLowerCase().startsWith('zh');
+const copy = chinese ? {
+  title: '发送插件链接',
+  intro: '粘贴 HTTP 或 HTTPS 插件链接，然后在接收设备上确认导入。',
+  label: '插件链接',
+  send: '发送到接收设备',
+  scan: '请在接收设备上扫描新的二维码。',
+  sent: '已发送，请在接收设备上确认。',
+  pending: '已有链接等待接收设备确认。',
+  wait: '请稍后重试。',
+  failed: '发送失败，请检查链接或重新扫码。',
+  closed: '连接已结束，请在接收设备上扫描新的二维码。'
+} : {
+  title: 'Send plugin link',
+  intro: 'Paste an HTTP or HTTPS plugin link. Confirm the import on the receiving device.',
+  label: 'Plugin link',
+  send: 'Send to receiving device',
+  scan: 'Scan a new code on the receiving device.',
+  sent: 'Sent. Confirm on the receiving device.',
+  pending: 'A link is already waiting for confirmation.',
+  wait: 'Please wait before trying again.',
+  failed: 'Unable to send. Check the link or scan a new code.',
+  closed: 'Connection ended. Scan a new code on the receiving device.'
+};
+document.documentElement.lang = chinese ? 'zh-CN' : 'en';
+document.title = copy.title;
+document.querySelector('#heading').textContent = copy.title;
+document.querySelector('#intro').textContent = copy.intro;
+document.querySelector('#label').textContent = copy.label;
+const form = document.querySelector('form');
+const status = document.querySelector('#status');
+const button = form.querySelector('button');
+button.textContent = copy.send;
+if (!/^[a-f0-9]{64}$/.test(token)) {
+  button.disabled = true;
+  status.textContent = copy.scan;
+}
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (button.disabled) return;
+  button.disabled = true;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const response = await fetch('/submit', {
+      method: 'POST', credentials: 'omit', cache: 'no-store', signal: controller.signal,
+      headers: {'Content-Type': 'application/json', 'X-Baka-Token': token},
+      body: JSON.stringify({url: document.querySelector('#link').value})
+    });
+    status.textContent = response.ok ? copy.sent : response.status === 409 ? copy.pending
+      : response.status === 429 ? copy.wait : copy.failed;
+  } catch {
+    status.textContent = copy.closed;
+  } finally {
+    clearTimeout(timer);
+    button.disabled = false;
+  }
+});
+</script>
+</html>

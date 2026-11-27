@@ -34,6 +34,9 @@ import '../plugins/plugin_contract.dart' as contract;
 import '../plugins/plugin_identity_migration.dart';
 import '../plugins/plugin_binding_policy.dart';
 import '../plugins/plugin_import_content.dart';
+import '../plugins/phone_plugin_import.dart';
+
+part 'phone_plugin_import_bridge.dart';
 
 Future<String?> _pluginStorageRoot() async {
   try {
@@ -974,10 +977,14 @@ class RustBridge {
   }
 
   Future<void> _applyPendingLegacyLxSelection(
-    Map<String, dynamic>? permit,
-  ) async {
+    Map<String, dynamic>? permit, {
+    String? phoneSessionId,
+    Map<String, Object?>? phoneManifests,
+    void Function()? checkCurrent,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     _requirePluginPermit(permit);
+    checkCurrent?.call();
     final raw = prefs.getString('plugins.pendingLxSelection.v2');
     if (raw == null) return;
     final pending = jsonDecode(raw) as Map;
@@ -1006,7 +1013,13 @@ class RustBridge {
       ],
       workspacePermit: permit,
       acquirePermit: false,
+      activation: {
+        'phoneSessionId': ?phoneSessionId,
+        'phoneManifests': ?phoneManifests,
+      },
+      checkCurrent: checkCurrent,
     );
+    checkCurrent?.call();
     sources.removeAll(eligible.map((provider) => provider.sourceId));
     if (!await prefs.setString(
       'plugins.pendingLxSelection.v2',
@@ -1100,6 +1113,7 @@ class RustBridge {
     List<contract.ResolverBinding>? bindings,
     Map<String, dynamic>? workspacePermit,
     bool acquirePermit = true,
+    void Function()? checkCurrent,
   }) async {
     if (_mutating || _identityMigrating) throw StateError(tr("插件操作正在进行"));
     _mutating = true;
@@ -1107,10 +1121,14 @@ class RustBridge {
     final previous = _installed;
     final previousBindings = _bindings;
     Map<String, dynamic>? permit;
+    var activated = false;
+    SharedPreferences? savedPreferences;
+    String? previousRegistry;
     try {
       permit =
           workspacePermit ??
           (acquirePermit ? await _capturePluginPermit() : null);
+      checkCurrent?.call();
       final restored = await _activate(
         plugins,
         reorderOnly: reorderOnly,
@@ -1120,22 +1138,44 @@ class RustBridge {
         workspacePermit: permit,
         acquirePermit: false,
       );
+      activated = true;
+      checkCurrent?.call();
       final prefs = await SharedPreferences.getInstance();
       _requirePluginPermit(permit);
+      checkCurrent?.call();
       final persisted = _withPluginMetadata(restored);
+      previousRegistry = prefs.getString('plugins.registry.v2');
       await _saveRegistry(prefs, persisted);
+      savedPreferences = prefs;
+      checkCurrent?.call();
       _installed = persisted;
       catalogRevision.value++;
     } catch (error) {
-      if (!_workspacePluginError(error)) {
-        await _activate(
-          previous,
-          bindings: previousBindings,
-          reorderOnly: reorderOnly,
-          notify: false,
-          workspacePermit: permit,
-          acquirePermit: false,
-        );
+      try {
+        if (checkCurrent != null && savedPreferences != null) {
+          final saved = previousRegistry == null
+              ? await savedPreferences.remove('plugins.registry.v2')
+              : await savedPreferences.setString(
+                  'plugins.registry.v2',
+                  previousRegistry,
+                );
+          if (!saved) {
+            await savedPreferences.reload();
+            throw StateError(tr('插件保存失败'));
+          }
+        }
+      } finally {
+        if (!_workspacePluginError(error) &&
+            (checkCurrent == null || activated)) {
+          await _activate(
+            previous,
+            bindings: previousBindings,
+            reorderOnly: reorderOnly,
+            notify: false,
+            workspacePermit: permit,
+            acquirePermit: false,
+          );
+        }
       }
       rethrow;
     } finally {
@@ -1165,6 +1205,9 @@ class RustBridge {
       rethrow;
     }
   }
+
+  PhonePluginImportClient createPhonePluginImportClient() =>
+      _RustPhonePluginImportClient(this);
 
   /// Import a selected/pasted document by content, including subscriptions.
   Future<void> importPluginContent(
@@ -1209,6 +1252,53 @@ class RustBridge {
     String? legacyLxSource,
     String kind = 'auto',
   }) async {
+    final permit =
+        workspacePermit ??
+        (acquirePermit ? await _capturePluginPermit() : null);
+    final plugin = await _preparePluginRecord(
+      name,
+      source,
+      srcUrl: srcUrl,
+      workspacePermit: permit,
+      acquirePermit: false,
+      expectedId: expectedId,
+      legacyLxId: legacyLxId,
+      initialVariables: initialVariables,
+      initialEnabled: initialEnabled,
+      legacyLxSource: legacyLxSource,
+      kind: kind,
+    );
+    final id = plugin['id']!;
+    final existing = _installed.any((row) => row['id'] == id);
+    await _commit(
+      [
+        for (final row in _installed)
+          if (row['id'] == id) plugin else row,
+        if (!existing) plugin,
+      ],
+      activation: {
+        'import': {'id': id, 'isNew': !existing},
+      },
+      workspacePermit: permit,
+      acquirePermit: false,
+    );
+    await _applyPendingLegacyLxSelection(permit);
+  }
+
+  Future<Map<String, String>> _preparePluginRecord(
+    String name,
+    String source, {
+    String srcUrl = '',
+    Map<String, dynamic>? workspacePermit,
+    bool acquirePermit = true,
+    String? expectedId,
+    String? legacyLxId,
+    String? initialVariables,
+    bool initialEnabled = true,
+    String? legacyLxSource,
+    String kind = 'auto',
+    String? phoneSessionId,
+  }) async {
     if (source.trim().isEmpty || utf8.encode(source).length > 5 * 1024 * 1024)
       throw const FormatException('Plugin is empty or larger than 5 MB');
     final permit =
@@ -1248,6 +1338,7 @@ class RustBridge {
               ? initialEnabled
               : priorLx['enabled'] != 'false',
           'workspacePermit': ?permit,
+          'phoneSessionId': ?phoneSessionId,
         },
       ]) as Map;
       _requirePluginPermit(permit);
@@ -1264,6 +1355,7 @@ class RustBridge {
         'source': source,
         'variables': <String, Object?>{},
         'workspacePermit': ?permit,
+        'phoneSessionId': ?phoneSessionId,
       },
     ]);
     final manifest = contract.PluginManifest.fromJson(
@@ -1286,19 +1378,7 @@ class RustBridge {
       if (legacyLxSource != null) 'legacyLxSource': legacyLxSource,
       'error': '',
     }..remove('lazySnapshot');
-    await _commit(
-      [
-        for (final row in _installed)
-          if (row['id'] == id) plugin else row,
-        if (existing == null) plugin,
-      ],
-      activation: {
-        'import': {'id': id, 'isNew': existing == null},
-      },
-      workspacePermit: permit,
-      acquirePermit: false,
-    );
-    await _applyPendingLegacyLxSelection(permit);
+    return plugin;
   }
 
   Future<void> setPluginVariables(String id, Map<String, String> values) =>

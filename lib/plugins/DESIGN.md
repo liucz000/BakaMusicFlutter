@@ -1,5 +1,38 @@
 # Contract design
 
+2026-11-28: phone import is a temporary foreground LAN handoff, rather than a
+persistent remote-control service. Rust discovers eligible private IPv4
+interfaces and owns the listener, HTTP validation and cancellation. A random
+256-bit fragment token authenticates submissions; the phone page removes the
+fragment from its address history, sends the token as a header, and has no
+third-party scripts/resources. Exact local Host and Origin checks, no-store and
+no-referrer headers, bounded socket workers, request deadlines, body/header
+limits and rate limits constrain untrusted LAN traffic. One pending link is
+retained per five-minute session. URLs with credentials or non-HTTP(S) schemes
+are rejected. Plugin URLs may contain query credentials; they are never shown
+or included in phone-import error messages.
+
+The original workspace permit and receiver generation guard downloads,
+inspection and registry publication. Flutter owns the sheet and confirmations;
+the first confirmation permits download/inspection, while the second installs
+the retained bytes as one registry update. Preview subscriptions allow at most
+20 direct children, no nested subscriptions and 10 MiB total downloaded source;
+the native 5 MiB per-response bound also applies. Registry changes invalidate
+previews; loaded manifests must equal those shown before publication. Stopping
+while the platform registry write is pending compensates that write and restores
+the prior native registry. Native cancellation before publication does not
+reinitialize previous plugins. Receiver URLs are QR/copy capabilities, distinct
+from the submitted plugin URL. The latter is persisted only as ordinary source
+metadata after an approved installation.
+
+The receiver uses plain HTTP on a trusted local network; it provides handoff
+authentication and local confirmation, not transport confidentiality. There is
+no internet relay or automatic network/firewall configuration. Wi-Fi client
+isolation, host firewalls, IPv6-only networks and physical phone/car/TV behavior
+need separate device validation. Security scanner rules do not recognize Rust
+or Dart, so manual protocol review and actual HTTP/cancellation tests provide
+the relevant validation.
+
 2026-11-28: current providers offer a user-confirmed data migration to another enabled provider with the exact same source protocol. Reuse the guarded identity conversion for library records, download ownership, preferences and native active/inactive queues without altering either installation or its settings. Persist the destination in `plugins.dataMigration.pending.v2` before crossing stores; reject overlapping moves and retain that destination across interrupted retries until every store and queue completes. Import and restore never trigger this explicit move. Host regression tests cover typed-ID collisions, persistence failures, interrupted retries, menu cancellation and target revalidation; device verification remains separate.
 
 The canonical [specification](../../docs/design/plugin-v2/CANONICAL_CONTRACT.md) defines package IDs, source protocol namespaces and entity ownership. JSON factories validate before creating private state; recursive snapshots detach caller data and reject cyclic graphs. Public metadata, lists and nested maps are immutable.
