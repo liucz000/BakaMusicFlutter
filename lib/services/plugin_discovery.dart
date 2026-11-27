@@ -343,14 +343,13 @@ class PluginDiscovery {
       final seen = <String>{};
       String? cursor;
       do {
-        final page = DiscoveryResult.parse(
-          await bridge.callProviderCapability(
-            platform,
-            'discovery.playlistTags',
-            {'cursor': cursor, 'limit': 100},
-            workspacePermit: permit,
-          ),
+        final raw = await bridge.callProviderCapability(
+          platform,
+          'discovery.playlistTags',
+          {'cursor': cursor, 'limit': 100},
+          workspacePermit: permit,
         );
+        final page = DiscoveryResult.parse(raw);
         if (revision !=
             (
               platform,
@@ -360,6 +359,15 @@ class PluginDiscovery {
           throw StateError('provider_context_changed');
         }
         tags.addAll(page.items);
+        // Some V2 providers retain legacy hot/common tags beside their paged
+        // groups. Pass them to the same native normalizer as embedded pins.
+        final pinned = (raw as Map)['pinned'];
+        if (pinned != null) {
+          if (pinned is! List) {
+            throw const FormatException('Invalid pinned playlist tags');
+          }
+          tags.add({'pinned': pinned});
+        }
         cursor = page.nextCursor;
         if (cursor != null && (!seen.add(cursor) || seen.length >= 100)) {
           throw const FormatException(

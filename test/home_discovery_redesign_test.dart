@@ -69,7 +69,7 @@ void main() {
 let calls=[],fail=false,slow=false,tagCalls=[];
 module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.discovery.redesign',sourceId:'discovery.v1',name:'Discovery redesign',author:'Fixture author',version:'2.0.0',supportedSearchType:['music'],capabilities:['search','discovery.playlistTags','discovery.playlists','discovery.charts']},handlers:{
 search:async({query:q})=>{if(q==='fail')fail=true;if(q==='slow')slow=true;return {items:calls,nextCursor:null,tagCalls};},
-discovery:{playlistTags:async({cursor})=>{tagCalls.push(cursor);return cursor===null?{items:[{title:'心情',pinned:[{id:42,title:'流行'}],data:[{id:42,title:'流行'}]}],nextCursor:'more-tags'}:{items:[{title:'心情',data:[{id:'007',title:'静夜',extra:'opaque'}]}],nextCursor:null};},
+discovery:{playlistTags:async({cursor})=>{tagCalls.push(cursor);return cursor===null?{items:[{id:42,title:'流行',group:'心情',pinned:true}],nextCursor:'more-tags'}:{items:[{id:'007',title:'静夜',category:'心情',extra:'opaque'}],nextCursor:null};},
 playlists:async({tag,cursor},sdk)=>{
  const page=cursor===null?1:2;calls.push({id:calls.length,tag,page});
  if(slow){slow=false;await sdk.http.request({url:sdk.settings.delayUrl,responseType:'text'});}
@@ -174,7 +174,9 @@ playlists:async({tag,cursor},sdk)=>{
     expect(session.selected['id'], '007');
     expect(session.selected['extra'], 'opaque');
     expect(session.all.map((tag) => tag['id']), [42, '007']);
-    expect(session.groups.every((group) => group.title == '心情'), isTrue);
+    expect(session.groups.map((group) => group.title), ['心情']);
+    expect(session.groups.single.items.map((tag) => tag['id']), [42, '007']);
+    expect(session.pinned.map((tag) => tag['id']), [42]);
     final tagStats = await bridge.callProviderCapability(platform, 'search', {
       'query': 'tag-stats',
       'kind': 'music',
@@ -249,6 +251,9 @@ playlists:async({tag,cursor},sdk)=>{
           if (tester.widget<MiuixPullToRefresh>(refresh).isRefreshing) break;
         }
         expect(tester.widget<MiuixPullToRefresh>(refresh).isRefreshing, isTrue);
+        if (size.height > 480) {
+          expect(find.byType(DiscoveryHero), findsOneWidget);
+        }
         expect(find.text('正在刷新'), findsOneWidget);
         final circle = find.byWidgetPredicate(
           (widget) =>
@@ -307,6 +312,15 @@ playlists:async({tag,cursor},sdk)=>{
       await tester.tap(find.byKey(const ValueKey('home-more-sheets')));
       await settle(tester);
       expect(find.byType(DiscoveryBrowsePage), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('discovery-platform-label')),
+            )
+            .data,
+        'Discovery redesign',
+      );
+      expect(find.text(platform), findsNothing);
       await tester.scrollUntilVisible(
         find.text('加载更多'),
         400,
@@ -359,6 +373,15 @@ playlists:async({tag,cursor},sdk)=>{
       );
       await tester.tap(find.byKey(const ValueKey('home-more-charts')));
       await settle(tester);
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('discovery-platform-label')),
+            )
+            .data,
+        'Discovery redesign',
+      );
+      expect(find.text(platform), findsNothing);
       await tester.tap(find.widgetWithText(ChoiceChip, '特色榜'));
       await tester.pumpAndSettle();
       expect(find.text('独立音乐榜'), findsOneWidget);
@@ -627,5 +650,84 @@ playlists:async({tag,cursor},sdk)=>{
         expect(tester.takeException(), isNull);
       });
     }
+  }
+  for (final charts in [false, true]) {
+    testWidgets('browser label follows manifest changes charts=$charts', (
+      tester,
+    ) async {
+      const providerId = 'test.discovery.display-name';
+      Future<void> install(String name) =>
+          bridge.importPlugin('display-name.js', '''// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'$providerId',sourceId:'discovery.v1',name:'$name',author:'Tests',version:'2.0.0',capabilities:['search','discovery.playlistTags','discovery.playlists','discovery.charts']},handlers:{
+search:()=>({items:[],nextCursor:null}),discovery:{
+playlistTags:()=>({items:[],nextCursor:null}),
+playlists:()=>({items:[{id:'playlist',title:'Provider playlist'}],nextCursor:null}),
+charts:()=>({items:[{id:'chart',title:'Provider chart',type:'chart'}],nextCursor:null})
+}}};''', expectedId: providerId);
+      await tester.runAsync(() => install('Original provider name'));
+      addTearDown(() async {
+        if (bridge.installedPluginInfo(providerId) != null) {
+          await bridge.removePlugin(providerId);
+        }
+      });
+      await mount(
+        tester,
+        page: DiscoveryBrowsePage(platform: providerId, charts: charts),
+      );
+      void expectLabel(String name) {
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('discovery-platform-label')),
+              )
+              .data,
+          name,
+        );
+        expect(find.text(providerId), findsNothing);
+      }
+
+      void expectChartSubtitle(String name) {
+        if (!charts) return;
+        expect(
+          find.descendant(
+            of: find.byType(DiscoveryChartTile),
+            matching: find.text(name),
+          ),
+          findsOneWidget,
+        );
+      }
+
+      expectLabel('Original provider name');
+      expectChartSubtitle('Original provider name');
+      final entity = charts
+          ? tester
+                .widget<DiscoveryChartTile>(find.byType(DiscoveryChartTile))
+                .entity
+          : tester
+                .widget<DiscoverySheetCard>(find.byType(DiscoverySheetCard))
+                .entity;
+      expect(entity.platform, providerId);
+      expect(entity.id, charts ? 'chart' : 'playlist');
+
+      await tester.runAsync(() => install('Renamed provider'));
+      await settle(tester);
+      expectLabel('Renamed provider');
+      expectChartSubtitle('Renamed provider');
+      expect(find.text('Original provider name'), findsNothing);
+      expect(find.text(providerId), findsNothing);
+
+      await tester.runAsync(() => bridge.setPluginEnabled(providerId, false));
+      await settle(tester);
+      expect(bridge.pluginFor(providerId), isNull);
+      expectLabel('Renamed provider');
+
+      await tester.runAsync(() => bridge.removePlugin(providerId));
+      await settle(tester);
+      expectLabel('');
+      expect(find.text('Renamed provider'), findsNothing);
+      expect(find.text(providerId), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
   }
 }

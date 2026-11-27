@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../l10n/strings.dart';
+import '../../rust/bridge.dart';
 import '../../services/plugin_discovery.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
 import '../../ui/wallpaper/theme_wallpaper.dart';
@@ -252,7 +253,10 @@ class DiscoveryChartTile extends StatelessWidget {
                       const SizedBox(height: 5),
                       Text(
                         entity.description.isEmpty
-                            ? entity.platform
+                            ? RustBridge.instance
+                                      .installedPluginInfo(entity.platform)
+                                      ?.displayName ??
+                                  ''
                             : entity.description,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

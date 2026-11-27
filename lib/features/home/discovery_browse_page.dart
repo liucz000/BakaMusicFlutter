@@ -234,7 +234,11 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              widget.platform,
+                              _bridge
+                                      .installedPluginInfo(widget.platform)
+                                      ?.displayName ??
+                                  '',
+                              key: const ValueKey('discovery-platform-label'),
                               style: TextStyle(
                                 color: colors.onSurfaceVariantSummary,
                               ),

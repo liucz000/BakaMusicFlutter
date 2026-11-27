@@ -1,5 +1,16 @@
 # Contract design
 
+2026-11-28: playlist/chart browser headings resolve the current installed
+manifest name without changing request ownership. Native discovery normalizes
+both nested category groups and the flat `group`/`category` metadata emitted by
+distributed public V2 providers. Flutter forwards page-level `pinned` lists
+emitted by internal providers to that same native normalizer. Pagination merges
+groups and pins with typed-ID deduplication; group members retain their original
+filter metadata. Already-installed public V2 packages recover their grouped
+picker through this app change; recovering their lost common-category markers
+also requires the corrected provider output. Provider-specific HTTP/parsing
+continues to live in the independently updatable plugins.
+
 2026-11-28: phone import is a temporary foreground LAN handoff, rather than a
 persistent remote-control service. Rust discovers eligible private IPv4
 interfaces and owns the listener, HTTP validation and cancellation. A random

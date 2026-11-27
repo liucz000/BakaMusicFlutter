@@ -59,6 +59,13 @@ position-lookup timings from compact commands, serialization and actual playback
 
 ## Provider pagination and independent updates
 
+Discovery taxonomy must survive both sides of a V2 adapter: flat tags can carry
+group/category labels, while grouped pages can carry a separate pinned list.
+Preserve both through pagination and native normalization, including numeric
+versus string tag IDs. Exercise actual distributed output shapes in UI tests;
+handwritten nested fixtures alone can conceal flattening regressions. Display
+the current manifest name while retaining the package ID for routing and checks.
+
 V2 provider IDs remain stable across filename, URL and display-name changes.
 Validate replacement identity before publication, including disabled metadata and
 lazy snapshots. V2 full imports retain JSON ID types and source identity; old

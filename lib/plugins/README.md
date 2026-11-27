@@ -36,3 +36,9 @@ diagnostics; it enters ordinary installed source metadata only after confirmatio
 See DESIGN.md for the network boundary and limits. Host tests cover native HTTP,
 Flutter lifecycle/focus and native-backed bridge behavior; phone/car/TV device
 and platform firewall verification remain separate.
+
+Discovery pages display the installed provider's manifest name while requests
+retain its package ID. Playlist categories accept grouped V2 pages and flat
+tags carrying `group`/`category`; page-level `pinned` and per-tag `pinned: true`
+both retain common-category shortcuts. Category pages merge before selection,
+preserving provider metadata and numeric/string ID distinctions.

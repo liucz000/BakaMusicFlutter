@@ -615,8 +615,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     (_sheets.isNotEmpty ||
                         ((_loading || _categoryLoading) &&
                             _discovery.supports(
-                              _bridge.pluginFor(_platform)?.displayName ??
-                                  _platform,
+                              _platform,
                               'discovery.playlists',
                             ))))) ...[
               const SizedBox(height: 14),

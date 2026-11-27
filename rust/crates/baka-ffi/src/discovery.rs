@@ -27,15 +27,31 @@ fn tags(value: &Value) -> Vec<Value> {
         .collect()
 }
 
-pub fn normalize(input: &Value) -> Result<Value, String> {
-    let source = &input["tags"];
-    fn extend_unique(target: &mut Vec<Value>, items: impl IntoIterator<Item = Value>) {
-        for item in items {
-            if !target.iter().any(|old| old["id"] == item["id"]) {
-                target.push(item);
-            }
+fn extend_unique(target: &mut Vec<Value>, items: impl IntoIterator<Item = Value>) {
+    for item in items {
+        if !target.iter().any(|old| old["id"] == item["id"]) {
+            target.push(item);
         }
     }
+}
+
+fn extend_group(groups: &mut Vec<Value>, mut group: Value, children: Vec<Value>) {
+    let title = group["title"].as_str().unwrap_or("").to_owned();
+    if let Some(existing) = groups.iter_mut().find(|g| g["title"] == title) {
+        let mut entries = existing["data"].as_array().unwrap().clone();
+        extend_unique(&mut entries, children);
+        existing["data"] = json!(entries);
+    } else {
+        let mut entries = Vec::new();
+        extend_unique(&mut entries, children);
+        group["title"] = json!(title);
+        group["data"] = json!(entries);
+        groups.push(group);
+    }
+}
+
+pub fn normalize(input: &Value) -> Result<Value, String> {
+    let source = &input["tags"];
     let mut pinned = tags(&source["pinned"]);
     let mut flat = Vec::new();
     let mut groups = Vec::<Value>::new();
@@ -51,25 +67,24 @@ pub fn normalize(input: &Value) -> Result<Value, String> {
         }
         let children = tags(&item["data"]);
         if children.is_empty() {
-            extend_unique(&mut flat, tags(&json!([item])));
+            let entries = tags(&json!([item]));
+            // Distributed V2 providers flatten category containers into tags
+            // with group/category metadata. Rebuild those containers here so
+            // already installed providers retain their complete taxonomy.
+            let title = ["group", "category"]
+                .into_iter()
+                .find_map(|key| item[key].as_str().filter(|title| !title.trim().is_empty()));
+            if let Some(title) = title.filter(|_| !entries.is_empty()) {
+                extend_group(&mut groups, json!({"title": title}), entries);
+            } else {
+                extend_unique(&mut flat, entries);
+            }
             continue;
         }
         if item["pinned"] == true {
             extend_unique(&mut pinned, children.clone());
         }
-        let title = item["title"].as_str().unwrap_or("");
-        if let Some(group) = groups.iter_mut().find(|g| g["title"] == title) {
-            let mut entries = group["data"].as_array().unwrap().clone();
-            extend_unique(&mut entries, children);
-            group["data"] = json!(entries);
-        } else {
-            let mut group = item.clone();
-            let mut entries = Vec::new();
-            extend_unique(&mut entries, children);
-            group["title"] = json!(title);
-            group["data"] = json!(entries);
-            groups.push(group);
-        }
+        extend_group(&mut groups, item.clone(), children);
     }
     let mut unique = pinned.clone();
     extend_unique(&mut unique, flat);
@@ -138,5 +153,52 @@ mod tests {
         assert_eq!(result["groups"][0]["data"][2]["extra"], true);
         assert_eq!(result["pinned"].as_array().unwrap().len(), 3);
         assert_eq!(result["all"].as_array().unwrap().len(), 6);
+    }
+
+    #[test]
+    fn distributed_v2_flat_tags_restore_all_groups_and_pinned_shortcuts() {
+        let result = normalize(&json!({"tags":[
+            {"id":42,"name":"Pop","group":"Style","pinned":true,"extra":"keep"},
+            {"id":"42","title":"Jazz","group":"Style"},
+            {"id":"quiet","title":"Quiet","category":"Mood"},
+            {"id":"jazz","title":"More jazz","group":"Style"},
+            {"id":0,"title":"Zero","group":" ","category":"Language"},
+            {"id":"42","title":"Duplicate","group":"Style"},
+            {"id":"other","title":"Other"}
+        ]}))
+        .unwrap();
+        assert_eq!(result["groups"].as_array().unwrap().len(), 3);
+        assert_eq!(result["groups"][0]["title"], "Style");
+        assert_eq!(result["groups"][0]["data"].as_array().unwrap().len(), 3);
+        assert_eq!(result["groups"][0]["data"][0]["id"], 42);
+        assert_eq!(result["groups"][0]["data"][1]["id"], "42");
+        assert_eq!(result["groups"][0]["data"][0]["title"], "Pop");
+        assert_eq!(result["groups"][1]["title"], "Mood");
+        assert_eq!(result["groups"][2]["data"][0]["id"], 0);
+        assert_eq!(result["pinned"][0]["extra"], "keep");
+        assert_eq!(result["all"].as_array().unwrap().len(), 6);
+    }
+
+    #[test]
+    fn flat_and_nested_category_fragments_merge_without_stringifying_ids() {
+        let result = normalize(&json!({"tags":[
+            {"title":"Mood","custom":"preserved","data":[{"id":0,"title":"First"}]},
+            {"id":"0","title":"Second","group":"Mood","pinned":true},
+            {"title":"Mood","data":[{"id":"third","title":"Third"},{"id":0,"title":"Duplicate"}]},
+            {"id":"misc","title":"Ungrouped","group":true,"category":7},
+            {"title":"Invalid tag","group":"Missing ID"}
+        ]}))
+        .unwrap();
+        assert_eq!(result["groups"].as_array().unwrap().len(), 1);
+        assert_eq!(result["groups"][0]["custom"], "preserved");
+        let ids: Vec<_> = result["groups"][0]["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tag| tag["id"].clone())
+            .collect();
+        assert_eq!(ids, vec![json!(0), json!("0"), json!("third")]);
+        assert_eq!(result["pinned"][0]["id"], "0");
+        assert_eq!(result["all"].as_array().unwrap().len(), 4);
     }
 }
