@@ -1,7 +1,10 @@
 // Version 5 writes canonical entity identity. Rust owns legacy V1-V4 readers,
-// validation and projection; this facade keeps the application API synchronous.
+// validation and projection. App flows use workers; synchronous codec entry
+// points remain available for direct consumers and small fixtures.
 import 'dart:convert';
 import 'dart:ffi';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:ffi/ffi.dart';
 
@@ -85,6 +88,31 @@ String createBackupPayload(
   if (createdAt != null) 'createdAt': createdAt,
 });
 
+Future<String> createBackupPayloadAsync(
+  List<Map<String, dynamic>> musicSheets, {
+  List<BackupPlugin> plugins = const [],
+  int? createdAt,
+}) => compute(_createBackupPayloadInWorker, {
+  'musicSheets': musicSheets,
+  'plugins': plugins
+      .map((plugin) => {'srcUrl': plugin.srcUrl, 'version': plugin.version})
+      .toList(),
+  'createdAt': createdAt,
+});
+
+String _createBackupPayloadInWorker(Map<String, dynamic> request) =>
+    createBackupPayload(
+      (request['musicSheets'] as List).cast<Map<String, dynamic>>(),
+      plugins: [
+        for (final plugin in (request['plugins'] as List).cast<Map>())
+          BackupPlugin(
+            srcUrl: plugin['srcUrl'] as String,
+            version: plugin['version'] as String,
+          ),
+      ],
+      createdAt: request['createdAt'] as int?,
+    );
+
 ParsedBackup parseBackupPayload(Object source) {
   final result = jsonDecode(
     _BackupCodec.invoke({'op': 'parse', 'payload': source}),
@@ -102,6 +130,12 @@ ParsedBackup parseBackupPayload(Object source) {
     ],
   );
 }
+
+Future<ParsedBackup> parseBackupPayloadAsync(Object source) =>
+    compute(_parseBackupPayloadInWorker, source);
+
+ParsedBackup _parseBackupPayloadInWorker(Object source) =>
+    parseBackupPayload(source);
 
 String createBackupFileName([int? createdAtMs]) {
   final created =

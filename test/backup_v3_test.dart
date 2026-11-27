@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:baka_music/data/backup/backup_v3.dart';
@@ -26,6 +27,35 @@ Map<String, dynamic> legacy(int version, List<Object> tracks) => {
 
 void main() {
   group('canonical V5 backup', () {
+    test(
+      'async worker output matches synchronous codec and stays responsive',
+      () async {
+        final input = [
+          sheet([
+            for (var index = 0; index < 2500; index++)
+              {
+                ...song(index.isEven ? index : '$index'),
+                'title': 'Song $index',
+                'opaque': List.filled(20, 'metadata-$index'),
+              },
+          ]),
+        ];
+        final expected = createBackupPayload(input, createdAt: 123);
+        var ticks = 0;
+        final timer = Timer.periodic(
+          const Duration(milliseconds: 1),
+          (_) => ticks++,
+        );
+        try {
+          final actual = await createBackupPayloadAsync(input, createdAt: 123);
+          expect(actual, expected);
+          expect((await parseBackupPayloadAsync(actual)).musicSheets, input);
+          expect(ticks, greaterThan(0));
+        } finally {
+          timer.cancel();
+        }
+      },
+    );
     test('writes one typed identity without storage aliases', () {
       final input = [
         sheet([song(7), song('7'), song('003OUlho2HcRHC')]),
@@ -118,6 +148,50 @@ void main() {
   });
 
   group('explicit legacy readers', () {
+    test('worker retains legacy projections and format error types', () async {
+      for (final version in [1, 2, 3, 4]) {
+        final source = version == 1
+            ? {'musicSheets': legacy(2, [])['data']['musicSheets']}
+            : legacy(version, [
+                {
+                  'platform': 'wy',
+                  'id': '7',
+                  'opaque': {'id': null},
+                },
+              ]);
+        final expected = parseBackupPayload(source);
+        final actual = await parseBackupPayloadAsync(source);
+        expect(actual.musicSheets, expected.musicSheets);
+      }
+      for (final source in <Object>[
+        '{broken',
+        {'version': 99},
+      ]) {
+        String? expected;
+        try {
+          parseBackupPayload(source);
+        } on BackupFormatException catch (error) {
+          expected = error.message;
+        }
+        expect(expected, isNotNull);
+        await expectLater(
+          parseBackupPayloadAsync(source),
+          throwsA(
+            isA<BackupFormatException>().having(
+              (error) => error.message,
+              'message',
+              expected,
+            ),
+          ),
+        );
+      }
+      await expectLater(
+        createBackupPayloadAsync([
+          sheet([song(1.5)]),
+        ]),
+        throwsBackupFormat,
+      );
+    });
     for (final version in [2, 3, 4]) {
       test('V$version converts aliases and retains opaque payload', () {
         final parsed = parseBackupPayload(

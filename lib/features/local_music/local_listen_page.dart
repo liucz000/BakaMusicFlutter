@@ -83,7 +83,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
   @override
   void initState() {
     super.initState();
-    LibraryService.listeningRevision.addListener(_historyChanged);
+    LibraryService.historyRevision.addListener(_historyChanged);
     unawaited(_readRecent());
     unawaited(_attachSession(widget.session));
   }
@@ -112,7 +112,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
 
   @override
   void dispose() {
-    LibraryService.listeningRevision.removeListener(_historyChanged);
+    LibraryService.historyRevision.removeListener(_historyChanged);
     _libraryReadRequest++;
     _historyRequest++;
     _session?.removeListener(_sessionChanged);

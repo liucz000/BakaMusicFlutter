@@ -127,10 +127,12 @@ class LibraryImportResult {
 
 class LibraryService {
   static final listeningRevision = ValueNotifier<int>(0);
+  static final historyRevision = ValueNotifier<int>(0);
   static void notifyPluginIdentitiesMigrated() {
     _instance?.favoritesRevision.value++;
     _instance?.playlistsRevision.value++;
     listeningRevision.value++;
+    historyRevision.value++;
   }
 
   LibraryService._(this._db) {
@@ -362,6 +364,7 @@ class LibraryService {
       '(SELECT rowid FROM history ORDER BY played_at DESC LIMIT -1 OFFSET 500)',
     );
     listeningRevision.value++;
+    historyRevision.value++;
   }
 
   Future<List<Track>> history({int limit = 100, bool localOnly = false}) async {
@@ -382,11 +385,13 @@ class LibraryService {
       whereArgs: [track.providerId, _trackKey(track)],
     );
     listeningRevision.value++;
+    historyRevision.value++;
   }
 
   Future<void> clearHistory() async {
     await _database.delete('history');
     listeningRevision.value++;
+    historyRevision.value++;
   }
 
   // ---- 听歌统计 ----
@@ -758,27 +763,30 @@ class LibraryService {
       GROUP BY p.id
       ORDER BY p.sort, p.rowid_index
     ''');
-    final artworks = <String, String?>{};
+    final summaries = <PlaylistSummary>[];
     for (final row in rows) {
-      final id = row['id'] as String;
-      artworks[id] = await _playlistArtwork(id);
+      final metadataJson = row['metadata_json'] as String?;
+      final metadata = metadataJson == null
+          ? <String, dynamic>{}
+          : (jsonDecode(metadataJson) as Map).cast<String, dynamic>();
+      final artwork = metadata['artwork'];
+      final explicitArtwork = artwork is String && artwork.trim().isNotEmpty;
+      summaries.add(
+        PlaylistSummary(
+          fallbackArtwork:
+              !explicitArtwork && (row['track_count'] as int? ?? 0) > 0
+              ? await _playlistArtwork(row['id'] as String)
+              : null,
+          id: row['id'] as String,
+          ownerId: row['owner_id'] as String,
+          title: row['title'] as String,
+          trackCount: row['track_count'] as int? ?? 0,
+          createdAt: row['created_at'] as int,
+          metadata: metadata,
+        ),
+      );
     }
-    return rows
-        .map(
-          (r) => PlaylistSummary(
-            fallbackArtwork: artworks[r['id']],
-            id: r['id'] as String,
-            ownerId: r['owner_id'] as String,
-            title: r['title'] as String,
-            trackCount: r['track_count'] as int? ?? 0,
-            createdAt: r['created_at'] as int,
-            metadata: r['metadata_json'] == null
-                ? const {}
-                : (jsonDecode(r['metadata_json'] as String) as Map)
-                      .cast<String, dynamic>(),
-          ),
-        )
-        .toList();
+    return summaries;
   }
 
   // Android's system SQLite does not always include the JSON1 extension.
@@ -1031,7 +1039,7 @@ class LibraryService {
         'musicList': [for (final t in favs) t.toPluginJson()],
       });
     }
-    return createBackupPayload(
+    return createBackupPayloadAsync(
       sheets,
       plugins: plugins ?? await registeredPlugins(),
     );
@@ -1042,7 +1050,7 @@ class LibraryService {
     String payload, {
     required Map<String, dynamic>? workspacePermit,
   }) async {
-    final parsed = parseBackupPayload(payload);
+    final parsed = await parseBackupPayloadAsync(payload);
     final sheets = await compute(_cloudBackupSheets, parsed.musicSheets);
     final result = await RustBridge.instance.commitCloudBackup(
       database: _database.path,
@@ -1077,7 +1085,7 @@ class LibraryService {
   }
 
   Future<LibraryImportResult> importBackup(String payload) async {
-    final parsed = parseBackupPayload(payload);
+    final parsed = await parseBackupPayloadAsync(payload);
     var imported = 0;
     for (final sheet in parsed.musicSheets) {
       final musicList = (sheet['musicList'] as List)
