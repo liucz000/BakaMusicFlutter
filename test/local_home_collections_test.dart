@@ -149,9 +149,20 @@ void main() {
             final directory = (await tester.runAsync(
               () => Directory.systemTemp.createTemp('baka-home-tint-'),
             ))!;
-            addTearDown(
-              () => tester.runAsync(() => directory.delete(recursive: true)),
-            );
+            addTearDown(() async {
+              await tester.pumpWidget(const SizedBox.shrink());
+              await tester.pumpAndSettle();
+              PaintingBinding.instance.imageCache.clearLiveImages();
+              PaintingBinding.instance.imageCache.clear();
+              // Drain file-image callbacks in their originating test zone.
+              for (var i = 0; i < 20; i++) {
+                await tester.runAsync(
+                  () => Future<void>.delayed(const Duration(milliseconds: 10)),
+                );
+                await tester.pump();
+              }
+              await tester.runAsync(() => directory.delete(recursive: true));
+            });
             final file = File('${directory.path}/cover.png');
             await tester.runAsync(
               () =>

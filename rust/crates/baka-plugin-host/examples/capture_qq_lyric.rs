@@ -2,8 +2,8 @@ use baka_plugin_host::PluginHost;
 
 #[tokio::main]
 async fn main() {
-    let host = PluginHost::new("qq-lyric-parity").await.unwrap();
-    host.load_script("module.exports={getLyric:async t=>t};")
+    let host = PluginHost::new("org.example.lyric-parity").await.unwrap();
+    host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'org.example.lyric-parity',name:'Lyric capture',author:'BakaMusic',sourceId:'fixture.v1',version:'1.0.0',capabilities:['lyrics.get']},handlers:{lyrics:{get:async t=>t}}};")
         .await
         .unwrap();
     let response: serde_json::Value = serde_json::from_str(
@@ -14,7 +14,7 @@ async fn main() {
     .unwrap();
     let result = host
         .call_entry(
-            "getLyric",
+            "lyrics.get",
             &[serde_json::json!({
                 "rawLrc":response["req"]["data"]["lyric"],
                 "translation":response["req"]["data"]["trans"],

@@ -244,11 +244,7 @@ void main() {
           'platform': 'missing-plugin',
           'title': 'Sync menu fixture',
           'importSources': [
-            {
-              'pluginHash': 'missing-plugin',
-              'platform': 'missing-plugin',
-              'input': 'link',
-            },
+            {'providerId': 'missing-plugin', 'input': 'link'},
           ],
           'musicList': [
             {'id': 1, 'platform': 'missing-plugin'},

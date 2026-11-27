@@ -373,71 +373,14 @@ mod tests {
     }
 }
 
-/// Desktop host-side fallback; platform detection deliberately matches desktop.
+/// Only explicit provider-owned sharing metadata can supply a fallback URL.
 pub fn fallback_share_url(v: &Value) -> String {
-    let platform = text(&v["platform"]).unwrap_or_default();
-    let p = platform.to_lowercase();
-    let get = |keys: &[&str]| pick(v, keys).unwrap_or_default();
-    let (id, prefix) = if p.contains("qq") {
-        let mid = get(&["songmid", "mid", "songMid", "media_mid", "mediaMid"]);
-        if !mid.is_empty() {
-            return format!("https://y.qq.com/n/ryqq/songDetail/{mid}");
-        }
-        (
-            get(&["songid", "songId", "id"]),
-            "https://i.y.qq.com/v8/playsong.html?songid=",
-        )
-    } else if platform.contains("酷我") || p.contains("kuwo") {
-        let mut id = get(&["songmid", "mid", "rid", "musicrid", "id"]);
-        if id
-            .get(..6)
-            .is_some_and(|s| s.eq_ignore_ascii_case("MUSIC_"))
-        {
-            id = id[6..].into();
-        }
-        (id, "https://www.kuwo.cn/play_detail/")
-    } else if platform.contains("酷狗") || p.contains("kugou") {
-        let hash = get(&["hash", "FileHash", "fileHash", "id"]);
-        if hash.is_empty() {
-            return String::new();
-        }
-        let album = pick(v, &["albumId", "album_id", "albumid", "AlbumID"]).unwrap_or("0".into());
-        return format!("https://www.kugou.com/song/#hash={hash}&album_id={album}");
-    } else if platform.contains("咪咕") || p.contains("migu") {
-        (
-            get(&[
-                "copyrightId",
-                "copyright_id",
-                "contentId",
-                "content_id",
-                "id",
-            ]),
-            "https://music.migu.cn/v3/music/song/",
-        )
-    } else if platform.contains("网易") || p.contains("netease") || p.contains("wy") {
-        (get(&["songmid", "id"]), "https://music.163.com/#/song?id=")
-    } else if platform.contains("汽水") || p.contains("qishui") || p.contains("douyin") {
-        (
-            get(&["id", "track_id", "trackId"]),
-            "https://music.douyin.com/qishui/share/track?track_id=",
-        )
-    } else if p.contains("bilibili") || platform.contains("B站") || platform.contains("哔哩") {
-        let bv = get(&["bvid", "bvId"]);
-        if !bv.is_empty() {
-            return format!("https://www.bilibili.com/video/{bv}");
-        }
-        (
-            get(&["aid", "avid", "id"]),
-            "https://www.bilibili.com/video/av",
-        )
-    } else {
-        return String::new();
-    };
-    if id.is_empty() {
-        String::new()
-    } else {
-        format!("{prefix}{id}")
-    }
+    pick(v, &["shareUrl", "share_url"])
+        .filter(|url| {
+            reqwest::Url::parse(url)
+                .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
+        })
+        .unwrap_or_default()
 }
 
 pub fn share_payload(v: &Value, resolved: Option<&str>) -> Value {
@@ -470,7 +413,7 @@ pub fn share_payload(v: &Value, resolved: Option<&str>) -> Value {
 
 pub async fn resolve_share(host: Option<&baka_plugin_host::PluginHost>, v: &Value) -> Value {
     let resolved = if let Some(host) = host {
-        host.call_entry("getMusicDetailPageUrl", std::slice::from_ref(v))
+        host.call_entry("links.share", &[json!({"entity":v})])
             .await
             .ok()
     } else {
@@ -483,36 +426,39 @@ pub async fn resolve_share(host: Option<&baka_plugin_host::PluginHost>, v: &Valu
 mod share_tests {
     use super::*;
     #[test]
-    fn desktop_share_parity() {
-        let cases: Value =
-            serde_json::from_str(include_str!("../tests/music_share_parity.json")).unwrap();
-        for (i, c) in cases.as_array().unwrap().iter().enumerate() {
-            assert_eq!(
-                share_payload(&c["input"], c["resolved"].as_str()),
-                c["expected"],
-                "share case {i}"
-            );
+    fn sharing_uses_explicit_provider_metadata_and_never_display_names() {
+        for platform in ["qq", "网易云音乐", "org.bakamusic.wy", "bilibili"] {
+            let track = json!({"platform":platform,"id":42,"title":"Song","artist":"Singer"});
+            assert!(share_payload(&track, None).get("url").is_none());
+            assert_eq!(share_payload(&track, None)["message"], "Song - Singer");
         }
+        assert_eq!(
+            share_payload(
+                &json!({"title":"Song","shareUrl":"https://share.test/raw"}),
+                None
+            )["url"],
+            "https://share.test/raw"
+        );
     }
     #[tokio::test]
     async fn plugin_share_resolution_and_fallback() {
-        let host = baka_plugin_host::PluginHost::new("share-fixture")
+        let host = baka_plugin_host::PluginHost::new("test.fixture")
             .await
             .unwrap();
-        host.load_script("module.exports={getMusicDetailPageUrl: async t => {if(t.id===42 && t.token==='keep')return ' https://share.test/42 ';if(t.id===43)throw Error('offline');return {};}}").await.unwrap();
+        host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"links.share\"]},handlers:{links:{share:async ({entity:t}) => {if(t.id===42 && t.token==='keep')return ' https://share.test/42 ';if(t.id===43)throw Error('offline');return {};}}}}").await.unwrap();
         assert_eq!(
             resolve_share(Some(&host), &json!({"id":42,"token":"keep"})).await["url"],
             "https://share.test/42"
         );
         for id in [43, 44] {
             assert_eq!(
-                resolve_share(Some(&host), &json!({"platform":"wy","id":id})).await["url"],
-                format!("https://music.163.com/#/song?id={id}")
+                resolve_share(Some(&host), &json!({"platform":"org.bakamusic.wy","id":id})).await["url"],
+                Value::Null
             );
         }
         assert_eq!(
             resolve_share(None, &json!({"platform":"wy","id":1})).await["url"],
-            "https://music.163.com/#/song?id=1"
+            Value::Null
         );
     }
 }

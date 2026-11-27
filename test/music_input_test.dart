@@ -13,15 +13,13 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     bridge = await RustBridge.ensure({});
     await bridge.importPlugin('input.js', '''
-module.exports={platform:'Input test',version:'1',
- hints:{importMusicSheet:[' Playlist link instructions ', '', null, 'Playlist link instructions'],getMusicInfo:['Song ID instructions']},
- importMusicSheet:async input=>{
-   if(input==='empty') return [];
-   if(input==='fail') throw Error('provider failed');
-   return {id:7,title:'Imported playlist',description:'Provider description',
-     musicList:[{id:42,title:'Song',token:'private'},{id:42,title:'Duplicate'}]};
- },getMusicInfo:async t=>({id:42,title:'Song',songmid:t.id}),
- getMediaSource:async()=>({url:'https://example.test/song'})};
+// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.input.fixture',sourceId:'input.v1',name:'Input test',author:'Fixture author',version:'2.0.0',capabilities:['links.resolve','collections.members','entities.get','media.resolve'],hints:{importMusicSheet:[' Playlist link instructions ', '', null, 'Playlist link instructions'],getMusicInfo:['Song ID instructions']}},handlers:{
+ links:{resolve:async({url:input})=>{if(input==='fail')throw Error('provider failed');return {id:input==='empty'?'empty':7,type:'sheet',title:'Imported playlist',description:'Provider description'};}},
+ collections:{members:async({entity,cursor})=>({entity,items:entity.id==='empty'?[]:[{id:42,title:'Song',token:'private'},{id:42,title:'Duplicate'}],nextCursor:null})},
+ entities:{get:async({entity:t})=>({id:42,title:'Song',songmid:t.id})},
+ media:{resolve:async()=>({url:'https://example.test/song'})}
+}};
 ''');
   });
 
@@ -41,16 +39,16 @@ module.exports={platform:'Input test',version:'1',
       expect(sheet['musicList'][0]['token'], 'private');
       final resolved =
           await bridge.callEntry(plugin.id, '__playById', [' MID ', []]) as Map;
-      expect(resolved['track']['id'], 42);
+      expect(resolved['track']['id'], 'MID');
       expect(resolved['track']['songmid'], 'MID');
-      expect(resolved['track']['platform'], plugin.platform);
+      expect(resolved['track']['platform'], plugin.id);
       final reused = await bridge.callEntry(plugin.id, '__playById', [
         'MID',
         [resolved['track']],
       ]) as Map;
       expect(reused['queueIndex'], 0);
-      expect(reused['track']['id'], 42);
-      expect(reused['track']['platform'], plugin.platform);
+      expect(reused['track']['id'], 'MID');
+      expect(reused['track']['platform'], plugin.id);
       await expectLater(
         bridge.callEntry(plugin.id, '__importMusicSheet', ['empty']),
         throwsA(isA<RustBridgeException>()),
@@ -99,7 +97,8 @@ module.exports={platform:'Input test',version:'1',
   testWidgets('ID hints follow the selected plugin', (tester) async {
     await tester.runAsync(
       () => bridge.importPlugin('second-input.js', '''
-module.exports={platform:'Second',version:'1',hints:{getMusicInfo:'Second ID instructions'},getMusicInfo:async t=>t};
+// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.input.second',sourceId:'input.v1',name:'Second',author:'Fixture author',version:'2.0.0',capabilities:['entities.get'],hints:{getMusicInfo:'Second ID instructions'}},handlers:{entities:{get:async({entity})=>entity}}};
 '''),
     );
     final second = bridge.pluginCatalog.last;

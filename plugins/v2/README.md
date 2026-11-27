@@ -4,7 +4,7 @@ The current authoring target is the [V2-only canonical contract](../../docs/desi
 
 Start with [minimal-provider.js](minimal-provider.js). Its HTTP endpoint uses `.invalid` intentionally; replace it with an authorized API and map the response to explicit pages. [full-provider.js](full-provider.js) exercises every declared V2 capability with deterministic data. It performs no real recognition, authentication, remote discovery or playable-media delivery.
 
-[types.d.ts](types.d.ts) supplies editor declarations. [SPEC.md](../../docs/design/plugin-v2/SPEC.md) defines the actual boundary, complete V1 mapping, SDK and known remaining work. [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md) separates real provider migration candidates from these fixtures.
+[types.d.ts](types.d.ts) supplies editor declarations. [SPEC.md](../../docs/design/plugin-v2/SPEC.md) defines the actual boundary, canonical capabilities, SDK and verification limits. [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md) separates real provider migration candidates from these fixtures.
 
 From the repository root:
 

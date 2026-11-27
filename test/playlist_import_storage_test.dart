@@ -105,14 +105,14 @@ void main() {
         'playlist_tracks',
         {'position': 100},
         where: 'playlist_id = ? AND track_key = ?',
-        whereArgs: [localId, 'late-cover'],
+        whereArgs: [localId, '["music","late-cover"]'],
       );
       expect((await local()).artwork, 'https://example.test/late');
       expect((await local()).trackCount, 35);
       await library.deletePlaylist(localId);
       await db.database.execute('''
       CREATE TRIGGER fail_import BEFORE INSERT ON playlist_tracks
-      WHEN NEW.track_key = '99'
+      WHEN NEW.track_key = '["music",99]'
       BEGIN SELECT RAISE(ABORT, 'disk write failure'); END
     ''');
       await expectLater(

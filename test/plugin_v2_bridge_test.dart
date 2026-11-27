@@ -9,7 +9,7 @@ String _provider(String name, String version, {String id = 'example.music'}) =>
     '''
 // @baka-provider 2
 module.exports = {
-  manifest: {apiVersion: 2, id: '$id', name: '$name', version: '$version',
+  manifest: {apiVersion: 2, kind: 'provider', author: 'Fixture author', sourceId: 'fixture.v1', id: '$id', name: '$name', version: '$version',
     capabilities: ['search', 'collections.members']},
   handlers: {
     search: async (request) => ({items: [{id: 7, title: '$name', artist: 'Artist'}], nextCursor: null}),
@@ -38,12 +38,12 @@ void main() {
     await bridge.importPlugin('example.js', _provider('First', '1.0.0'));
     final first = bridge.pluginCatalog.single;
     expect(first.apiVersion, 2);
-    expect(first.providerId, 'example.music');
+    expect(first.id, 'example.music');
     expect(first.displayName, 'First');
-    final (tracks, ended) = await bridge.search(first.platform, 'song', 1);
+    final (tracks, cursor) = await bridge.search(first.id, 'song', null);
     expect(tracks.single.id, 7);
     expect(tracks.single.title, 'First');
-    expect(ended, isTrue);
+    expect(cursor, isNull);
 
     final page = await bridge.callProviderCapability(
       first.id,
@@ -78,18 +78,38 @@ void main() {
       bridge.importPlugin(
         'renamed.js',
         _provider('Wrong', '2.0.0', id: 'other.music'),
+        expectedId: first.id,
       ),
-      throwsA(isA<RustBridgeException>()),
+      throwsA(isA<FormatException>()),
     );
-    expect(bridge.pluginCatalog.single.providerId, 'example.music');
+    expect(bridge.pluginCatalog.single.id, 'example.music');
     expect(bridge.pluginCatalog.single.version, '1.1.0');
     await bridge.importPlugin('renamed.js', _provider('First', '1.0.0'));
     expect(bridge.pluginCatalog.single.version, '1.0.0');
     await bridge.restorePlugins();
     expect(bridge.pluginCatalog.single.apiVersion, 2);
     expect(bridge.pluginCatalog.single.manifest['id'], 'example.music');
-    final (restored, _) = await bridge.search(first.platform, 'song', 1);
+    final (restored, _) = await bridge.search(first.id, 'song', null);
     expect(restored.single.title, 'First');
+    // A normal import with a new manifest ID is a separate package, even at the
+    // same locator; explicit expectedId above is the update rejection boundary.
+    await bridge.importPlugin(
+      'renamed.js',
+      _provider('Other', '1.0.0', id: 'other.music'),
+    );
+    expect(
+      bridge.pluginCatalog.map((p) => p.id),
+      containsAll(['example.music', 'other.music']),
+    );
+    await expectLater(
+      bridge.importPlugin(
+        'old.js',
+        "module.exports={platform:'Old',search:()=>[]}",
+      ),
+      throwsA(isA<RustBridgeException>()),
+    );
+    expect(bridge.pluginCatalog.length, 2);
+    await bridge.removePlugin('other.music');
     await bridge.removePlugin(first.id);
   });
 }

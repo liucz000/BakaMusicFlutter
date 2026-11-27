@@ -23,7 +23,7 @@ use axum::{
     routing::any,
 };
 use baka_crypto::{CencDecoder, Qmc2Decoder, decrypt_ekey};
-use baka_plugin_host::lx_network::media_headers as source_headers;
+use baka_plugin_host::plugin_network::media_headers as source_headers;
 use baka_plugin_host::workspace_transport::{WorkspaceRequest, WorkspaceRequestGuard};
 use futures_util::StreamExt;
 use reqwest::{Client, Url};

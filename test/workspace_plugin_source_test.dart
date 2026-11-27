@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -20,8 +22,12 @@ void main() {
     final paths = <String>[];
     final held = <HttpResponse>[];
     Completer<void>? stalled;
-    const script =
-        "module.exports={platform:'URL Native',version:'1',search:async()=>({data:[],isEnd:true})}";
+    final script = v2Fixture(
+      id: 'fixture.urlnative',
+      name: 'URL Native',
+      capabilities: ['search'],
+      handlers: 'search: async () => ({items: [], nextCursor: null})',
+    );
     server.listen((request) async {
       final path = request.uri.path;
       paths.add(path);
@@ -92,7 +98,7 @@ void main() {
           await policy.switchMode(WorkspaceMode.online);
         }
         for (final entry in bridge.installedPlugins.toList()) {
-          await bridge.removePlugin(entry['platform']!);
+          await bridge.removePlugin(entry['id']!);
         }
         await policy.restoreLocalOnly();
       }
@@ -136,7 +142,7 @@ void main() {
     expect(imported.failures, isEmpty);
     expect(imported.restoredUrls.single, url('/complete.js'));
     expect(paths, ['/subscription.json', '/complete.js']);
-    expect(bridge.pluginCatalog.single.platform, 'URL Native');
+    expect(bridge.pluginCatalog.single.displayName, 'URL Native');
     await bridge.removePlugin(bridge.pluginCatalog.single.id);
     final permit = await bridge.capturePluginPermit();
     Future<Object?> fetch(String path, {Map<String, dynamic>? token}) =>
@@ -203,7 +209,7 @@ void main() {
     );
     expect(paths, hasLength(calls));
     final savedRegistry = (await SharedPreferences.getInstance()).get(
-      'plugins.sources.v1',
+      'plugins.registry.v2',
     );
     await expectLater(
       bridge.importPlugin(
@@ -212,13 +218,7 @@ void main() {
         workspacePermit: permit,
         acquirePermit: false,
       ),
-      throwsA(
-        isA<RustBridgeException>().having(
-          (error) => error.message,
-          'old registration',
-          contains('workspace_request_expired'),
-        ),
-      ),
+      throwsStateError,
     );
     await expectLater(
       bridge.importPlugin('legacy-result.js', script, acquirePermit: false),
@@ -232,12 +232,12 @@ void main() {
     );
     expect(bridge.installedPlugins, isEmpty);
     expect(
-      (await SharedPreferences.getInstance()).get('plugins.sources.v1'),
+      (await SharedPreferences.getInstance()).get('plugins.registry.v2'),
       savedRegistry,
     );
     final fresh = await bridge.reloadPluginsFromUrls([url('/complete.js')]);
     expect(fresh.failures, isEmpty);
     expect(fresh.restoredUrls.single, url('/complete.js'));
-    expect(bridge.pluginCatalog.single.platform, 'URL Native');
+    expect(bridge.pluginCatalog.single.displayName, 'URL Native');
   });
 }

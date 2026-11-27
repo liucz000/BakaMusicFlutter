@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:async';
 
 import 'package:baka_music/rust/bridge.dart';
@@ -39,7 +41,12 @@ void main() {
       await runtime.switchMode(WorkspaceMode.online);
       await bridge.importPlugin(
         'page.js',
-        "let n=0;module.exports={platform:'Page',count:async()=>++n,search:async()=>({data:[]})}",
+        v2Fixture(
+          id: 'fixture.page',
+          capabilities: ['auth.status', 'search'],
+          prelude: 'let n=0;',
+          handlers: 'auth:{status:async()=>++n},search:async()=>({items:[],nextCursor:null})',
+        ),
       );
       final lifecycle = requests.capture(needsPlugin: false)!;
       expect(await lifecycle.permit(), isNull);
@@ -54,7 +61,9 @@ void main() {
       expect(old.current, false);
       await expectLater(old.permit(), throwsStateError);
       await expectLater(
-        bridge.callEntry('Page', 'count', [], workspacePermit: token),
+        bridge.callEntry('fixture.page', 'auth.status', [
+          {},
+        ], workspacePermit: token),
         throwsStateError,
       );
       expect(
@@ -63,18 +72,19 @@ void main() {
       );
       final fresh = requests.capture()!;
       expect(
-        await bridge.callEntry(
-          'Page',
-          'count',
-          [],
-          workspacePermit: await fresh.permit(),
-        ),
+        await bridge.callEntry('fixture.page', 'auth.status', [
+          {},
+        ], workspacePermit: await fresh.permit()),
         1,
       );
       expect(fresh.current, true);
       await bridge.importPlugin(
         'recommendation.js',
-        "module.exports={platform:'Recommendation',getRecommendSheetTags:async()=>[{id:'tag'}],getRecommendSheetsByTag:async()=>[{id:1,title:'Fixture'}]}",
+        v2Fixture(
+          id: 'fixture.recommendation',
+          capabilities: ['discovery.playlistTags', 'discovery.playlists'],
+          handlers: """discovery:{playlistTags:async()=>({items:[{id:'tag'}],nextCursor:null}),playlists:async()=>({items:[{id:1,title:'Fixture'}],nextCursor:null})}""",
+        ),
       );
       final provider = bridge.pluginPermitProvider!;
       var captures = 0;
@@ -86,7 +96,7 @@ void main() {
       };
       try {
         final cards = await PluginDiscovery(bridge)
-            .recommendations('Recommendation');
+            .recommendations('fixture.recommendation');
         expect(cards.single.title, 'Fixture');
         expect(captures, 1);
       } finally {

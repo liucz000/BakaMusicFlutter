@@ -3,8 +3,10 @@
 // 曲目以完整 JSON 存储（track_json 列）——这就是「SQLite 而非 Hive」的
 // 原因：备份 v3 要求还原后 id 与原 JSON 标量类型逐字节一致，任何把 id
 // 单独建列做 INTEGER/TEXT 的方案都会在某类平台上破坏它。
-// (platform, track_key) 是去重/检索键；track_key 是 id 的字符串投影，
-// 仅用于索引，绝不写回备份或请求。
+// (platform, track_key) 是去重/检索键；track_key 为 JSON [实体种类, 原始ID]，
+// 数字和字符串分别索引，绝不写回插件原始 ID。
+
+import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
@@ -18,7 +20,7 @@ class LibraryDb {
     if (_instance != null) return _instance!;
     final db = await openDatabase(
       'baka_library.db',
-      version: 5,
+      version: 6,
       onCreate: (db, version) async {
         await _createLibraryTables(db);
         await _createStatsAndPluginTables(db);
@@ -53,6 +55,7 @@ class LibraryDb {
           }
           await batch.commit(noResult: true);
         }
+        if (oldVersion < 6) await _migrateTypedKeys(db);
       },
     );
     _instance = LibraryDb._(db);
@@ -131,6 +134,64 @@ class LibraryDb {
     await db.execute(
       "ALTER TABLE playlist_tracks ADD COLUMN source_keys TEXT NOT NULL DEFAULT '[]'",
     );
+  }
+
+  static Future<void> _migrateTypedKeys(DatabaseExecutor db) async {
+    // SQLite runs onUpgrade transactionally. Staging all rows under temporary
+    // keys prevents collisions between a former literal key and its new JSON key.
+    for (final table in [
+      'favorites',
+      'history',
+      'listening_stats',
+      'playlist_tracks',
+    ]) {
+      final rows = await db.rawQuery(
+        'SELECT rowid AS migration_rowid, platform, track_key, track_json FROM $table',
+      );
+      final temporary =
+          '__baka_v2_migration_${DateTime.now().microsecondsSinceEpoch}_';
+      final keys = <int, String>{};
+      for (final row in rows) {
+        Object? id;
+        try {
+          final track = jsonDecode(row['track_json'] as String);
+          if (track is Map) id = track['id'];
+          if (id == null &&
+              track is Map &&
+              track['assetId'] is String &&
+              row['platform'] == '__local_library__') {
+            id = row['track_key'];
+          }
+        } on FormatException {
+          // Preserve malformed historical rows without blocking the library.
+        }
+        final valid =
+            (id is String && id.isNotEmpty) ||
+            (id is num &&
+                id.isFinite &&
+                id == id.truncateToDouble() &&
+                id.abs() <= 9007199254740991);
+        final rowid = row['migration_rowid'] as int;
+        final key = valid
+            ? jsonEncode(['music', id is num ? id.toInt() : id])
+            : jsonEncode(['unavailable', row['track_key'], rowid]);
+        keys[rowid] = key;
+        await db.update(
+          table,
+          {'track_key': '$temporary$rowid'},
+          where: 'rowid = ?',
+          whereArgs: [rowid],
+        );
+      }
+      for (final entry in keys.entries) {
+        await db.update(
+          table,
+          {'track_key': entry.value},
+          where: 'rowid = ?',
+          whereArgs: [entry.key],
+        );
+      }
+    }
   }
 
   Database get database => _db;

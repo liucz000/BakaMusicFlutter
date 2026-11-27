@@ -1,118 +1,34 @@
-//! Node/browser API shims for plugin scripts.
-//!
-//! LX and MusicFree plugins are written against a Node-ish environment. They do
-//! not get one from QuickJS, so every API they touch has to be provided here.
-//!
-//! # The inventory
-//!
-//! Compatibility modules available to externally installed scripts:
-//!
-//! | JS the scripts use | Shim | Notes |
-//! |---|---|---|
-//! | `axios` (get/post/getUri/bare-config, binary request bodies) | `shim::http` + JS wrapper | reqwest; getUri and byte-exact Buffer bodies are used by signed media requests. JSON bodies are parsed even under `text/plain` content-type. |
-//! | `crypto-js` (MD5, SHA1, SHA256, HmacSHA256, AES ECB/CBC Pkcs7, enc.*) | `shim::crypto` + JS wrapper | RustCrypto behind a hex boundary; NIST vectors in tests. |
-//! | `cheerio` (`load`, `$`, text/attr/children/find/each/map/toArray/first) | pure JS mini-DOM in `shim::js` | single-compound selectors only; `map` returns a chainable collection. |
-//! | `pako.inflate` (1 site, KRC lyrics) | `flate2` zlib inflate | `{to:'string'}` only. |
-//! | `he.decode` (34 sites) | `html-escape` | decode only. |
-//! | `qs.stringify` (9 sites, flat maps) | pure JS | |
-//! | `dayjs.unix(..).format("YYYY-MM-DD")` (2 sites) | pure JS | token subset. |
-//! | `big-integer` (`bigInt(str,16).modPow(..)`, weapi RSA) | pure JS over native BigInt | |
-//! | `buffer` (Node Buffer byte APIs, copy/views, integer/BigInt/float I/O, encodings, search/compare) | pinned MIT `buffer` compatibility module over Uint8Array | Same module is exposed by `require('buffer')` and the global Buffer. |
-//! | `TextEncoder`, `URLSearchParams`, `btoa`/`atob`, `setTimeout` (1 site) | pure JS + `futures-timer` | |
-//!
-//! Each shim exists because the inventory row above exists; if a row loses
-//! its last caller, remove the shim in the same change.
-//!
-//! # Not provided (on purpose)
-//!
-//! - crypto-js passphrase-string AES keys (EVP_BytesToKey): no script uses
-//!   them; the shim throws instead of guessing a KDF.
-//! - axios interceptors/create: no script uses them.
-//! - cheerio beyond the listed subset: unsupported calls throw loudly.
-//!
-//! # The loader contract is not a shim
-//!
-//! A serving endpoint may prepend `UPDATE_URL` and a generated
-//! `requestMusicUrl` to an externally installed script.
-//! That injection lives on [`crate::PluginHost::load_script_with_prelude`],
-//! not here — it is a load-time contract of the scripts, with the caller
-//! choosing the source configuration.
-
-mod buffer;
+//! Generic native services for the strict V2 SDK.
 mod cancellation;
 mod crypto;
 mod http;
-pub mod js;
-mod lx_http;
+mod namespace;
 pub(crate) mod qrc;
 pub(crate) mod storage;
 mod timers;
-mod web;
 mod v2_native;
 mod v2_sm3;
-
-use std::time::Duration;
+mod web;
 
 use baka_core::{BakaError, Result};
 use rquickjs::{Ctx, Exception, function::Func};
 
 pub use http::HttpShim;
 
-/// Install every shim into a fresh context.
-pub fn install(ctx: &Ctx<'_>) -> Result<()> {
-    install_with_network(ctx, crate::lx_network::LxNetwork::default())
-}
-
-pub(crate) fn install_with_network(
-    ctx: &Ctx<'_>,
-    network: crate::lx_network::LxNetwork,
-) -> Result<()> {
-    install_scoped(ctx, network, crate::call_scope::CallScopes::default())
-}
-
-pub(crate) fn install_scoped(
-    ctx: &Ctx<'_>,
-    network: crate::lx_network::LxNetwork,
-    scopes: crate::call_scope::CallScopes,
-) -> Result<()> {
-    js::install_baka_namespace(ctx)
-        .map_err(|e| BakaError::js("<shim>", format!("namespace install failed: {e}")))?;
-
-    install_crypto(ctx)
-        .map_err(|e| BakaError::js("<shim>", format!("crypto install failed: {e}")))?;
-    install_misc(ctx).map_err(|e| BakaError::js("<shim>", format!("misc install failed: {e}")))?;
-    v2_native::install(ctx).map_err(|e|BakaError::js("<v2-sdk>",e.to_string()))?;
-    HttpShim::with_network(network.clone())
-        .install_scoped(ctx, scopes.clone())
-        .map_err(|e| BakaError::js("<shim>", format!("http install failed: {e}")))?;
-    lx_http::install(ctx, network, scopes.clone())
-        .map_err(|e| BakaError::js("<shim>", format!("LX HTTP install failed: {e}")))?;
-    timers::install(ctx, scopes)
-        .map_err(|e| BakaError::js("<shim>", format!("timer install failed: {e}")))?;
-
-    ctx.eval::<(), _>(buffer::SHIM_JS)
-        .map_err(|e| BakaError::js("<shim>", format!("Buffer shim failed: {e}")))?;
-    ctx.eval::<(), _>(js::SHIM_JS)
-        .map_err(|e| BakaError::js("<shim>", format!("js shim failed: {e}")))?;
-    web::install(ctx)
-        .map_err(|e| BakaError::js("<shim>", format!("web globals install failed: {e}")))?;
-    Ok(())
-}
-
 /// Native services only: no npm/CommonJS compatibility packages or LX runtime.
 pub(crate) fn install_v2_scoped(
     ctx: &Ctx<'_>,
-    network: crate::lx_network::LxNetwork,
+    network: crate::plugin_network::PluginNetwork,
     scopes: crate::call_scope::CallScopes,
 ) -> Result<()> {
     let install = || -> rquickjs::Result<()> {
-        js::install_baka_namespace(ctx)?;
+        namespace::install_baka_namespace(ctx)?;
         install_crypto(ctx)?;
         install_misc(ctx)?;
         v2_native::install(ctx)?;
         web::install(ctx)?;
         HttpShim::with_network(network).install_scoped(ctx, scopes.clone())?;
-        timers::install(ctx,scopes)?;
+        timers::install(ctx, scopes)?;
         ctx.eval::<(), _>(include_str!("../v2_bridge.js"))?;
         Ok(())
     };
@@ -270,12 +186,6 @@ fn install_misc(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
         Func::from(|ctx: Ctx<'_>, hex_data: String, encoding: String| {
             text_decode(&hex_data, &encoding).map_err(|e| raise(&ctx, e))
         }),
-    )?;
-    baka.set(
-        "delay",
-        Func::from(rquickjs::function::Async(|ms: i64| async move {
-            futures_timer::Delay::new(Duration::from_millis(ms.clamp(0, 60_000) as u64)).await;
-        })),
     )?;
     Ok(())
 }

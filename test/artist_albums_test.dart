@@ -15,7 +15,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late PluginDiscovery discovery;
   const artist = MusicEntity(
-    platform: 'ArtistFixture',
+    platform: 'test.artist.fixture',
     kind: SearchKind.artist,
     raw: {'id': 7, 'name': 'Singer', 'singermid': 'KEEP'},
   );
@@ -36,43 +36,44 @@ void main() {
     final bridge = await RustBridge.ensure({});
     PlayerService.init(BakaAudioHandler(), bridge);
     await bridge.importPlugin('artist-albums.js', '''
-module.exports={platform:'ArtistFixture',
-getArtistWorks:async(a,p,t)=>{
-  if(a.id!==7 || a.singermid!=='KEEP') throw Error('lost artist metadata');
-  if(t==='music') return {isEnd:p>=2,artistItem:p===1&&!a.noSongTotal?{songCount:603,albumCount:125}:{},data:[{id:p,title:'Song'}]};
-  if(t!=='album') throw Error('wrong type');
-  return {isEnd:p>=2,artistItem:p===1?{songCount:603,albumCount:125}:{},data:[{id:p,title:'Album '+p,albumMid:'MID'+p,artist:'Singer'}]};
-},
-getAlbumInfo:async(a,p)=>{
-  if(a.albumMid!=='MID1') throw Error('lost album metadata');
-  return {isEnd:true,musicList:[{id:9,title:'Album song'}]};
-}};
+// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.artist.fixture',sourceId:'artist.v1',name:'ArtistFixture',author:'Fixture author',version:'2.0.0',capabilities:['collections.members']},handlers:{collections:{members:async({entity:a,cursor,kind:t})=>{
+ const p=cursor==null?1:2;
+ if(a.type==='album'){
+  if(a.albumMid!=='MID1')throw Error('lost album metadata');
+  return {items:[{id:9,title:'Album song'}],nextCursor:null,entity:a};
+ }
+ if(a.id!==7||a.singermid!=='KEEP')throw Error('lost artist metadata');
+ if(t==='music')return {items:[{id:p,title:'Song'}],nextCursor:p===1?'songs-next':null,entity:p===1&&!a.noSongTotal?{songCount:603,albumCount:125}:{}};
+ if(t!=='album')throw Error('wrong type');
+ return {items:[{id:p,title:'Album '+p,albumMid:'MID'+p,artist:'Singer'}],nextCursor:p===1?'albums-next':null,entity:p===1?{songCount:603,albumCount:125}:{}};
+}}}};
 ''');
     discovery = PluginDiscovery(bridge);
   });
   test(
     'native artist album contract, pagination and album drill-down',
     () async {
-      final songs = await discovery.collection(artist, 1);
+      final songs = await discovery.collection(artist, null);
       expect(songs.$2.single.title, 'Song');
       expect(songs.$1.artistSongCount, 603);
       expect(songs.$1.albumCount, 125);
-      final moreSongs = await discovery.collection(songs.$1, 2);
+      final moreSongs = await discovery.collection(songs.$1, songs.$4);
       expect(moreSongs.$1.artistSongCount, 603);
       expect(moreSongs.$1.albumCount, 125);
-      final first = await discovery.artistAlbums(artist, 1);
+      final first = await discovery.artistAlbums(artist, null);
       expect(first.$2, isFalse);
       expect(first.$3.albumCount, 125);
       expect(first.$3.artistSongCount, 603);
       expect(first.$1.single.kind, SearchKind.album);
       expect(first.$1.single.platform, artist.platform);
       expect(first.$1.single.id, 1);
-      final second = await discovery.artistAlbums(songs.$1, 2);
+      final second = await discovery.artistAlbums(songs.$1, first.$4);
       expect(second.$3.albumCount, 125);
       expect(second.$2, isTrue);
       expect(second.$1.single.title, 'Album 2');
       expect(
-        (await discovery.collection(first.$1.single, 1)).$2.single.title,
+        (await discovery.collection(first.$1.single, null)).$2.single.title,
         'Album song',
       );
     },

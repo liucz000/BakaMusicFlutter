@@ -2,7 +2,9 @@
 use std::time::Duration;
 
 use baka_core::workspace::NetworkCapability;
-use baka_plugin_host::{PluginHost, workspace_transport::WorkspaceTransport};
+#[cfg(test)]
+use baka_plugin_host::PluginHost;
+use baka_plugin_host::workspace_transport::WorkspaceTransport;
 use reqwest::{Url, header};
 use serde_json::{Value, json};
 
@@ -46,7 +48,7 @@ fn size_text(value: &Value) -> String {
     value.as_str().unwrap_or_default().trim().to_owned()
 }
 
-fn height(option: &Value) -> u64 {
+pub(super) fn height(option: &Value) -> u64 {
     if let Some(h) = option["height"].as_u64() {
         return h;
     }
@@ -63,7 +65,11 @@ fn height(option: &Value) -> u64 {
         .unwrap_or(0)
 }
 
-fn normalize(mut source: Value, requested: &str, declared: &[Value]) -> Result<Value, String> {
+pub(super) fn normalize(
+    mut source: Value,
+    requested: &str,
+    declared: &[Value],
+) -> Result<Value, String> {
     if !source.is_object() {
         return Err("MV source unavailable".into());
     }
@@ -163,16 +169,17 @@ fn normalize(mut source: Value, requested: &str, declared: &[Value]) -> Result<V
     Ok(source)
 }
 
+#[cfg(test)]
 pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String> {
     let track = args
         .first()
         .filter(|v| v.is_object())
         .ok_or("missing MV track")?;
-    let declared = host
-        .eval_json("module.exports.supportedVideoQualities || []")
-        .await
-        .map_err(|e| e.to_string())?;
-    let declared = declared.as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let declared = host.manifest().await.map_err(|e| e.to_string())?;
+    let declared = declared["supportedVideoQualities"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
     let preferred = declared
         .iter()
         .filter_map(Value::as_str)
@@ -186,7 +193,10 @@ pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String>
         .unwrap_or("1080p");
     let result = tokio::time::timeout(
         Duration::from_secs(25),
-        host.call_entry("getMvSource", &[track.clone(), json!(requested)]),
+        host.call_entry(
+            "media.video",
+            &[json!({"entity":track,"quality":requested})],
+        ),
     )
     .await
     .map_err(|_| "MV source request timed out".to_owned())?
@@ -194,32 +204,9 @@ pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String>
     normalize(result, requested, declared)
 }
 
-/// Bilibili's DASH fallback returns a video-only m4s. Resolve the companion
-/// audio through the same plugin contract rather than producing a silent file.
-pub async fn resolve_download(host: &PluginHost, args: &[Value]) -> Result<Value, String> {
-    let mut source = resolve(host, args).await?;
-    let separate = Url::parse(source["url"].as_str().unwrap_or(""))
-        .ok()
-        .is_some_and(|u| u.path().to_ascii_lowercase().ends_with(".m4s"));
-    if separate && !source["audioSource"].is_object() {
-        let mut audio = tokio::time::timeout(
-            Duration::from_secs(15),
-            host.call_entry("getMediaSource", &[args[0].clone(), json!("320k")]),
-        )
-        .await
-        .map_err(|_| "MV audio source timed out")?
-        .map_err(|e| e.to_string())?;
-        if !audio["backupUrls"].is_array() {
-            audio["backupUrls"] = audio["backupUrl"].clone();
-        }
-        let audio = normalize(audio, "320k", &[])?;
-        source["audioSource"] = audio;
-    }
-    Ok(source)
-}
-
 /// Some plugins (WY/KW/Migu) only report the selected format. Probe their
 /// declared keys, but expose only actual returned choices, never guessed tiers.
+#[cfg(test)]
 pub async fn discover(host: &PluginHost, args: &[Value]) -> Result<Value, String> {
     let track = args
         .first()
@@ -230,12 +217,9 @@ pub async fn discover(host: &PluginHost, args: &[Value]) -> Result<Value, String
         .as_array()
         .cloned()
         .unwrap_or_default();
-    let declared = host
-        .eval_json("module.exports.supportedVideoQualities || []")
-        .await
-        .map_err(|e| e.to_string())?;
+    let declared = host.manifest().await.map_err(|e| e.to_string())?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    for key in declared
+    for key in declared["supportedVideoQualities"]
         .as_array()
         .into_iter()
         .flatten()
@@ -592,8 +576,8 @@ mod tests {
 
     #[tokio::test]
     async fn discover_selected_only_plugins_exposes_actual_tiers_not_fallback_aliases() {
-        let host = PluginHost::new("mv-discover").await.unwrap();
-        host.load_script("module.exports={supportedVideoQualities:['480p','720p','1080p','4k'],getMvSource:async(t,q)=>{let k=q==='4k'?'1080p':q;return {url:'https://video.test/a',videoQuality:k,availableVideoQualities:[{key:k}]}}}").await.unwrap();
+        let host = PluginHost::new("test.fixture").await.unwrap();
+        host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"media.video\"],supportedVideoQualities:['480p','720p','1080p','4k']},handlers:{media:{video:async({entity:t,quality:q}) =>{let k=q==='4k'?'1080p':q;return {url:'https://video.test/a',videoQuality:k,availableVideoQualities:[{key:k}]}}}}}").await.unwrap();
         let track = json!({"id":42});
         let initial = resolve(&host, &[track.clone(), json!("1080p")])
             .await
@@ -665,8 +649,8 @@ mod tests {
 
     #[tokio::test]
     async fn plugin_keeps_numeric_identity_and_private_fields() {
-        let host = PluginHost::new("mv-fixture").await.unwrap();
-        host.load_script("module.exports={supportedVideoQualities:['480p','1080p'],getMvSource:async(t,q)=>{if(t.id!==42||t.mvHash!=='secret'||q!=='480p')throw Error('contract');return {url:'https://video.test/a',videoQuality:q}}}").await.unwrap();
+        let host = PluginHost::new("test.fixture").await.unwrap();
+        host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"media.video\"],supportedVideoQualities:['480p','1080p']},handlers:{media:{video:async({entity:t,quality:q}) =>{if(t.id!==42||t.mvHash!=='secret'||q!=='480p')throw Error('contract');return {url:'https://video.test/a',videoQuality:q}}}}}").await.unwrap();
         let source = resolve(&host, &[json!({"id":42,"mvHash":"secret"}), json!("480p")])
             .await
             .unwrap();

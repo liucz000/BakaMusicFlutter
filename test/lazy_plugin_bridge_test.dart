@@ -24,62 +24,67 @@ void main() {
     await storageDirectory.delete(recursive: true);
   });
 
-  test(
-    'snapshots persist, defer restoration and invalidate on mutations',
-    () async {
-      const script =
-          "let n=0; module.exports={platform:'Lazy',counter:()=>++n}";
-      SharedPreferences.setMockInitialValues({
-        'plugins.sources.v1': jsonEncode([
+  test('snapshots persist, defer restoration and invalidate on mutations', () async {
+    const script =
+        "// @baka-provider 2\nlet n=0;module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.lazy',sourceId:'fixture.v1',name:'Lazy',author:'Tests',version:'1.0.0',capabilities:['auth.status']},handlers:{auth:{status:()=>++n}}}";
+    SharedPreferences.setMockInitialValues({
+      'plugins.registry.v2': jsonEncode({
+        'version': 2,
+        'bindings': [],
+        'plugins': [
           {
-            'platform': 'lazy',
+            'id': 'test.lazy',
             'name': 'Lazy.js',
-            'kind': 'native',
+            'enabled': true,
+            'variables': {},
             'source': script,
           },
-        ]),
-      });
-      final bridge = await RustBridge.ensure({});
-      final prefs = await SharedPreferences.getInstance();
-      final saved = jsonDecode(prefs.getString('plugins.sources.v1')!) as List;
-      expect(saved.single['lazySnapshot'], isNotEmpty);
-      Future<String> state() async {
-        final profile = await bridge.startupProfile();
-        return (profile['runtimeStates'] as Map)['lazy']['state'] as String;
-      }
+        ],
+      }),
+    });
+    final bridge = await RustBridge.ensure({});
+    final prefs = await SharedPreferences.getInstance();
+    final saved =
+        (jsonDecode(prefs.getString('plugins.registry.v2')!) as Map)['plugins']
+            as List;
+    expect(saved.single['lazySnapshot'], isNotEmpty);
+    Future<String> state() async {
+      final profile = await bridge.startupProfile();
+      return (profile['runtimeStates'] as Map)['test.lazy']['state'] as String;
+    }
 
-      await bridge.restorePlugins();
-      expect(bridge.pluginCatalog.single.platform, 'Lazy');
-      expect(await state(), 'pending');
-      await bridge.reorderPlugins(['lazy']);
-      expect(await state(), 'pending');
-      final values = await Future.wait([
-        for (var i = 0; i < 8; i++) bridge.callEntry('Lazy', 'counter', []),
-      ]);
-      expect(values.toSet(), {1, 2, 3, 4, 5, 6, 7, 8});
-      expect(await state(), 'ready');
+    await bridge.restorePlugins();
+    expect(bridge.pluginCatalog.single.displayName, 'Lazy');
+    expect(await state(), 'pending');
+    await bridge.reorderPlugins(['test.lazy']);
+    expect(await state(), 'pending');
+    final values = await Future.wait([
+      for (var i = 0; i < 8; i++)
+        bridge.callEntry('test.lazy', 'auth.status', [{}]),
+    ]);
+    expect(values.toSet(), {1, 2, 3, 4, 5, 6, 7, 8});
+    expect(await state(), 'ready');
 
-      await bridge.setPluginVariables('lazy', {'key': 'changed'});
-      expect(await state(), 'ready');
-      expect(await bridge.callEntry('Lazy', 'counter', []), 1);
-      await bridge.restorePlugins();
-      expect(await state(), 'pending');
-      await bridge.setPluginEnabled('lazy', false);
-      expect(bridge.pluginCatalog, isEmpty);
-      await bridge.setPluginEnabled('lazy', true);
-      expect(await state(), 'pending');
+    await bridge.setPluginVariables('test.lazy', {'key': 'changed'});
+    expect(await state(), 'ready');
+    expect(await bridge.callEntry('test.lazy', 'auth.status', [{}]), 1);
+    await bridge.restorePlugins();
+    expect(await state(), 'pending');
+    await bridge.setPluginEnabled('test.lazy', false);
+    expect(bridge.pluginCatalog, isEmpty);
+    await bridge.setPluginEnabled('test.lazy', true);
+    expect(await state(), 'pending');
 
-      // Duplicate-platform replacement reuses the identity but validates again.
-      await bridge.importPlugin('Lazy.js', script, kind: 'native');
-      expect(await state(), 'ready');
-      await bridge.restorePlugins();
-      expect(await state(), 'pending');
-      await bridge.removePlugin('lazy');
-      expect(bridge.pluginCatalog, isEmpty);
-      expect((await bridge.startupProfile())['runtimeStates'], isEmpty);
-      expect(bridge.installedPluginInfo('lazy'), isNull);
-    },
-  );
+    // Duplicate-platform replacement reuses the identity but validates again.
+    await bridge.importPlugin('Lazy.js', script);
+    expect(await state(), 'ready');
+    await bridge.restorePlugins();
+    expect(await state(), 'pending');
+    await bridge.removePlugin('test.lazy');
+    expect(bridge.pluginCatalog, isEmpty);
+    expect((await bridge.startupProfile())['runtimeStates'], isEmpty);
+    expect(bridge.installedPluginInfo('test.lazy'), isNull);
+  });
 }
 
 class _PluginPaths extends PathProviderPlatform {

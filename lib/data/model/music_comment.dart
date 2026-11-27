@@ -19,7 +19,8 @@ class MusicComment {
 }
 
 class MusicCommentPage {
-  const MusicCommentPage(this.items, this.isEnd);
+  const MusicCommentPage(this.items, this.nextCursor);
   final List<MusicComment> items;
-  final bool isEnd;
+  final String? nextCursor;
+  bool get isEnd => nextCursor == null;
 }

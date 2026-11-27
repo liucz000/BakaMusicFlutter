@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:baka_music/features/home/home_page.dart';
 import 'package:baka_music/features/home/discovery_widgets.dart';
 import 'package:baka_music/rust/bridge.dart';
@@ -11,36 +13,38 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late RustBridge bridge;
-  const platform = 'Daily fixture';
+  const platform = 'test.daily.fixture';
+  late HttpServer delayServer;
+  late String delayUrl;
   late String id;
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
+    delayServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    delayUrl = 'http://127.0.0.1:${delayServer.port}/delay';
+    delayServer.listen((request) async {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      request.response.write('ready');
+      await request.response.close();
+    });
+    addTearDown(() => delayServer.close(force: true));
     bridge = await RustBridge.ensure({});
     await bridge.importPlugin('daily-fixture.js', r'''
+// @baka-provider 2
 let stableCalls=0;
-module.exports={platform:'Daily fixture',
- search:async()=>({data:[]}),
- userVariables:[{key:'account',name:'Account'},{key:'mode',name:'Mode'}],
- getDailyRecommendations:async()=>{
-  const vars=env.getUserVariables();
-  const meta={title:'Seven discoveries',accountName:'Fixture service',connectUrl:'https://fixture.example/connect'};
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.daily.fixture',sourceId:'daily.v1',name:'Daily fixture',author:'Fixture author',version:'2.0.0',capabilities:['search','discovery.daily','collections.members','discovery.playlists'],supportedSearchType:['music'],userVariables:[{key:'account',name:'Account'},{key:'mode',name:'Mode'}]},handlers:{
+ search:async()=>({items:[],nextCursor:null}),
+ discovery:{daily:async(_,sdk)=>{
+  const vars=sdk.settings;const wait=()=>sdk.http.request({url:vars.delayUrl,responseType:'text'});
+  const meta={title:'Seven discoveries',accountName:'Fixture service',connectUrl:'https://fixture.example/connect',items:[],nextCursor:null};
   if(!vars.account)return {...meta,state:'unconfigured'};
   if(vars.mode==='expired')return {...meta,state:'ready',date:'provider calendar',refreshAt:Date.now()-1000,sheetItem:{id:'expired'}};
   const account=vars.account;
-  if(account==='Stable'){
-    stableCalls++;
-    if(stableCalls>1)await new Promise(resolve=>setTimeout(resolve,350));
-    if(stableCalls===3)throw new Error('temporary network failure');
-    if(stableCalls===4)return {...meta,state:'updating'};
-  }
-  if(vars.mode==='slow')await new Promise(resolve=>setTimeout(resolve,350));
-  return {...meta,state:'ready',date:'provider calendar',refreshAt:Date.now()+3600000,
-    sheetItem:{id:'provider-daily',title:account+' discoveries',description:account+' daily description',
-      artwork:'https://fixture.example/'+account+'.jpg',_providerDaily:true}};
- },
- getMusicSheetInfo:async(sheet,page)=>({isEnd:true,sheetItem:sheet,musicList:page===1&&sheet._providerDaily?[{id:'detail',title:'Full daily detail'}]:[]}),
- getRecommendSheetsByTag:async()=>({isEnd:true,data:[{id:'curated',title:'Curated fixture'}]})
-};
+  if(account==='Stable'){stableCalls++;if(stableCalls>1)await wait();if(stableCalls===3)throw new Error('temporary network failure');if(stableCalls===4)return {...meta,state:'updating'};}
+  if(vars.mode==='slow')await wait();
+  return {...meta,state:'ready',date:'provider calendar',refreshAt:Date.now()+3600000,sheetItem:{id:'provider-daily',title:account+' discoveries',description:account+' daily description',artwork:'https://fixture.example/'+account+'.jpg',_providerDaily:true}};
+ },playlists:async()=>({items:[{id:'curated',title:'Curated fixture'}],nextCursor:null})},
+ collections:{members:async({entity:sheet,cursor})=>({items:cursor===null&&sheet._providerDaily?[{id:'detail',title:'Full daily detail'}]:[],nextCursor:null,entity:sheet})}
+}};
 ''');
     id = bridge.pluginFor(platform)!.id;
     final prefs = await SharedPreferences.getInstance();
@@ -48,7 +52,7 @@ module.exports={platform:'Daily fixture',
   });
 
   Future<void> variables(Map<String, String> values) =>
-      bridge.setPluginVariables(id, values);
+      bridge.setPluginVariables(id, {...values, 'delayUrl': delayUrl});
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 8; i++) {
       await tester.runAsync(
@@ -75,7 +79,7 @@ module.exports={platform:'Daily fixture',
     expect(result.sheet!.raw['_providerDaily'], isTrue);
     expect(result.sheet!.artwork, 'https://fixture.example/First.jpg');
     expect(result.sheet!.description, 'First daily description');
-    final detail = await discovery.collection(result.sheet!, 1);
+    final detail = await discovery.collection(result.sheet!, null);
     expect(detail.$2.single.title, 'Full daily detail');
     expect(detail.$3, isTrue);
     await variables({'account': 'Second'});

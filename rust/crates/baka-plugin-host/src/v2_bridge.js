@@ -15,9 +15,8 @@
   globalThis.clearTimeout=id=>{if(timers.delete(Number(id)))__baka.timer_cancel(Number(id));};
 })();
 globalThis.__baka_call_entry = async function(name,args) {
-  if (!name.startsWith('v2:')) throw new Error('lean V2 host requires V2 dispatch');
-  const result = await __baka_v2_dispatch(name.slice(3),args[0] || {});
-  if (name === 'v2:lyrics.get' && result && typeof result === 'object') {
+  const result = await __baka_v2_dispatch(name,args[0] || {});
+  if (name === 'lyrics.get' && result && typeof result === 'object') {
     for (const key of ['rawLrc','translation','romanization']) {
       if (typeof result[key] === 'string') result[key] = __baka.lyric_decode(result[key]);
     }

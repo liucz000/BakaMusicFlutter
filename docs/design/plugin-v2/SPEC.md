@@ -1,8 +1,8 @@
 # QuickJS provider V2 contract
 
-> 2026-11-27：后续设计改为完全移除旧运行时。新的身份、清单和显式解析器规范见 [CANONICAL_CONTRACT.md](CANONICAL_CONTRACT.md)。本文仍记录正在替换的过渡实现；其中保留 V1/LX、平台别名和位置参数适配的描述不是最终设计。契约代码已实现，应用整体切换尚未完成。
+Implementation contract, 2026-11-27. QuickJS V2 is the only plugin execution profile. Package identity, immutable metadata, typed entity references and explicit resolver bindings are defined in [CANONICAL_CONTRACT.md](CANONICAL_CONTRACT.md). This supersedes the execution-language/compatibility suggestions in [PROPOSAL.md](PROPOSAL.md).
 
-Implementation contract, 2026-11-26. This supersedes the execution-language and packaging suggestions in [PROPOSAL.md](PROPOSAL.md) for the implemented V2 path. V2 uses the existing Rust QuickJS host, with a new explicit provider contract. Wasm, Luau and dynamic Dart are not V2 execution targets. Existing MusicFree-style JS and LX scripts remain separate compatibility paths.
+The host, native dispatch, Flutter registry and main provider repository have been switched to this contract. Local cutover validation passed: Rust 582 tests (23 ignored), Flutter 2423 tests (12 skipped), analysis without errors/warnings, and an arm64-only Android release APK. This does not establish production deployment, live-source availability or device playback.
 
 This document describes the implemented protocol and its limits. Defining a callable handler does not create a corresponding Flutter screen or prove playback on a device. In particular, recognition and account interaction still need product integration. Source-service availability, media decoding, operating-system policy and license authorization require independent verification.
 
@@ -16,6 +16,8 @@ module.exports = {
   manifest: {
     apiVersion: 2,
     id: 'org.example.music',
+    kind: 'provider',
+    sourceId: 'example.v1',
     name: 'Example Music',
     author: 'Original author / maintainer',
     version: '1.0.0',
@@ -37,13 +39,13 @@ Do not use `require`, npm imports, native ESM syntax, Node filesystem/process AP
 
 Runnable examples, declarations and a dependency-free Node checker are in [plugins/v2](../../../plugins/v2/README.md). Both examples are authoring fixtures. Neither is a migrated or publicly usable music service.
 
-Published providers must include a nonempty `manifest.author`; preserve original authors and contribution attribution during migration. `description`, `homepage`, `license`, `hints`, complete `userVariables` (including their help text), search/quality declarations and primary keys belong in the manifest when applicable. Do not invent missing provenance or drop metadata when changing the execution contract. The authoring types and publication checker enforce author attribution; the runtime remains able to load earlier V2 files without it for backward compatibility. Legacy `appVersion`/`cacheControl` metadata may be retained during migration, but this does not add new runtime semantics for those fields.
+Published providers must include a nonempty `manifest.author`; preserve original authors and contribution attribution during migration. `description`, `homepage`, `license`, `hints`, complete `userVariables` (including their help text), search/quality declarations and primary keys belong in the manifest when applicable. Do not invent missing provenance or drop metadata when changing the execution contract. The native runtime, Dart contract and publication checker all require author attribution, package kind and the appropriate source declaration. A resolver declares compatible `sources` instead of `sourceId`. Legacy `appVersion`/`cacheControl` metadata may be retained during migration, but this does not add new runtime semantics for those fields.
 
 ## 2. Invocation and shared entities
 
-Native direct calls use `v2:<capability>` (for example `v2:search`) with one request object; dotted aliases are also accepted by the host. Every handler has `(request, sdk)` and can return a JSON-compatible value or a Promise of that value. All request objects below use named fields, without positional overloads. No generic native method invocation SDK is exposed to providers.
+Native direct calls use the exact capability name, for example `search` or `media.resolve`, and one request object. Prefixes, method aliases and positional plugin calls are rejected. Every handler has `(request, sdk)` and can return a JSON-compatible value or a Promise of that value. All request objects below use named fields, without positional overloads. No generic native method invocation SDK is exposed to providers.
 
-The transitional entity shape deliberately interoperates with the current player and catalog:
+Entity payloads retain provider-owned fields needed by the player and catalog:
 
 ```js
 {
@@ -57,9 +59,9 @@ The transitional entity shape deliberately interoperates with the current player
 }
 ```
 
-IDs may be strings or legacy numeric IDs. Preserve their type, source identity and all necessary provider fields on subsequent calls. Titles and display names are not identity. Avoid access tokens in persisted entity data. Do not assume every field listed above exists. Collection metadata can use `title`, `artist`, `artwork`, `description`, `worksNum`; artist entries can use `name` and `title`. `worksNum` is a source-reported count, not proof of a complete fetched snapshot.
+IDs are nonempty strings or safe integral JSON numbers; numeric `7` and string `"7"` have different identities. Preserve their type, source identity and all necessary provider fields on subsequent calls. Titles and display names are not identity. Avoid access tokens in persisted entity data. Do not assume every field listed above exists. Collection metadata can use `title`, `artist`, `artwork`, `description`, `worksNum`; artist entries can use `name` and `title`. `worksNum` is a source-reported count, not proof of a complete fetched snapshot.
 
-This release does **not** implement the proposal's fully new `EntityRef`, typed variants, WIT/IDL or generated Rust/Dart schemas. V2 makes dispatch, pagination and SDK access explicit while preserving current media payload compatibility. Declarations document this transitional boundary instead of implying a schema migration already happened.
+Entity ownership is `{providerId,kind,id}`. The app's existing `Track.platform` storage field contains the exact canonical provider package ID. It is never a display name, resolver ID, URL-derived installation ID or routing alias. See the canonical contract for validation and numeric limits. Payload schemas remain provider-extensible; declaring this reference does not imply a generated WIT/IDL schema.
 
 ## 3. Pagination
 
@@ -71,55 +73,56 @@ Every paged capability returns:
 
 `items` is mandatory. `nextCursor` is mandatory and is either a nonempty opaque string or `null` for the final page. `total` is optional and, when supplied, a nonnegative integer. `entity` may carry collection metadata alongside a members page. Do not return `isEnd`, `hasMore`, missing cursors or an empty-string cursor as a V2 end marker.
 
-The host rejects pages containing more items than the requested `limit` (at most 100). Explicit imports verify consistent `total`, `revision`, `accountRevision` and `sourceRevision` when supplied; a final count that differs from `total` fails before commit. Successful account changes invalidate pending page results and saved legacy cursor mappings. Providers must bind their own opaque cursors to the account and source snapshot across separate direct calls.
+The host rejects pages containing more items than the requested `limit` (at most 100). Explicit imports verify consistent `total`, `revision`, `accountRevision` and `sourceRevision` when supplied; a final count that differs from `total` fails before commit. Successful account changes retire pending page results; registry/context changes invalidate app-side discovery caches. Providers must bind their own opaque cursors to the account and source snapshot across separate direct calls.
 
-Requests start with `cursor: null`; `limit` defaults to 30, and direct requests accept 1 through 100. A returned cursor is limited to 2048 UTF-8 bytes, requires a nonempty items page and cannot equal the request cursor. Bind cursors to query, entity, sort, account and source revision as appropriate. The host treats cursor text as opaque. A changed account/query needs a new pagination session. Do not return a prior cursor indefinitely, repeat the first page, retain unbounded page arrays or prefetch the entire collection to answer one page. The legacy adapter retains bounded cursor metadata; a long-idle/evicted session may need to restart at page one.
+Requests start with `cursor: null`; `limit` defaults to 30, and direct requests accept 1 through 100. A returned cursor is limited to 2048 UTF-8 bytes, requires a nonempty items page and cannot equal the request cursor. Bind cursors to query, entity, sort, account and source revision as appropriate. The host treats cursor text as opaque. A changed account/query needs a new pagination session. Do not return a prior cursor indefinitely, repeat the first page, retain unbounded page arrays or prefetch the entire collection to answer one page.
 
-The current compatibility adapter translates sequential old page-number calls into cursors; it does not promise random access to an arbitrary unseen page. Collection browsing and complete import are different operations: a UI page is not a complete playlist snapshot. An importer must fetch and validate all pages before its existing atomic commit. A failed or interrupted fetch must not become a successful empty collection.
+Collection browsing passes the returned opaque cursor directly and loads one bounded page. Complete imports traverse and validate every page before atomic publication. A failed or interrupted fetch must not become a successful empty collection. Chart directories, chart members, playlists, artist songs/albums and comments all use this same cursor contract; no page-number translation cache remains.
 
 ## 4. Complete capability map
 
 Most discovery handlers receive `{tag?,cursor,limit}`; similar-track and search-suggestion requests are specified separately below. Requests for other groups appear below. `kind` uses existing `music`, `album`, `artist`, `sheet`, `lyric` names.
 
-| Capability | Request | Result / responsibility | Previous API |
-|---|---|---|---|
-| `search` | `{query,kind,cursor,limit,context?}` | `Page<Entity>`; lyric search uses `kind:'lyric'`, keep optional matching context | `search` |
-| `entities.get` | `{entity}` | completed entity or `null`; preserve provider fields | `getMusicInfo`, `getArtistInfo` |
-| `collections.get` | `{entity}` | collection metadata or `null` | album/sheet/artist/chart metadata |
-| `collections.members` | `{entity,kind,cursor,limit}` | `Page<Entity>`, optional `entity`; artist music/albums selected by `kind` | `getAlbumInfo`, `getMusicSheetInfo`, `getArtistWorks`, `getTopListDetail` |
-| `discovery.charts` | discovery request | page of chart entities | `getTopLists` |
-| `discovery.chartTags` | discovery request | page of chart category/tag data | chart group metadata |
-| `discovery.playlistTags` | discovery request | page of playlist tag data | `getRecommendSheetTags` |
-| `discovery.playlists` | discovery request | page of playlist entities, filtered by `tag` | `getRecommendSheetsByTag` |
-| `discovery.hotSearch` | discovery request | page of search words/structured suggestions | `getHotSearch` and legacy aliases |
-| `discovery.recommendations` | discovery request | page of recommended collection entities | source recommendation feed |
-| `discovery.daily` | discovery request | page of account-dependent daily collection entities | `getDailyRecommendations` |
-| `discovery.similar` | `{entity,cursor,limit}` | page of similar track entities | `getSimilarMusic` |
-| `discovery.searchSuggestions` | `{query,cursor,limit}` | page of source-defined search suggestions | `getSearchSuggestions` |
-| `media.resolve` | `{entity,quality}` | existing compatible audio source object or `null` | `getMediaSource` |
-| `media.video` | `{entity,quality?}` | existing compatible video source object or `null` | `getMvSource` |
-| `media.license` | `{payload}` | unchanged native Apple key/decryption callback result envelope | `getAppleMusicKey`, `__amHlsKeyCallback` |
-| `lyrics.get` | `{entity}` | lyric text/document or `null` | `getLyric` |
-| `comments.list` | `{entity,cursor,limit,sort?}` | page of comments, optional nested replies | `getMusicComments` |
-| `links.resolve` | `{url}` | source-specific entity/collection reference JSON | `importMusicItem`, `importMusicSheet` link resolution |
-| `links.share` | `{entity}` | external HTTP(S) URL or `null` | `getMusicDetailPageUrl` |
-| `recognition.identify` | `{payload}` | source-specific JSON candidate response | `recognize` |
-| `auth.login` | `{payload}` | source-specific JSON authentication result | new explicit account transport |
-| `auth.callback` | `{payload}` | source-specific JSON callback result | new explicit account transport |
-| `auth.logout` | `{payload}` | source-specific JSON logout result | new explicit account transport |
-| `auth.status` | `{payload}` | source-specific JSON account state | new explicit account transport |
+| Capability | Request | Result / responsibility |
+|---|---|---|
+| `search` | `{query,kind,cursor,limit,context?}` | `Page<Entity>`; lyric search uses `kind:'lyric'`, keep optional matching context |
+| `entities.get` | `{entity}` | completed entity or `null`; preserve provider fields |
+| `collections.get` | `{entity}` | collection metadata or `null` |
+| `collections.members` | `{entity,kind,cursor,limit}` | `Page<Entity>`, optional `entity`; artist music/albums selected by `kind` |
+| `discovery.charts` | discovery request | page of chart entities |
+| `discovery.chartTags` | discovery request | page of chart category/tag data |
+| `discovery.playlistTags` | discovery request | page of playlist tag data |
+| `discovery.playlists` | discovery request | page of playlist entities, filtered by `tag` |
+| `discovery.hotSearch` | discovery request | page of search words/structured suggestions |
+| `discovery.recommendations` | discovery request | page of recommended collection entities |
+| `discovery.daily` | discovery request | page of account-dependent daily collection entities |
+| `discovery.similar` | `{entity,cursor,limit}` | page of similar track entities |
+| `discovery.searchSuggestions` | `{query,cursor,limit}` | page of source-defined search suggestions |
+| `media.prepare` | `{entity,quality}` | provider-owned JSON context for an explicitly bound resolver |
+| `media.resolve` | `{entity,quality}` | existing compatible audio source object or `null` |
+| `media.video` | `{entity,quality?}` | existing compatible video source object or `null` |
+| `media.license` | `{payload}` | unchanged native Apple key/decryption callback result envelope |
+| `lyrics.get` | `{entity}` | lyric text/document or `null` |
+| `comments.list` | `{entity,cursor,limit,sort?}` | page of comments, optional nested replies |
+| `links.resolve` | `{url}` | source-specific entity/collection reference JSON |
+| `links.share` | `{entity}` | external HTTP(S) URL or `null` |
+| `recognition.identify` | `{payload}` | source-specific JSON candidate response |
+| `auth.login` | `{payload}` | source-specific JSON authentication result |
+| `auth.callback` | `{payload}` | source-specific JSON callback result |
+| `auth.logout` | `{payload}` | source-specific JSON logout result |
+| `auth.status` | `{payload}` | source-specific JSON account state |
 
 Capability names are case sensitive. There are no V2 hot-search aliases. Unsupported capabilities should be omitted, not advertised through successful empty stubs. `null` is meaningful only where documented. Distinguish a legitimate empty page from network, authentication and source failures by throwing an error for the latter.
 
 ### Search, discovery and accounts
 
-Search retains old kind names so existing search consumers can use the V2 adapter. Return only matching kinds. Do not silently answer an artist search with tracks. Discovery tags and hot-search suggestion payloads remain compatible with existing consumers; V2 does not prescribe a new universal ranking model. Daily results must reflect the active account and must fail clearly when credentials are unavailable. The existing Flutter daily consumer additionally requires provider-authored `state:'ready'`, `sheetItem` collection metadata and a future `refreshAt` in Unix milliseconds, optionally `date`. Other existing states are `login_required`, `unconfigured`, `blocked`, `updating`. Keep these fields alongside `items/nextCursor`; the adapter preserves them rather than inventing account state or freshness. The fixture uses an explicitly artificial future deadline and fixture date. Do not present native source ordering as personalization.
+Search uses the declared `music`, `album`, `artist`, `sheet` and `lyric` kinds. Return only matching kinds. Do not silently answer an artist search with tracks. Discovery tags and hot-search suggestion payloads remain compatible with existing consumers; V2 does not prescribe a new universal ranking model. Daily results must reflect the active account and must fail clearly when credentials are unavailable. The existing Flutter daily consumer additionally requires provider-authored `state:'ready'`, `sheetItem` collection metadata and a future `refreshAt` in Unix milliseconds, optionally `date`. Other existing states are `login_required`, `unconfigured`, `blocked`, `updating`. Keep these fields alongside `items/nextCursor`; the client preserves them rather than inventing account state or freshness. The fixture uses an explicitly artificial future deadline and fixture date. Do not present native source ordering as personalization.
 
 The `auth` family provides explicitly callable protocol hooks with provider-specific payloads. It does not provide a browser, QR scanner, redirect server, credential vault, platform account UI or permission to capture account data. Providers must define and test their own payload/result schema. `sdk.settings` is a frozen host environment snapshot configured before source loading, not an automatically live account store. Read changing account state from storage/service during each invocation rather than closing over credentials during module evaluation.
 
 ### Media, qualities, download and MV
 
-Audio source results keep current `url`, `headers`, `quality` and source-specific fields. The legacy adapter can supply `quality:null` when the caller has not selected a quality; choose a genuinely supported default and return the actual selected quality. Do not infer codec or bit depth from a display label. Return only genuinely available qualities; do not label a fallback as the requested higher quality. Preserve signed URLs and playback headers, and refresh expiring sources through the existing resolution path. Downloads reuse audio/video resolution; there is no V2 `downloadMusic` or `downloadMv` provider operation.
+Audio source results keep current `url`, `headers`, `quality` and source-specific fields. A caller can supply `quality:null` when it has not selected a quality; choose a genuinely supported default and return the actual selected quality. Do not infer codec or bit depth from a display label. Return only genuinely available qualities; do not label a fallback as the requested higher quality. Preserve signed URLs and playback headers, and refresh expiring sources through the existing resolution path. Downloads reuse audio/video resolution; there is no V2 `downloadMusic` or `downloadMv` provider operation.
 
 MV is `media.video`, distinct from audio, with video quality and extra source metadata retained. Its optional `quality` receives the existing native caller's requested quality; `null`/missing selects a genuine supported default. Do not invent a `videoQuality` request field. Video decoding, HDR and device playback require their own proof.
 
@@ -139,7 +142,7 @@ Recognition accepts an explicit provider-defined `payload`; define PCM format, s
 
 ### Import, sharing and synchronization
 
-`links.resolve` resolves a URL/text into provider JSON; `links.share` generates a source detail URL. Resolve link identity before reading collection members. Resolve-and-fetch is not a plugin-owned local-library write. Native import/sync owns full traversal, ordering, deduplication, validation, cancellation and atomic commit. Do not claim revision-aware synchronization from a page count or use authentication failure as an empty snapshot. Legacy known-version/not-modified contracts require explicit adapter work if a source depends on them.
+`links.resolve` resolves a URL/text into provider JSON; `links.share` generates a source detail URL. Resolve link identity before reading collection members. Resolve-and-fetch is not a plugin-owned local-library write. Native import/sync owns full traversal, ordering, deduplication, validation, cancellation and atomic commit. Do not claim revision-aware synchronization from a page count or use authentication failure as an empty snapshot. Snapshot revisions must be explicitly returned and validated; source failure never means a successful unchanged snapshot.
 
 ## 5. Native SDK
 
@@ -180,21 +183,20 @@ This implementation uses ordinary thrown handler errors. The proposal's richer `
 
 Keep host tests, Node fixture tests and actual product/device validation separate. Required author checks include first/next/final/empty pages, malformed and repeating cursors, changed account/query, missing media, real quality selection, HTTP error handling, expired URLs, storage reset, cancellation and replacement rollback. Recognizer, Apple HLS and authentication need additional tests specific to those integrations.
 
-## 7. Compatibility and remaining scope
+## 7. Registry, binding and data cutover
 
-| Area | Implemented boundary / remaining responsibility |
-|---|---|
-| MusicFree V1 | Existing named methods/npm shims remain in compatibility runtime; do not import their conventions into V2 |
-| LX | Existing event-driven `musicUrl` source replacement remains separate; an LX source does not supply a full catalog |
-| Flutter UI | Existing feature calls can use the native V2-to-legacy adapter; capability availability is not evidence of complete feature UX |
-| Desktop | This specification describes the Flutter Rust host; the desktop repository has not thereby acquired a V2 loader |
-| Auth/recognition | Grouped transport exists; provider schema and product UI are separate work |
-| Apple HLS | Dedicated `media.license` bridges native callback envelopes; real provider migration and playback evidence remain separate |
-| Proposed normalized schemas | Existing compatible entity/media/lyrics payloads remain; no generated cross-language schema claim |
-| Security/performance | No new permissions or measured speedup implied |
+`plugins.registry.v2` persists `{version:2,plugins,bindings}`. Native registry descriptors carry exact declared `id`, source, object metadata/variables and boolean enabled state. Flutter keeps its UI/persisted descriptor rows as string maps and converts the booleans/JSON fields before crossing the native boundary; that representation adds no alternate identity or routing rules. Updating the same package preserves its identity across URL, filename and display-name changes. A configured update URL returning a different ID is rejected. Invalid registry restoration is atomic; it does not silently enable a subset. Native lazy snapshots are versioned and bind to the new ABI and manifest.
+
+A provider binds to one enabled compatible resolver using `{providerId,resolverId}`. Different providers may use different resolvers. Audio, video, video companion audio, quality selection, Apple license callbacks and downloads route through the same explicit selection. Binding invokes the original provider's `media.prepare`, then the resolver's declared media capability with `{providerId,sourceId,entity,quality,context}`. No binding uses the provider's own media handler. Resolver failure never triggers another provider or resolver. Collection, lyric and entity ownership stay with the original provider.
+
+The local library schema is version 6. Typed keys retain numeric/string IDs separately. A versioned one-time data migration uses saved old metadata and unambiguous known primary-provider mappings; it is never consulted by playback routing. It preserves originals in database/preference backups, aborts conflicting owner changes and leaves unknown or ambiguous records recoverable. Already lost records cannot be recreated. Imported backups and offline records without a uniquely established mapping need explicit recovery; there is no universal name-based remapping promise.
+
+Old MusicFree/V1/LX script execution, npm/DOM compatibility, global LX selection/events, platform-name aliases and positional plugin APIs are removed. Historical backup-file readers and one-time user-data conversion are storage recovery paths, not script runtimes. Source-service SDK operations stay generic; provider-specific lyric packets and ekey logic stay independently updatable in the provider.
+
+The standalone download generation/admission/scheduler P0 remains explicitly deferred. Stable IDs do not prove that issue fixed. Recognition/auth handler transport still needs corresponding product/account/device validation. No permissions, remote-service uptime or measured performance gains are inferred from capabilities.
 
 Native playback queue, local scanning, workspace switching, download paths, HPX/audio models, cloud backup and synchronization commits are application capabilities. Do not expose the application's internal `__*` dispatch surface as provider SDK methods. Product copy should describe source functionality without internal API names or implementation provenance.
 
 ## 8. Provider migration inventory
 
-See [SOURCE_INVENTORY.md](../../../plugins/v2/SOURCE_INVENTORY.md) for the locally accessible real source inventory, license boundary and migration gates. Nothing in the examples rewrites or redistributes those providers. Accessible source is not permission to redistribute embedded endpoint credentials or third-party code.
+See [SOURCE_INVENTORY.md](../../../plugins/v2/SOURCE_INVENTORY.md) for the locally accessible real source inventory, license boundary and migration gates. Authoring examples are synthetic. The seven primary providers have their own V2 implementations and attribution in the main baka-plugins repository. Accessible source is not permission to redistribute embedded endpoint credentials or third-party code.

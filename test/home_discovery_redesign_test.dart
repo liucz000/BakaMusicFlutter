@@ -29,7 +29,8 @@ void main() {
   late ControlledAudioPlayer audio;
   late RecommendationSession session;
   late Directory directory;
-  const platform = 'Discovery redesign';
+  const platform = 'test.discovery.redesign';
+  late HttpServer delayServer;
   const capture = ValueKey('discovery-preview');
   final browser = find.byKey(const PageStorageKey('discovery-browser'));
 
@@ -54,30 +55,35 @@ void main() {
           const MethodChannel('com.ryanheise.audio_session'),
           (_) async => null,
         );
+    delayServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    delayServer.listen((request) async {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      request.response.write('ready');
+      await request.response.close();
+    });
     bridge = await RustBridge.ensure({});
     await bridge.importPlugin('redesign.js', r'''
-let calls=[],fail=false,slow=false;
-module.exports={platform:'Discovery redesign',
-search:async(q)=>{if(q==='fail')fail=true;if(q==='slow')slow=true;return {data:calls};},
-getRecommendSheetTags:async()=>({pinned:[{id:42,title:'流行'}],data:[
- {title:'心情',data:[{id:42,title:'流行'},{id:'007',title:'静夜',extra:'opaque'}]}
-]}),
-getRecommendSheetsByTag:async(tag,page)=>{
- calls.push({tag,page});
- if(slow){slow=false;await new Promise(resolve=>setTimeout(resolve,350));}
+// @baka-provider 2
+let calls=[],fail=false,slow=false,tagCalls=[];
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.discovery.redesign',sourceId:'discovery.v1',name:'Discovery redesign',author:'Fixture author',version:'2.0.0',supportedSearchType:['music'],capabilities:['search','discovery.playlistTags','discovery.playlists','discovery.charts']},handlers:{
+search:async({query:q})=>{if(q==='fail')fail=true;if(q==='slow')slow=true;return {items:calls,nextCursor:null,tagCalls};},
+discovery:{playlistTags:async({cursor})=>{tagCalls.push(cursor);return cursor===null?{items:[{title:'心情',pinned:[{id:42,title:'流行'}],data:[{id:42,title:'流行'}]}],nextCursor:'more-tags'}:{items:[{title:'心情',data:[{id:'007',title:'静夜',extra:'opaque'}]}],nextCursor:null};},
+playlists:async({tag,cursor},sdk)=>{
+ const page=cursor===null?1:2;calls.push({id:calls.length,tag,page});
+ if(slow){slow=false;await sdk.http.request({url:sdk.settings.delayUrl,responseType:'text'});}
  if(fail){fail=false;throw Error('fixture failure');}
  const key=String(tag.id);
- if(page===1)return {isEnd:false,data:Array.from({length:16},(_,index)=>({id:key+'-'+index,title:key+' · 歌单 '+index}))};
- return {isEnd:true,data:[{id:key+'-15',title:key+' · 歌单 15'},{id:key+'-next',title:'第二页歌单'}]};
-},
-getTopLists:async()=>[
- {title:'官方榜',data:Array.from({length:8},(_,index)=>({id:index,title:'官方榜 '+index}))},
- {title:'特色榜',data:[{id:'007',title:'独立音乐榜'}]}
-]};
+ if(page===1)return {items:Array.from({length:16},(_,index)=>({id:key+'-'+index,title:key+' · 歌单 '+index})),nextCursor:'next-page'};
+ return {items:[{id:key+'-15',title:key+' · 歌单 15'},{id:key+'-next',title:'第二页歌单'}],nextCursor:null};
+},charts:async()=>({items:[...Array.from({length:8},(_,index)=>({id:index,type:'chart',group:'官方榜',title:'官方榜 '+index})),{id:'007',type:'chart',group:'特色榜',title:'独立音乐榜'}],nextCursor:null})}
+}};
 ''');
+    await bridge.setPluginVariables(platform, {
+      'delayUrl': 'http://127.0.0.1:${delayServer.port}/delay',
+    });
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      'home.randomTag.v1.${bridge.pluginFor(platform)!.id}',
+      'home.randomTag.v2.${bridge.pluginFor(platform)!.id}',
       '42',
     );
     session = await PluginDiscovery(bridge).recommendationTags(platform);
@@ -87,6 +93,7 @@ getTopLists:async()=>[
   });
 
   tearDownAll(() async {
+    await delayServer.close(force: true);
     await audio.dispose();
     await (await LibraryDb.open()).database.close();
     await directory.delete(recursive: true);
@@ -165,11 +172,18 @@ getTopLists:async()=>[
     expect(session.selected['id'], '007');
     expect(session.selected['extra'], 'opaque');
     expect(session.all.map((tag) => tag['id']), [42, '007']);
-    expect(session.groups.single.title, '心情');
+    expect(session.groups.every((group) => group.title == '心情'), isTrue);
+    final tagStats = await bridge.callProviderCapability(platform, 'search', {
+      'query': 'tag-stats',
+      'kind': 'music',
+      'cursor': null,
+      'limit': 100,
+    }) as Map;
+    expect(tagStats['tagCalls'], [null, 'more-tags']);
     final second = await PluginDiscovery(bridge).recommendationTags(platform);
     expect(second, same(session));
     final firstPage = await PluginDiscovery(bridge)
-        .recommendationPage(platform, session.selected, 1);
+        .recommendationPage(platform, session.selected, null);
     expect(firstPage.items, hasLength(16));
     expect(firstPage.isEnd, false);
     final groups = await PluginDiscovery(bridge).chartGroups(platform);
@@ -319,7 +333,7 @@ getTopLists:async()=>[
   ) async {
     final discovery = PluginDiscovery(bridge);
     final result = await tester.runAsync(
-      () => discovery.recommendationPage(platform, session.selected, 1),
+      () => discovery.recommendationPage(platform, session.selected, null),
     );
     await mount(
       tester,
@@ -332,7 +346,14 @@ getTopLists:async()=>[
         ],
       ),
     );
-    await tester.runAsync(() => bridge.callEntry(platform, 'search', ['fail']));
+    await tester.runAsync(
+      () => bridge.callProviderCapability(platform, 'search', {
+        'query': 'fail',
+        'kind': 'music',
+        'cursor': null,
+        'limit': 100,
+      }),
+    );
     await tester.scrollUntilVisible(
       find.text('加载更多'),
       400,
@@ -362,7 +383,7 @@ getTopLists:async()=>[
     final result = await tester.runAsync(
       () =>
           PluginDiscovery(bridge)
-              .recommendationPage(platform, session.selected, 1),
+              .recommendationPage(platform, session.selected, null),
     );
     await mount(
       tester,
@@ -375,7 +396,14 @@ getTopLists:async()=>[
         ],
       ),
     );
-    await tester.runAsync(() => bridge.callEntry(platform, 'search', ['fail']));
+    await tester.runAsync(
+      () => bridge.callProviderCapability(platform, 'search', {
+        'query': 'fail',
+        'kind': 'music',
+        'cursor': null,
+        'limit': 100,
+      }),
+    );
     final refreshed = tester
         .state<RefreshIndicatorState>(find.byType(RefreshIndicator))
         .show();
@@ -391,9 +419,14 @@ getTopLists:async()=>[
     await tester.tap(find.text('重试'));
     await settle(tester);
     final calls = await tester.runAsync(
-      () => bridge.callEntry(platform, 'search', ['stats']),
+      () => bridge.callProviderCapability(platform, 'search', {
+        'query': 'stats',
+        'kind': 'music',
+        'cursor': null,
+        'limit': 100,
+      }),
     );
-    final requests = (calls as Map)['data'] as List;
+    final requests = (calls as Map)['items'] as List;
     expect(
       requests
           .sublist(requests.length - 2)
@@ -409,11 +442,27 @@ getTopLists:async()=>[
   ) async {
     session.selected = {'id': '007', 'title': '静夜'};
     await mount(tester);
-    await tester.runAsync(() => bridge.callEntry(platform, 'search', ['slow']));
+    await tester.runAsync(
+      () => bridge.callProviderCapability(platform, 'search', {
+        'query': 'slow',
+        'kind': 'music',
+        'cursor': null,
+        'limit': 100,
+      }),
+    );
     await tester.ensureVisible(find.widgetWithText(ChoiceChip, '流行'));
     await tester.tap(find.widgetWithText(ChoiceChip, '流行'));
     await tester.pump();
-    await tester.ensureVisible(find.text('全部分类'));
+    await tester.scrollUntilVisible(
+      find.text('全部分类'),
+      -160,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const PageStorageKey('discovery-home')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     await tester.tap(find.text('全部分类'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ChoiceChip, '默认推荐'));

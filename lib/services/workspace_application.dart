@@ -53,7 +53,6 @@ class WorkspaceApplication {
         policy: policy,
         onlineSteps: [
           plugins.runtimeStep(),
-          workspaceLxUpdatesStep(bridge),
           downloads ?? workspaceDownloadsStep(resolver, bridge),
         ],
       );

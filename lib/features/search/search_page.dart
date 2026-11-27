@@ -67,7 +67,8 @@ class _SearchPageState extends State<SearchPage> {
   final _seen = <Object>{};
   List<String> _history = [], _hot = [];
   bool _loading = false, _searched = false, _end = false, _hotLoading = false;
-  int _page = 0, _generation = 0, _hotGeneration = 0;
+  int _generation = 0, _hotGeneration = 0;
+  String? _cursor;
   String? _error, _hotError;
   bool _restored = false;
   bool _searchActive = false;
@@ -135,8 +136,7 @@ class _SearchPageState extends State<SearchPage> {
                 .firstOrNull ??
             SearchKind.music;
         _platform =
-            _bridge.pluginFor(saved['pluginId']?.toString() ?? '')?.platform ??
-            '';
+            _bridge.pluginFor(saved['pluginId']?.toString() ?? '')?.id ?? '';
       } on FormatException {
         // A malformed preference must not block search.
       } on TypeError {
@@ -320,7 +320,7 @@ class _SearchPageState extends State<SearchPage> {
     if (!more) {
       _focus.unfocus();
       _generation++;
-      _page = 0;
+      _cursor = null;
       _end = false;
       _items.clear();
       _tracks.clear();
@@ -347,13 +347,12 @@ class _SearchPageState extends State<SearchPage> {
         platform,
         query,
         kind,
-        _page + 1,
+        _cursor,
         forLyrics: widget.selectLyric,
         lyricTarget: widget.lyricTarget,
         workspacePermit: permit,
       );
       if (!mounted || !request.current || gen != _generation) return;
-      var added = 0;
       for (final raw in result.items) {
         final key = (raw['id'] ?? raw['title'] ?? raw['name'], platform, kind);
         if (_seen.add(key)) {
@@ -361,11 +360,10 @@ class _SearchPageState extends State<SearchPage> {
           if (kind == SearchKind.music) {
             _tracks.add(Track.fromJson(raw, platform: platform));
           }
-          added++;
         }
       }
-      _page++;
-      _end = result.isEnd || added == 0;
+      _cursor = result.nextCursor;
+      _end = result.isEnd;
     } catch (e) {
       if (mounted && request.current && gen == _generation) {
         _error = e.toString();

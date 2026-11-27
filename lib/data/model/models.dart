@@ -20,7 +20,7 @@ class Track {
     this.raw = const {},
   });
 
-  /// 来源插件的 id（wy/qq/kg/kw/mg/bilibili/joox），用于二次请求路由。
+  /// 精确的 V2 provider 包 ID；platform 是历史存储字段名，不接受显示名路由。
   final String platform;
 
   /// 插件原样的 id（number 或 string），二次请求时原样传回。
@@ -99,13 +99,13 @@ class Track {
 
   /// 二次请求（getMediaSource / getLyric）时的参数形状。
   Map<String, dynamic> toPluginJson() => {
-    'id': id,
     'title': title,
     'artist': artists.join(' / '),
     if (album != null) 'album': album,
     if (durationMs != null) 'duration': durationMs! / 1000,
     if (artwork != null) 'artwork': artwork,
     ...raw,
+    'id': id,
   };
 }
 

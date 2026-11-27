@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'support/v2_fixture.dart';
+
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/rust/bridge.dart';
@@ -114,32 +116,35 @@ void main() {
     headers: {'Referer': 'https://example.test'},
   );
 
-  test('timed out source releases loading and cannot start after retry', () async {
-    final player = StalledLoadAudioPlayer();
-    final handler = BakaAudioHandler(
-      audioPlayer: player,
-      sourceLoadTimeout: const Duration(milliseconds: 10),
-    );
-    try {
-      await expectLater(
-        handler.playTrack(track, source),
-        throwsA(isA<TimeoutException>()),
+  test(
+    'timed out source releases loading and cannot start after retry',
+    () async {
+      final player = StalledLoadAudioPlayer();
+      final handler = BakaAudioHandler(
+        audioPlayer: player,
+        sourceLoadTimeout: const Duration(milliseconds: 10),
       );
-      expect(player.stops, 1);
-      expect(player.plays, 0);
-      expect(handler.audioInfo.value['stage'], 'failed');
-      await handler.playTrack(track, source);
-      expect(player.plays, 1);
-      expect(handler.metadataTrack.value, track);
-      player.loaded.complete(const Duration(minutes: 3));
-      await Future<void>.delayed(Duration.zero);
-      expect(player.plays, 1);
-      expect(handler.audioInfo.value['stage'], 'ready');
-    } finally {
-      await handler.closeMediaArtwork();
-      await player.dispose();
-    }
-  });
+      try {
+        await expectLater(
+          handler.playTrack(track, source),
+          throwsA(isA<TimeoutException>()),
+        );
+        expect(player.stops, 1);
+        expect(player.plays, 0);
+        expect(handler.audioInfo.value['stage'], 'failed');
+        await handler.playTrack(track, source);
+        expect(player.plays, 1);
+        expect(handler.metadataTrack.value, track);
+        player.loaded.complete(const Duration(minutes: 3));
+        await Future<void>.delayed(Duration.zero);
+        expect(player.plays, 1);
+        expect(handler.audioInfo.value['stage'], 'ready');
+      } finally {
+        await handler.closeMediaArtwork();
+        await player.dispose();
+      }
+    },
+  );
 
   test(
     'load carries initial position and returns after issuing play',
@@ -307,7 +312,10 @@ void main() {
         Track(platform: 'test', id: 1, title: 'Updated'),
       );
       expect(handler.mediaItem.value?.title, 'Updated');
-      expect(handler.mediaItem.value?.id, BakaAudioHandler.systemMediaId(track));
+      expect(
+        handler.mediaItem.value?.id,
+        BakaAudioHandler.systemMediaId(track),
+      );
       expect((player.source as UriAudioSource).uri.toString(), source.url);
       expect(player.plays, 1);
       expect(player.stops, 0);
@@ -445,11 +453,24 @@ void main() {
         policy.dispose();
         await player.dispose();
       });
-      await bridge.importPlugin('source-install.js', """
-module.exports={platform:'Source Install',supportedQualities:['128k'],
-getMediaSource:async t=>({url:'https://example.test/'+t.id+'.wav'})};
-""");
-      final original = Track(platform: 'Source Install', id: 7, title: 'Song');
+      await bridge.importPlugin(
+        'source-install.js',
+        v2Fixture(
+          id: 'test.source-install',
+          capabilities: ['media.resolve'],
+          metadata: {
+            'supportedQualities': ['128k'],
+          },
+          handlers: r"""
+        media:{resolve:async({entity:t})=>({url:'https://example.test/'+t.id+'.wav'})}
+      """,
+        ),
+      );
+      final original = Track(
+        platform: 'test.source-install',
+        id: 7,
+        title: 'Song',
+      );
       final token = bridge.beginPlaybackRequest();
       final resolved = await QualityResolver(bridge).resolveDetailed(
         original,

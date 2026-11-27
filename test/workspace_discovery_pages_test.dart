@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:async';
 
 import 'package:baka_music/features/home/home_page.dart';
@@ -35,14 +37,30 @@ void main() {
         );
         await app.runtime.unlock(confirmed: true);
         await app.runtime.switchMode(WorkspaceMode.online);
-        await bridge.importPlugin('pages.js', """
-let n=0,s=0;
-module.exports={platform:'Pages',count:async()=>n,searchCount:async()=>s,
- getRecommendSheetTags:async()=>{n++;return [{id:'tag'}]},
- getRecommendSheetsByTag:async()=>{n++;return [{id:1,title:'Page fixture'}]},
- getTopLists:async()=>{n++;return []},getHotSearch:async()=>{n++;return ['Page hot']},
- search:async()=>{n++;s++;return {data:[]}}};
-""");
+        await bridge.importPlugin(
+          'pages.js',
+          v2Fixture(
+            id: 'fixture.pages',
+            capabilities: [
+              'auth.status',
+              'collections.get',
+              'search',
+              'discovery.playlistTags',
+              'discovery.playlists',
+              'discovery.charts',
+              'discovery.hotSearch',
+            ],
+            metadata: {
+              'supportedSearchType': ['music'],
+            },
+            prelude: 'let n=0,s=0;',
+            handlers: """auth:{status:async()=>n},collections:{get:async()=>s},
+          discovery:{playlistTags:async()=>{n++;return {items:[{id:'tag'}],nextCursor:null}},
+          playlists:async()=>{n++;return {items:[{id:1,title:'Page fixture'}],nextCursor:null}},
+          charts:async()=>{n++;return {items:[],nextCursor:null}},hotSearch:async()=>{n++;return {items:[{id:'hot',word:'Page hot'}],nextCursor:null}}},
+          search:async()=>{n++;s++;return {items:[],nextCursor:null}}""",
+          ),
+        );
       });
       addTearDown(() async {
         if (app.runtime.operational) await app.close();
@@ -123,11 +141,13 @@ module.exports={platform:'Pages',count:async()=>n,searchCount:async()=>s,
         ),
         findsOneWidget,
       );
-      final before = await drive(bridge.callEntry('Pages', 'count', []));
+      final before = await drive(
+        bridge.callEntry('fixture.pages', 'auth.status', [{}]),
+      );
       release.complete();
       await settleWork();
       final after = await tester.runAsync(
-        () => bridge.callEntry('Pages', 'count', []),
+        () => bridge.callEntry('fixture.pages', 'auth.status', [{}]),
       );
       expect(after, before);
       expect(tester.takeException(), isNull);
@@ -137,7 +157,10 @@ module.exports={platform:'Pages',count:async()=>n,searchCount:async()=>s,
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
         'initial query',
       );
-      expect(await drive(bridge.callEntry('Pages', 'searchCount', [])), 1);
+      expect(
+        await drive(bridge.callEntry('fixture.pages', 'collections.get', [{}])),
+        1,
+      );
       await tester.enterText(find.byType(TextField), 'retained query');
       await drive(app.runtime.switchMode(WorkspaceMode.local));
       await drive(app.runtime.switchMode(WorkspaceMode.online));

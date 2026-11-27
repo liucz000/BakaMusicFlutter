@@ -6,13 +6,15 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/v2_fixture.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('grouped discovery preserves opaque IDs and covers', () {
     final cards = parseDiscoveryCards([
       {
         'title': 'group',
-        'data': [
+        'items': [
           {'id': 42, 'coverImg': 'cover'},
           {'id': '007'},
         ],
@@ -33,12 +35,12 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final bridge = await RustBridge.ensure({});
     await bridge.importPlugin('discovery-fixture.js', r"""
-module.exports={platform:'Discovery fixture',supportedSearchType:['music','sheet'],
-search:async(q,p,type)=>{if(type!=='sheet')throw Error('wrong type');return {isEnd:true,data:[{id:42,title:q}]};},
-getRecommendSheetTags:async()=>({pinned:[{id:'tag'}]}),
-getRecommendSheetsByTag:async(t,p)=>{if(t.id!=='tag'||p!==1)throw Error('wrong tag');return {data:[{id:'sheet',title:'Recommended'}]};},
-getTopLists:async()=>[{title:'Group',data:[{id:'top',title:'Chart'}]}],
-getTopListDetail:async(t)=>({musicList:[{id:99,title:t.title,artist:'Singer'}]})};
+// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.discovery.fixture',sourceId:'discovery.v1',name:'Discovery fixture',author:'Fixture author',version:'2.0.0',supportedSearchType:['music','sheet'],capabilities:['search','discovery.playlistTags','discovery.playlists','discovery.charts','collections.members']},handlers:{
+search:async({query:q,kind})=>{if(kind!=='sheet')throw Error('wrong type');return {items:[{id:42,title:q}],nextCursor:null};},
+discovery:{playlistTags:async()=>({items:[{id:'tag',title:'Tag'}],nextCursor:null}),playlists:async({tag,cursor})=>{if(tag.id!=='tag'||cursor!==null)throw Error('wrong tag');return {items:[{id:'sheet',title:'Recommended'}],nextCursor:null};},charts:async()=>({items:[{id:'top',type:'chart',group:'Group',title:'Chart'}],nextCursor:null})},
+collections:{members:async({entity:t})=>{if(t.type!=='chart')throw Error('lost chart kind');return {items:[{id:99,title:t.title,artist:'Singer'}],nextCursor:null};}}
+}};
 """);
     final discovery = PluginDiscovery(bridge);
     final platform = bridge.platforms.single;
@@ -48,7 +50,7 @@ getTopListDetail:async(t)=>({musicList:[{id:99,title:t.title,artist:'Singer'}]})
         platform,
         'query',
         SearchKind.sheet,
-        1,
+        null,
       )).items.single['id'],
       42,
     );
@@ -57,9 +59,30 @@ getTopListDetail:async(t)=>({musicList:[{id:99,title:t.title,artist:'Singer'}]})
       'Recommended',
     );
     final chart = (await discovery.charts(platform)).single;
-    final (_, tracks, end) = await discovery.collection(chart, 1);
+    final (_, tracks, end, _) = await discovery.collection(chart, null);
     expect(tracks.single.id, 99);
     expect(end, isTrue);
+  });
+  test('tag traversal rejects repeated continuation instead of saving partial categories', () async {
+    final bridge = await RustBridge.ensure({});
+    await bridge.importPlugin(
+      'repeated-tags.js',
+      v2Fixture(
+        id: 'test.discovery.repeated-tags',
+        capabilities: ['discovery.playlistTags'],
+        handlers: "discovery:{playlistTags:()=>({items:[{id:'tag',title:'Tag'}],nextCursor:'repeated'})}",
+      ),
+    );
+    await expectLater(
+      PluginDiscovery(bridge)
+          .recommendationTags('test.discovery.repeated-tags'),
+      throwsA(anything),
+    );
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getString('home.randomTag.v2.test.discovery.repeated-tags'),
+      isNull,
+    );
   });
   for (final width in [288.0, 358.0, 520.0]) {
     testWidgets('four glass buttons remain bounded at $width', (tester) async {

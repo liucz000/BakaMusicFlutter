@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   test(
-    'native share resolves fallback even without a provider installed',
+    'share without provider retains title instead of guessing provider URLs',
     () async {
       SharedPreferences.setMockInitialValues({});
       await RustBridge.ensure({});
@@ -33,7 +33,7 @@ void main() {
       expect(sent, {
         'title': 'Song',
         'chooserTitle': '分享歌曲',
-        'message': 'Song - A\nhttps://music.163.com/#/song?id=42',
+        'message': 'Song - A',
       });
     },
   );

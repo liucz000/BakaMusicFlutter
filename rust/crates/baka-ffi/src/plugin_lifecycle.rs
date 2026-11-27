@@ -212,13 +212,13 @@ mod tests {
         let gate = WorkspaceTransport::default();
         online(&owner, &gate);
         let lease = owner.capture().unwrap();
-        let host = Arc::new(rt.block_on(PluginHost::new("loading")).unwrap());
+        let host = Arc::new(rt.block_on(PluginHost::new("test.loading")).unwrap());
         lease.observe(&host).unwrap();
         let worker_host = host.clone();
         let worker_rt = rt.clone();
         let worker = std::thread::spawn(move || {
             worker_rt.block_on(
-                worker_host.load_script("console.log('started'); setTimeout(()=>{},3600000)"),
+                worker_host.load_v2_script("// @baka-provider 2\nconsole.log('started'); setTimeout(()=>{},3600000);module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.loading',sourceId:'fixture.v1',name:'Loading',author:'Tests',version:'1.0.0',capabilities:['search']},handlers:{search:()=>({items:[],nextCursor:null})}}"),
             )
         });
         let deadline = Instant::now() + Duration::from_secs(5);

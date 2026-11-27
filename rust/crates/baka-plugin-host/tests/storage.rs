@@ -1,65 +1,94 @@
+mod common;
 use baka_plugin_host::PluginHost;
 use serde_json::json;
-
 #[tokio::test]
-async fn storage_survives_host_recreation_and_isolates_plugins() {
+async fn storage_survives_recreation_isolates_identity_and_rejects_oversize() {
     let root = std::env::temp_dir().join(format!(
-        "baka-storage-{}-{}",
+        "baka-v2-storage-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos()
     ));
-    let script = "module.exports={read:async key=>require('baka/storage').getItem(key),write:async(key,value)=>require('baka/storage').setItem(key,value),remove:async key=>require('baka/storage').removeItem(key)}";
-    let a = PluginHost::new("a").await.unwrap();
-    a.configure_storage(&root).await.unwrap();
-    a.load_script(script).await.unwrap();
-    a.call_entry("write", &[json!("user-1"), json!("identity-1")])
+    let source = common::source(
+        &["media.resolve"],
+        "{media:{resolve:async(r,sdk)=>{if(r.op==='set')return sdk.storage.set(r.key,r.value);if(r.op==='remove')return sdk.storage.remove(r.key);return sdk.storage.get(r.key)}}}",
+    );
+    let h = PluginHost::new(common::ID).await.unwrap();
+    h.configure_storage(&root).await.unwrap();
+    h.load_v2_script(&source).await.unwrap();
+    h.call_entry(
+        "media.resolve",
+        &[json!({"op":"set","key":"user-1","value":"identity-1"})],
+    )
+    .await
+    .unwrap();
+    drop(h);
+    let h = PluginHost::new(common::ID).await.unwrap();
+    h.configure_storage(&root).await.unwrap();
+    h.load_v2_script(&source).await.unwrap();
+    assert_eq!(
+        h.call_entry("media.resolve", &[json!({"key":"user-1"})])
+            .await
+            .unwrap(),
+        "identity-1"
+    );
+    let other = PluginHost::new("org.example.other").await.unwrap();
+    other.configure_storage(&root).await.unwrap();
+    other
+        .load_v2_script(&source.replace(common::ID, "org.example.other"))
         .await
         .unwrap();
-    a.call_entry("write", &[json!("user-2"), json!("identity-2")])
-        .await
-        .unwrap();
-    drop(a);
-    let a = PluginHost::new("a").await.unwrap();
-    a.configure_storage(&root).await.unwrap();
-    a.load_script(script).await.unwrap();
     assert_eq!(
-        a.call_entry("read", &[json!("user-1")]).await.unwrap(),
-        json!("identity-1")
-    );
-    assert_eq!(
-        a.call_entry("read", &[json!("user-2")]).await.unwrap(),
-        json!("identity-2")
-    );
-    let b = PluginHost::new("b").await.unwrap();
-    b.configure_storage(&root).await.unwrap();
-    b.load_script(script).await.unwrap();
-    assert_eq!(
-        b.call_entry("read", &[json!("user-1")]).await.unwrap(),
+        other
+            .call_entry("media.resolve", &[json!({"key":"user-1"})])
+            .await
+            .unwrap(),
         json!(null)
-    );
-    a.call_entry("remove", &[json!("user-1")]).await.unwrap();
-    assert_eq!(
-        a.call_entry("read", &[json!("user-1")]).await.unwrap(),
-        json!(null)
-    );
-    assert_eq!(
-        a.call_entry("read", &[json!("user-2")]).await.unwrap(),
-        json!("identity-2")
     );
     assert!(
-        a.call_entry(
-            "write",
-            &[json!("oversize"), json!("x".repeat(10 * 1024 * 1024 + 1))]
+        h.call_entry(
+            "media.resolve",
+            &[json!({"op":"set","key":"user-1","value":"x".repeat(10*1024*1024+1)})]
         )
         .await
         .is_err()
     );
     assert_eq!(
-        a.call_entry("read", &[json!("user-2")]).await.unwrap(),
-        json!("identity-2")
+        h.call_entry("media.resolve", &[json!({"key":"user-1"})])
+            .await
+            .unwrap(),
+        "identity-1"
     );
+    h.call_entry("media.resolve", &[json!({"op":"remove","key":"user-1"})])
+        .await
+        .unwrap();
+    assert_eq!(
+        h.call_entry("media.resolve", &[json!({"key":"user-1"})])
+            .await
+            .unwrap(),
+        json!(null)
+    );
+    drop(h);
+    drop(other);
     std::fs::remove_dir_all(root).unwrap();
+}
+#[tokio::test]
+async fn storage_is_not_exposed_until_identity_is_validated() {
+    let h = PluginHost::new(common::ID).await.unwrap();
+    h.configure_storage(&std::env::temp_dir().join("baka-unused-storage"))
+        .await
+        .unwrap();
+    assert_eq!(
+        h.eval_json("typeof __baka.storage_set").await.unwrap(),
+        "undefined"
+    );
+    let wrong = common::source(&["media.resolve"], "{media:{resolve:()=>null}}")
+        .replace(common::ID, "org.example.other");
+    assert!(h.load_v2_script(&wrong).await.is_err());
+    assert_eq!(
+        h.eval_json("typeof __baka.storage_set").await.unwrap(),
+        "undefined"
+    );
 }

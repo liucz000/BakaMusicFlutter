@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/quality_resolver.dart';
@@ -8,23 +10,30 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'imported metadata and fallback source both produce native lyrics',
+    'bound media preserves imported identity and original provider lyrics',
     () async {
       SharedPreferences.setMockInitialValues({});
       final bridge = await RustBridge.ensure({});
-      await bridge.importPlugin('import-source.js', '''
-module.exports = {
-  platform: 'Import Source', supportedQualities: ['320k'],
-  search: async () => ({isEnd:true,data:[]}),
-  getMusicInfo: async t => ({songmid: 'IMPORTED_MID'}),
-  getMediaSource: async t => {throw Error('source unavailable')},
-  getLyric: async t => {
-    if (t.id !== 42 || t.token !== 'preserved') throw Error('lost imported identity');
-    if (!t.songmid) return {rawLrc: ''};
-    return {rawLrc: '[00:01.00]imported lyrics'};
-  }
-};
-''');
+      await bridge.importPlugin(
+        'import-source.js',
+        v2Fixture(
+          id: 'fixture.importsource',
+          capabilities: [
+            'search',
+            'entities.get',
+            'media.prepare',
+            'media.resolve',
+            'lyrics.get',
+          ],
+          metadata: {
+            'supportedQualities': ['320k'],
+          },
+          handlers: """search:async()=>({items:[],nextCursor:null}),
+        entities:{get:async()=>({songmid:'IMPORTED_MID'})},
+        media:{prepare:async({entity})=>({token:entity.token}),resolve:async()=>{throw Error('source unavailable')}},
+        lyrics:{get:async({entity:t})=>{if(t.id!==42||t.token!=='preserved')throw Error('lost imported identity');return {rawLrc:t.songmid?'[00:01.00]imported lyrics':''};}}""",
+        ),
+      );
       final originalPlatform = bridge.platforms.single;
       final imported = Track.fromJson({
         'id': 42,
@@ -37,24 +46,17 @@ module.exports = {
       expect(originalLyrics.parsedLines, isNotEmpty);
       expect(imported.raw.containsKey('songmid'), isFalse);
 
-      await bridge.importPlugin('fallback-source.js', '''
-module.exports = {
-  platform: 'Fallback Source', supportedQualities: ['320k'],
-  search: async () => ({isEnd:true,data:[{id:'0042',title:'Song',artist:'Singer',hash:'HASH'}]}),
-  getMediaSource: async t => ({url:'https://example.test/audio'}),
-  getLyric: async t => {
-    if (t.id !== '0042' || t.hash !== 'HASH') throw Error('wrong fallback identity');
-    return {rawLrc:'[00:01.00]fallback lyrics'};
-  }
-};
-''');
+      await bridge.importPlugin('resolver.js', """// @baka-provider 2
+module.exports={manifest:{apiVersion:2,id:'fixture.resolver',kind:'resolver',sources:['fixture.v1'],name:'Resolver',author:'Tests',version:'1.0.0',capabilities:['media.resolve']},handlers:{media:{resolve:async({entity,context})=>{if(entity.id!==42||context.token!=='preserved')throw Error('lost owner');return {url:'https://example.test/audio'};}}}};
+""");
+      await bridge.bindResolver(originalPlatform, 'fixture.resolver');
       final media = await QualityResolver(bridge).resolveDetailed(imported);
       expect(media.requestedTrack, same(imported));
-      expect(media.resolvedTrack.platform, isNot(originalPlatform));
-      expect(media.resolvedTrack.id, '0042');
-      final fallbackLyrics = await bridge.getLyric(media.resolvedTrack);
-      expect(fallbackLyrics.rawLrc, contains('fallback lyrics'));
-      expect(fallbackLyrics.parsedLines, isNotEmpty);
+      expect(media.resolvedTrack.platform, originalPlatform);
+      expect(media.resolvedTrack.id, 42);
+      final lyrics = await bridge.getLyric(media.resolvedTrack);
+      expect(lyrics.rawLrc, contains('imported lyrics'));
+      expect(lyrics.parsedLines, isNotEmpty);
     },
   );
 }

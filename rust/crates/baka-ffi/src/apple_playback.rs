@@ -38,10 +38,10 @@ impl Provider {
 }
 impl baka_proxy::apple::KeyProvider for Provider {
     fn key(&self, request: Value) -> BoxFuture<'_, Result<Value, String>> {
-        async move { self.call("getAppleMusicKey", &[request]).await }.boxed()
+        async move { self.call("media.license", &[request]).await }.boxed()
     }
     fn refresh(&self) -> BoxFuture<'_, Result<Value, String>> {
-        async move { self.call("getMediaSource", &self.args).await }.boxed()
+        async move { self.call("media.resolve", &self.args).await }.boxed()
     }
     fn check(&self) -> Result<(), String> {
         self.check_current()
@@ -54,9 +54,9 @@ pub(super) async fn resolve(
     args: &[Value],
     guard: &WorkspaceRequestGuard,
 ) -> Result<Value, String> {
-    if !slot.metadata["methods"]
+    if !slot.metadata["capabilities"]
         .as_array()
-        .is_some_and(|m| m.iter().any(|v| v == "getAppleMusicKey"))
+        .is_some_and(|m| m.iter().any(|v| v == "media.license"))
     {
         return Err("apple_plugin_missing_key_callback".into());
     }
@@ -81,6 +81,20 @@ mod tests {
     use baka_core::workspace::NetworkCapability;
     use serde_json::json;
 
+    fn script(id: &str, prelude: &str, resolve: &str, license: &str, status: &str) -> String {
+        let manifest = json!({"apiVersion":2,"kind":"provider","id":id,"sourceId":"apple.v1","name":"Apple","author":"Tests","version":"1.0.0","capabilities":["media.resolve","media.license","auth.status"]});
+        "// @baka-provider 2\n".to_owned()
+            + prelude
+            + ";module.exports={manifest:"
+            + &manifest.to_string()
+            + ",handlers:{media:{resolve:"
+            + resolve
+            + ",license:"
+            + license
+            + "},auth:{status:"
+            + status
+            + "}}};"
+    }
     struct Engine(*mut BakaEngine);
     impl Drop for Engine {
         fn drop(&mut self) {
@@ -94,22 +108,24 @@ mod tests {
         let (done, wait) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             use baka_proxy::apple::KeyProvider;
-            let payload = CString::new(json!({"apple":"module.exports={platform:'Apple Music',getAppleMusicKey:async()=>({ok:true}),getMediaSource:async()=>({ok:true})}"}).to_string()).unwrap();
+            let payload = CString::new(json!({"test.apple":script("test.apple","","async()=>({ok:true})","async()=>({ok:true})","()=>0")}).to_string()).unwrap();
             let engine = Engine(unsafe { baka_engine_new(payload.as_ptr()) });
+            assert!(!engine.0.is_null(), "{}", take_last_error());
             let native = unsafe { &*engine.0 };
             let guard = native
-                .lx_network
+                .plugin_network
                 .workspace
                 .admit_platform(NetworkCapability::Plugin, None)
                 .unwrap()
                 .guard();
             let owner = plugin_lifecycle::Owner::for_task(guard.clone());
-            let slot = native.hosts.lock().unwrap()["apple"].deferred_for(owner.capture().unwrap());
+            let slot =
+                native.hosts.lock().unwrap()["test.apple"].deferred_for(owner.capture().unwrap());
             let provider = Provider {
                 slot,
                 rt: native.rt.clone(),
                 guard,
-                args: vec![json!({"id":"123"}), json!("flac")],
+                args: vec![json!({"entity":{"id":"123"},"quality":"flac"})],
             };
             native.rt.block_on(async {
                 provider.check().unwrap();
@@ -220,14 +236,15 @@ mod tests {
         let key = json!({"ctx":STANDARD.encode((0..0x8000).map(|i|((i*37+11)%256) as u8).collect::<Vec<_>>()),"state":STANDARD.encode((0..0x2000).map(|i|((i*13+7)%256) as u8).collect::<Vec<_>>()),"rdx":"0","rcx":"0","rax":"0","r9":"0","rbp":"0"});
         let descriptor = json!({"type":"apple-hls","appleMusic":{"version":1,"playlistUrl":url,"adamId":"123","keyEndpoint":"/music/key"}});
         let source = format!(
-            "module.exports={{platform:'Apple Music',getMediaSource:async()=>({descriptor}),getAppleMusicKey:async()=>({key})}}"
+            "// @baka-provider 2\nmodule.exports={{manifest:{{apiVersion:2,kind:'provider',id:'test.apple',sourceId:'apple.v1',name:'Apple',author:'Tests',version:'1.0.0',capabilities:['media.resolve','media.license']}},handlers:{{media:{{resolve:async()=>({descriptor}),license:async()=>({key})}}}}}}"
         );
-        let payload = CString::new(json!({"apple":source}).to_string()).unwrap();
+        let payload = CString::new(json!({"test.apple":source}).to_string()).unwrap();
         let engine = Engine(unsafe { baka_engine_new(payload.as_ptr()) });
+        assert!(!engine.0.is_null(), "{}", take_last_error());
         let native = unsafe { &*engine.0 };
-        let slot = native.hosts.lock().unwrap()["apple"].clone();
+        let slot = native.hosts.lock().unwrap()["test.apple"].clone();
         let guard = native
-            .lx_network
+            .plugin_network
             .workspace
             .admit_platform(NetworkCapability::Plugin, None)
             .unwrap()
@@ -235,9 +252,9 @@ mod tests {
         let owner = plugin_lifecycle::Owner::for_task(guard.clone());
         let slot = slot.deferred_for(owner.capture().unwrap());
         native.rt.block_on(async {
-            let args = vec![json!({"id":"123"}), json!("320k")];
+            let args = vec![json!({"entity":{"id":"123"},"quality":"320k"})];
             let host = slot.get(native.rt.clone()).await.unwrap();
-            let source = host.call_entry("getMediaSource", &args).await.unwrap();
+            let source = host.call_entry("media.resolve", &args).await.unwrap();
             let prepared = tokio::time::timeout(
                 Duration::from_secs(5),
                 resolve(native, slot, source, &args, &guard),
@@ -264,14 +281,15 @@ mod tests {
     }
     #[test]
     fn apple_key_callbacks_retain_the_owning_plugin_and_stop_with_its_generation() {
-        let payload=CString::new(json!({"apple":"let calls=0;module.exports={platform:'Apple Music',getAppleMusicKey:async r=>{calls++;return {id:r.adamId}},getMediaSource:async()=>({type:'apple-hls',appleMusic:{version:2}}),count:()=>calls}",
-            "other":"module.exports={platform:'Other',getAppleMusicKey:()=>{throw new Error('wrong owner')}}"}).to_string()).unwrap();
+        let payload=CString::new(json!({"test.apple":script("test.apple","let calls=0","async()=>({type:'apple-hls',appleMusic:{version:2}})","async r=>{calls++;return {id:r.adamId}}","()=>calls"),
+            "test.other":script("test.other","","()=>{throw Error('wrong owner')}","()=>{throw Error('wrong owner')}","()=>0")}).to_string()).unwrap();
         let engine = Engine(unsafe { baka_engine_new(payload.as_ptr()) });
         assert!(!engine.0.is_null());
+        assert!(!engine.0.is_null(), "{}", take_last_error());
         let native = unsafe { &*engine.0 };
-        let slot = native.hosts.lock().unwrap()["apple"].clone();
+        let slot = native.hosts.lock().unwrap()["test.apple"].clone();
         let guard = native
-            .lx_network
+            .plugin_network
             .workspace
             .admit_platform(NetworkCapability::Plugin, None)
             .unwrap()
@@ -280,7 +298,7 @@ mod tests {
             slot: slot.clone(),
             rt: native.rt.clone(),
             guard: guard.clone(),
-            args: vec![json!({"id":"123"}), json!("flac")],
+            args: vec![json!({"entity":{"id":"123"},"quality":"flac"})],
         };
         native.rt.block_on(async {
             use baka_proxy::apple::KeyProvider;
@@ -292,7 +310,10 @@ mod tests {
                 "123"
             );
             let host = slot.get(native.rt.clone()).await.unwrap();
-            assert_eq!(host.call_entry("count", &[]).await.unwrap(), 1);
+            assert_eq!(
+                host.call_entry("auth.status", &[json!({})]).await.unwrap(),
+                1
+            );
             assert_eq!(
                 provider.refresh().await.unwrap()["appleMusic"]["version"],
                 2
@@ -304,12 +325,13 @@ mod tests {
     }
     #[test]
     fn apple_plugin_call_dispatches_descriptor_before_plain_url_validation() {
-        let payload=CString::new(json!({"apple":"module.exports={platform:'Apple Music',getAppleMusicKey:async()=>({}),getMediaSource:async()=>({type:'apple-hls',appleMusic:{version:2,playlistUrl:'https://never.invalid/a',adamId:'123',keyEndpoint:'/music/key'}})}"}).to_string()).unwrap();
+        let payload=CString::new(json!({"test.apple":script("test.apple","","async()=>({type:'apple-hls',appleMusic:{version:2,playlistUrl:'https://never.invalid/a',adamId:'123',keyEndpoint:'/music/key'}})","async()=>({})","()=>0")}).to_string()).unwrap();
         let engine = Engine(unsafe { baka_engine_new(payload.as_ptr()) });
+        assert!(!engine.0.is_null(), "{}", take_last_error());
         let native = unsafe { &*engine.0 };
-        let platform = CString::new("apple").unwrap();
-        let entry = CString::new("getMediaSource").unwrap();
-        let args = CString::new("[{\"id\":\"123\"},\"flac\"]").unwrap();
+        let platform = CString::new("test.apple").unwrap();
+        let entry = CString::new("media.resolve").unwrap();
+        let args = CString::new("[{\"entity\":{\"id\":\"123\"},\"quality\":\"flac\"}]").unwrap();
         let result = unsafe {
             super::super::call_impl(engine.0, platform.as_ptr(), entry.as_ptr(), args.as_ptr())
         };

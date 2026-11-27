@@ -1,5 +1,4 @@
 import 'package:baka_music/features/plugins/local_plugin_import.dart';
-import 'package:baka_music/rust/bridge.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -70,8 +69,7 @@ void main() {
               (e) => e.toString(),
               'file names',
               allOf(contains('large.js'), contains('invalid.js')),
-            )
-            .having((e) => e.kindDetectionFailed, 'detection failure', false),
+            ),
       ),
     );
     expect(imported, ['first.js', 'last.js']);
@@ -88,27 +86,34 @@ void main() {
     );
   });
 
-  test('type detection failures preserve the manual type hint', () async {
-    messenger.setMockMethodCallHandler(
-      channel,
-      (_) async => [
-        {'name': 'unknown.js', 'payload': 'unknown'},
-        {'name': 'valid.js', 'payload': 'valid'},
-      ],
-    );
-    await expectLater(
-      importLocalPlugins(
-        importPlugin: (name, source) async {
-          if (source == 'unknown') {
-            throw PluginKindDetectionException('unknown');
-          }
-        },
-      ),
-      throwsA(
-        isA<LocalPluginImportException>()
-            .having((e) => e.imported, 'imported', 1)
-            .having((e) => e.kindDetectionFailed, 'detection failure', true),
-      ),
-    );
-  });
+  test(
+    'unsupported format failures retain the filename and allow later imports',
+    () async {
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => [
+          {'name': 'unknown.js', 'payload': 'unknown'},
+          {'name': 'valid.js', 'payload': 'valid'},
+        ],
+      );
+      await expectLater(
+        importLocalPlugins(
+          importPlugin: (name, source) async {
+            if (source == 'unknown') {
+              throw const FormatException('Unsupported plugin format');
+            }
+          },
+        ),
+        throwsA(
+          isA<LocalPluginImportException>()
+              .having((e) => e.imported, 'imported', 1)
+              .having(
+                (e) => e.failures.single,
+                'failure',
+                contains('unknown.js'),
+              ),
+        ),
+      );
+    },
+  );
 }

@@ -17,7 +17,7 @@ class TrackShareService {
         '__musicShare',
         [
           {
-            ...(track.raw.isEmpty ? track.toPluginJson() : track.raw),
+            ...track.toPluginJson(),
             'platform': track.platform,
           },
         ],

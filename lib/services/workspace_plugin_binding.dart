@@ -39,7 +39,7 @@ class WorkspacePluginBinding {
   /// Startup/runtime steps pass their original permit without reacquiring it.
   Future<void> restore(WorkspacePermit permit) async {
     await _check(permit);
-    await bridge.restoreLxNetwork(workspacePermit: permit.toNativeToken());
+    await bridge.restorePluginNetwork(workspacePermit: permit.toNativeToken());
     await _check(permit);
     await bridge.restorePlugins(workspacePermit: permit.toNativeToken());
     await _check(permit);

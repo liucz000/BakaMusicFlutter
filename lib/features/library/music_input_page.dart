@@ -33,11 +33,11 @@ class _MusicInputPageState extends State<MusicInputPage> {
   List<PluginCatalogItem> get _plugins => RustBridge.instance.pluginCatalog
       .where(
         (p) =>
-            p.kind != 'lx' &&
+            p.kind == 'provider' &&
             (widget.importPlaylist
-                ? p.methods.contains('importMusicSheet')
-                : p.methods.contains('getMediaSource') ||
-                      p.methods.contains('getMusicInfo')),
+                ? p.capabilities.contains('links.resolve')
+                : p.capabilities.contains('media.resolve') ||
+                      p.capabilities.contains('entities.get')),
       )
       .toList();
 

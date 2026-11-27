@@ -1,4 +1,4 @@
-// Web API protocol glue for the desktop LX environment; URL algorithms are Rust.
+// Minimal URL and abort primitives for native SDK packages; URL algorithms are Rust.
 (function () {
   'use strict';
   const paramsState = new WeakMap(), urlState = new WeakMap();

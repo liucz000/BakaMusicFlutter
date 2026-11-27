@@ -14,7 +14,7 @@ void main() {
   test('hot search accepts plugin shapes, deduplicates and never manufactures words', () {
     expect(
       parseHotSearchWords({
-        'data': [
+        'items': [
           {'searchWord': '晚风'},
           {'first': '夏天'},
           '晚风',
@@ -27,11 +27,10 @@ void main() {
     expect(parseHotSearchWords(null), isEmpty);
     expect(
       parseHotSearchWords({
-        'data': {
-          'hots': [
-            {'keyword': '月光'},
-          ],
-        },
+        'items': [
+          {'keyword': '月光'},
+        ],
+        'nextCursor': null,
       }),
       ['月光'],
     );

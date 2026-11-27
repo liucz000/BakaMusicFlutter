@@ -18,7 +18,7 @@ use rquickjs::{
 };
 
 use crate::lifecycle::Lifecycle;
-use crate::shim::{self, js::CJS_GLOBALS_JS};
+use crate::shim;
 
 /// Plugins can allocate a lot while parsing a big search response, but a
 /// runaway script must not take the app down with it.
@@ -110,14 +110,14 @@ impl Drop for CallRegistration {
 ///
 /// Each `PluginHost` owns its own [`AsyncRuntime`] and [`AsyncContext`], so two
 /// plugins cannot see or clobber each other's globals. That is the whole point
-/// of this design: see the crate docs for the four MusicFree bugs it removes.
+/// of isolated package execution.
 pub struct PluginHost {
     v2: crate::v2::V2State,
+    inspect: bool,
+    storage_root: Mutex<Option<std::path::PathBuf>>,
     call_scopes: crate::call_scope::CallScopes,
     lifecycle: Arc<Lifecycle>,
-    lx_network: crate::lx_network::LxNetwork,
     background_abort: Mutex<Option<futures_util::future::AbortHandle>>,
-    lx_update: Arc<Mutex<Option<serde_json::Value>>>,
     call_wakers: CallWakers,
     call_sequence: AtomicU64,
     id: ScriptId,
@@ -128,34 +128,22 @@ pub struct PluginHost {
 }
 
 impl PluginHost {
-    /// Build an isolated context with `console` installed and nothing else.
-    ///
-    /// No network, no timers, no `require`. Those arrive as shims, each one
-    /// together with the script that proves it is needed.
+    /// Build an isolated context with the generic native V2 SDK.
     pub async fn new(id: impl Into<ScriptId>) -> Result<Self> {
-        Self::new_with_network(id, crate::lx_network::LxNetwork::default()).await
+        Self::new_with_network(id, crate::plugin_network::PluginNetwork::default()).await
     }
 
     pub async fn new_with_network(
         id: impl Into<ScriptId>,
-        network: crate::lx_network::LxNetwork,
+        network: crate::plugin_network::PluginNetwork,
     ) -> Result<Self> {
         Self::new_profile(id.into(), network, false).await
     }
 
-    /// Native SDK profile for explicitly marked V2 sources. Manifest validation
-    /// remains authoritative; a marked source never falls back to legacy shims.
-    pub async fn new_v2_with_network(
-        id: impl Into<ScriptId>,
-        network: crate::lx_network::LxNetwork,
-    ) -> Result<Self> {
-        Self::new_profile(id.into(), network, true).await
-    }
-
     async fn new_profile(
         id: ScriptId,
-        network: crate::lx_network::LxNetwork,
-        lean: bool,
+        network: crate::plugin_network::PluginNetwork,
+        inspect: bool,
     ) -> Result<Self> {
         let runtime = AsyncRuntime::new().map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
         runtime.set_memory_limit(MEMORY_LIMIT).await;
@@ -180,40 +168,19 @@ impl PluginHost {
             .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
 
         let logs: LogSink = Arc::new(Mutex::new(Vec::new()));
-        let lx_update = Arc::new(Mutex::new(None));
         let call_scopes = crate::call_scope::CallScopes::default();
 
         let install = {
             let network = network.clone();
             let id = id.clone();
             let logs = logs.clone();
-            let lx_update = lx_update.clone();
             let scopes = call_scopes.clone();
             context
                 .with(move |ctx| {
                     install_console(&ctx, &id, logs)?;
-                    if lean {
-                        shim::install_v2_scoped(&ctx, network.clone(), scopes)?;
-                    } else {
-                        shim::install_scoped(&ctx, network.clone(), scopes)?;
-                    }
-                    ctx.eval::<(), _>(include_str!("v2.js"))
-                        .catch(&ctx)
-                        .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
-                    let baka: Object = ctx
-                        .globals()
-                        .get("__baka")
-                        .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
-                    baka.set(
-                        "lx_update_alert",
-                        Function::new(ctx.clone(), move |text: String| {
-                            if let Ok(value) = serde_json::from_str(&text) {
-                                *lx_update.lock().unwrap_or_else(|p| p.into_inner()) = Some(value);
-                            }
-                        })
-                        .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?,
-                    )
-                    .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
+                    shim::install_v2_scoped(&ctx, network.clone(), scopes)?;
+                    ctx.eval::<(), _>(include_str!("v2.js")).catch(&ctx).map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
+                    if inspect { ctx.eval::<(), _>("for(const k of ['http','timer_wait','delay']) __baka[k]=()=>{throw Error('inspection does not allow I/O')}").map_err(|e|BakaError::js(id.as_str(),e.to_string()))?; }
                     Ok::<_, BakaError>(())
                 })
                 .await
@@ -222,11 +189,11 @@ impl PluginHost {
 
         Ok(Self {
             v2: Default::default(),
+            inspect,
+            storage_root: Mutex::new(None),
             call_scopes,
             lifecycle,
-            lx_network: network,
             background_abort: Mutex::new(None),
-            lx_update,
             call_wakers: Arc::new(Mutex::new(HashMap::new())),
             call_sequence: AtomicU64::new(0),
             id,
@@ -245,7 +212,7 @@ impl PluginHost {
         self.stop_background_driver();
     }
 
-    /// Disposable foreground resolvers do not retain an LX background executor.
+    /// Stop the independent background job driver.
     pub fn stop_background_driver(&self) {
         if let Some(abort) = self
             .background_abort
@@ -265,14 +232,41 @@ impl PluginHost {
                 "storage root must be absolute",
             ));
         }
-        let root = root.to_owned();
-        let id = self.id.as_str().to_owned();
-        self.context
-            .with(move |ctx| {
-                shim::storage::install(&ctx, root, &id)
-                    .map_err(|e| BakaError::js(&id, e.to_string()))
-            })
-            .await
+        if self.inspect {
+            return Err(BakaError::js(
+                self.id.as_str(),
+                "inspection cannot configure storage",
+            ));
+        }
+        *self.storage_root.lock().unwrap_or_else(|p| p.into_inner()) = Some(root.to_owned());
+        if self
+            .v2
+            .manifest
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .is_some()
+        {
+            self.install_storage().await?;
+        }
+        Ok(())
+    }
+
+    async fn install_storage(&self) -> Result<()> {
+        let root = self
+            .storage_root
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        if let Some(root) = root {
+            let id = self.id.as_str().to_owned();
+            self.context
+                .with(move |ctx| {
+                    shim::storage::install(&ctx, root, &id)
+                        .map_err(|e| BakaError::js(&id, e.to_string()))
+                })
+                .await?;
+        }
+        Ok(())
     }
 
     async fn run<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
@@ -288,7 +282,7 @@ impl PluginHost {
     }
 
     /// The owner spawns this once on its long-lived executor after successful
-    /// LX initialization. The driver owns only a weak QuickJS runtime reference;
+    /// package initialization. The driver owns only a weak QuickJS runtime reference;
     /// dropping/replacing the host aborts it, including idle interval workloads.
     pub fn background_driver(&self) -> impl Future<Output = ()> + Send + 'static {
         let (abort, cancellation) = futures_util::future::AbortHandle::new_pair();
@@ -346,60 +340,6 @@ impl PluginHost {
         &self.id
     }
 
-    /// Read without running JS or initializing an otherwise dormant plugin.
-    pub fn take_lx_update(&self) -> Option<serde_json::Value> {
-        self.lx_update
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .take()
-    }
-
-    pub async fn resolve_lx_media(&self, args: &[serde_json::Value]) -> Result<serde_json::Value> {
-        self.run(self.resolve_lx_media_inner(args, None)).await
-    }
-
-    /// Bound the plugin's URL work separately from the optional CDN probe.
-    /// The probe owns its transport deadline; a fast URL must not be discarded
-    /// just because its CDN needs longer than the plugin budget to send headers.
-    pub async fn resolve_lx_media_with_source_budget(
-        &self,
-        args: &[serde_json::Value],
-        budget: std::time::Duration,
-    ) -> Result<serde_json::Value> {
-        self.run(self.resolve_lx_media_inner(args, Some(budget)))
-            .await
-    }
-
-    async fn resolve_lx_media_inner(
-        &self,
-        args: &[serde_json::Value],
-        source_budget: Option<std::time::Duration>,
-    ) -> Result<serde_json::Value> {
-        for attempt in 0..2 {
-            let source = if let Some(budget) = source_budget {
-                let call = std::pin::pin!(self.call_entry("getMediaSource", args));
-                let deadline = std::pin::pin!(futures_timer::Delay::new(budget));
-                match futures_util::future::select(call, deadline).await {
-                    futures_util::future::Either::Left((result, _)) => result?,
-                    futures_util::future::Either::Right(_) => {
-                        return Err(BakaError::js(self.id.as_str(), "getMediaSource timed out"));
-                    }
-                }
-            } else {
-                self.call_entry("getMediaSource", args).await?
-            };
-            if !self.lx_network.probes_enabled() {
-                return Ok(source);
-            }
-            match self.lx_network.probe_source(&source).await {
-                Ok(()) => return Ok(source),
-                Err((_, true)) if attempt == 0 => continue,
-                Err((message, _)) => return Err(BakaError::js(self.id.as_str(), message)),
-            }
-        }
-        unreachable!()
-    }
-
     /// Snapshot of everything the plugin has logged so far.
     pub fn logs(&self) -> Vec<String> {
         self.logs.lock().map(|l| l.clone()).unwrap_or_default()
@@ -415,8 +355,7 @@ impl PluginHost {
 
     /// Evaluate a script for its side effects, then drain the job queue.
     ///
-    /// This is how a plugin gets loaded: LX scripts assign their entry points
-    /// onto `globalThis` at top level.
+    /// Intended for host environment setup and diagnostics.
     pub async fn eval(&self, source: &str) -> Result<()> {
         self.run(self.eval_inner(source)).await
     }
@@ -436,254 +375,80 @@ impl PluginHost {
         Ok(())
     }
 
-    /// Load a CommonJS-style plugin script.
-    ///
-    /// Sets up `module` / `exports` for this context (one script per context,
-    /// so there is no reset problem), evaluates the source, and drains the
-    /// job queue so any top-level async work settles before the first entry
-    /// call.
-    pub async fn load_script(&self, source: &str) -> Result<()> {
-        self.run(self.load_script_inner(source)).await
+    /// Disposable inspection rejects initialization I/O and cannot call handlers.
+    pub async fn inspect_source(
+        source: &str,
+        variables: serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        let host = Self::new_profile(ScriptId::new("inspection"), Default::default(), true).await?;
+        if !variables.is_object() {
+            return Err(BakaError::js("inspection", "variables must be an object"));
+        }
+        host.eval(&format!("globalThis.env={variables}")).await?;
+        host.load_v2_script(source).await?;
+        host.manifest().await
     }
-
-    async fn load_script_inner(&self, source: &str) -> Result<()> {
-        self.reset_deadline();
-        let id = self.id.clone();
-        let source = source.to_string();
-        self.context
-            .with(move |ctx| {
-                ctx.eval::<Value, _>(CJS_GLOBALS_JS)
-                    .catch(&ctx)
-                    .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
-                ctx.eval::<Value, _>(source.as_str())
-                    .catch(&ctx)
-                    .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
-                Ok::<_, BakaError>(())
-            })
-            .await?;
-        self.runtime.idle().await;
-        Ok(())
-    }
-
-    /// MusicFree execution/exports ordering from the desktop plugin host.
-    /// Keep this separate from raw evaluation used by LX and shim fixtures.
-    pub async fn load_musicfree_script(&self, source: &str) -> Result<()> {
-        let wrapped = format!(
-            r#"(() => {{
-                const pluginModule = module;
-                pluginModule.loaded = false;
-                const pluginProcess = globalThis.process || {{}};
-                let initialized;
-                pluginProcess.ensurePluginInitialized = new Promise(resolve => {{ initialized = resolve; }});
-                let instance = (function(require, __musicfree_require, module, exports, console, env, URL, process) {{
-                    "use strict";
-                    {source}
-                }})(require, require, pluginModule, pluginModule.exports, console, globalThis.env, globalThis.URL, pluginProcess);
-                const exportedDefault = pluginModule.exports.default;
-                if (exportedDefault && typeof exportedDefault === 'object') {{
-                    instance = exportedDefault;
-                }} else if (pluginModule.exports && Object.keys(pluginModule.exports).length) {{
-                    instance = pluginModule.exports;
-                }}
-                initialized();
-                pluginModule.loaded = true;
-                if (!instance || typeof instance !== 'object') throw new Error('Plugin did not export an object');
-                if (instance.manifest && typeof instance.manifest === 'object'
-                    && Object.prototype.hasOwnProperty.call(instance.manifest, 'apiVersion')) {{ instance = __baka_v2_install(instance); }}
-                if (typeof instance.platform !== 'string' || !instance.platform.trim()
-                    || instance.platform.length > 128
-                    || ['__proto__', 'prototype', 'constructor'].includes(instance.platform)) {{
-                    throw new Error('Plugin platform is not valid');
-                }}
-                pluginModule.exports = instance;
-            }})()"#,
-        );
-        self.load_script(&wrapped).await?;
-        let manifest = self
-            .eval_json("module.exports.manifest?.apiVersion === 2 ? module.exports.manifest : null")
-            .await?;
-        *self
-            .v2
-            .capabilities
-            .lock()
-            .unwrap_or_else(|p| p.into_inner()) = manifest["capabilities"]
-            .as_array()
-            .map(|caps| {
-                caps.iter()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default();
+    /// Complete validated immutable manifest snapshot.
+    pub async fn manifest(&self) -> Result<serde_json::Value> {
         self.v2
-            .enabled
-            .store(!manifest.is_null(), Ordering::Release);
-        Ok(())
-    }
-
-    /// Load a V2 CommonJS export in the native SDK profile. Source authors
-    /// declare exports synchronously; async work belongs inside handlers.
-    pub async fn load_v2_script(&self, source: &str) -> Result<()> {
-        let wrapped = format!(
-            r#"(() => {{
-            (function(module,exports) {{ 'use strict'; {source}
-            }})(module,module.exports);
-            const plugin=module.exports.default || module.exports;
-            module.exports=__baka_v2_install(plugin);
-            module.loaded=true;
-        }})()"#
-        );
-        self.load_script(&wrapped).await?;
-        let manifest = self.eval_json("module.exports.manifest").await?;
-        *self
-            .v2
-            .capabilities
+            .manifest
             .lock()
-            .unwrap_or_else(|p| p.into_inner()) = manifest["capabilities"]
-            .as_array()
-            .map(|caps| {
-                caps.iter()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default();
-        self.v2.enabled.store(true, Ordering::Release);
-        Ok(())
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+            .ok_or_else(|| BakaError::js(self.id.as_str(), "V2 package not loaded"))
+    }
+    pub async fn load_v2_script(&self, source: &str) -> Result<()> {
+        self.run(async {
+            if source.lines().next() != Some("// @baka-provider 2") {
+                return Err(BakaError::js(self.id.as_str(), "exact V2 source marker required"));
+            }
+            if self.v2.manifest.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
+                return Err(BakaError::js(self.id.as_str(), "package already loaded"));
+            }
+            let wrapped = format!("globalThis.module={{exports:{{}}}};globalThis.exports=module.exports;(function(module,exports){{'use strict';\n{source}\n}})(module,module.exports);");
+            self.eval_inner(&wrapped).await?;
+            let manifest = self.eval_json_inner(include_str!("manifest_snapshot.js")).await?;
+            let validated = baka_core::plugin_contract::PackageManifest::from_value(manifest)
+                .map_err(|e| BakaError::js(self.id.as_str(), e.to_string()))?;
+            if !self.inspect && validated.id() != self.id.as_str() {
+                return Err(BakaError::js(self.id.as_str(), "manifest id does not match storage identity"));
+            }
+            let manifest: serde_json::Value = validated.into();
+            self.eval_inner(&format!("__baka_v2_install(module.exports,{manifest})")).await?;
+            self.install_storage().await?;
+            *self.v2.manifest.lock().unwrap_or_else(|p| p.into_inner()) = Some(manifest);
+            Ok(())
+        }).await
     }
 
-    /// Load a script following the baka-plugins loader convention.
-    ///
-    /// The baka-plugins server prepends a "request handler" to every plugin
-    /// it serves: the constants the script references (`UPDATE_URL`,
-    /// `API_URL`, `API_KEY`) plus a generated `requestMusicUrl` function
-    /// (generated per configured source — see functions/plugin.js there).
-    /// The scripts call `requestMusicUrl` from `getMediaSource`; loading
-    /// them without the handler is a ReferenceError. `prelude` is that
-    /// handler code, verbatim from the serving side — the host stays
-    /// agnostic about which remote source is configured.
-    pub async fn load_script_with_prelude(&self, source: &str, prelude: &str) -> Result<()> {
-        let wrapped = format!("{prelude}\n{source}");
-        self.load_script(&wrapped).await
-    }
-
-    /// LX initialization ends at its inited event, not when every background
-    /// timer/HTTP request has finished. Persistent intervals must not block load.
-    pub async fn load_lx_script(&self, source: &str, name: &str) -> Result<()> {
-        self.load_lx_script_with_timeout(source, name, std::time::Duration::from_secs(10))
-            .await
-    }
-
-    async fn load_lx_script_with_timeout(
-        &self,
-        source: &str,
-        name: &str,
-        timeout: std::time::Duration,
-    ) -> Result<()> {
-        self.run(self.load_lx_script_inner(source, name, timeout))
-            .await
-    }
-
-    async fn load_lx_script_inner(
-        &self,
-        source: &str,
-        name: &str,
-        timeout: std::time::Duration,
-    ) -> Result<()> {
-        if source.len() > 5 * 1024 * 1024 {
-            return Err(BakaError::js(
-                self.id.as_str(),
-                "LX plugin code exceeds 5 MB",
-            ));
-        }
-        *self.deadline.lock().unwrap_or_else(|p| p.into_inner()) =
-            std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let prelude = format!(
-            "{CJS_GLOBALS_JS}\nconst __pluginCode = {}; const __pluginName = {};\n{}\n{}\n{}",
-            serde_json::to_string(source)?,
-            serde_json::to_string(name)?,
-            include_str!("lx_adapter.js"),
-            include_str!("lx_runtime.js"),
-            source
-        );
-        self.context
-            .with(|ctx| {
-                ctx.eval::<Value, _>(prelude)
-                    .catch(&ctx)
-                    .map_err(|e| BakaError::js(self.id.as_str(), e.to_string()))?;
-                Ok::<_, BakaError>(())
-            })
-            .await?;
-        let initialize = std::pin::pin!(self.call_entry("__lxInitialize", &[]));
-        let deadline = std::pin::pin!(futures_timer::Delay::new(timeout));
-        match futures_util::future::select(initialize, deadline).await {
-            futures_util::future::Either::Left((result, _)) => result.map(|_| ()),
-            futures_util::future::Either::Right(_) => Err(BakaError::js(
-                self.id.as_str(),
-                "LX plugin initialization timed out",
-            )),
-        }
-    }
-
-    /// Convenience wrapper: only the UPDATE_URL constant (enough for scripts
-    /// whose URL resolution does not go through the remote handler).
-    pub async fn load_script_from(&self, source: &str, update_url: &str) -> Result<()> {
-        let url_json = serde_json::to_string(update_url)?;
-        let prelude = format!("const UPDATE_URL = {url_json};");
-        self.load_script_with_prelude(source, &prelude).await
-    }
-
-    /// Call an exported plugin function by name and bring the result back as
-    /// JSON.
-    ///
-    /// Await the entry's own Promise; other calls may be awaiting network I/O
-    /// in the same runtime without delaying or overwriting this result.
     pub async fn call_entry(
         &self,
         name: &str,
         args: &[serde_json::Value],
     ) -> Result<serde_json::Value> {
-        if self.v2.enabled.load(Ordering::Acquire) {
-            let call = self.v2.prepare(name, args, self.id.as_str())?;
-            let mut result = self
-                .run(self.call_entry_inner(
-                    &format!("v2:{}", call.capability),
-                    std::slice::from_ref(&call.request),
-                ))
-                .await?;
-            if call.capability == "collections.members"
-                && call.needs_legacy_metadata()
-                && call.request["cursor"].is_null()
-                && result.get("entity").is_none()
-                && self
-                    .v2
-                    .capabilities
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .iter()
-                    .any(|cap| cap == "collections.get")
-            {
-                let entity = self
-                    .run(self.call_entry_inner(
-                        "v2:collections.get",
-                        &[serde_json::json!({"entity":call.request["entity"]})],
-                    ))
-                    .await?;
-                if result.is_object() && !entity.is_null() {
-                    result["entity"] = entity;
-                }
-            }
-            return self.v2.finish(call, result, self.id.as_str());
+        if self.inspect {
+            return Err(BakaError::js(
+                self.id.as_str(),
+                "inspection cannot execute handlers",
+            ));
         }
-        // Lyric providers may index traditional and simplified titles separately.
-        // Preserve the caller's exact keyword for explicit lyric searches.
-        if name == "search"
-            && args.get(2).and_then(serde_json::Value::as_str) != Some("lyric")
-            && let Some(query) = args.first().and_then(serde_json::Value::as_str)
+        let manifest = self.manifest().await?;
+        if !manifest["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v.as_str() == Some(name))
         {
-            let mut normalized = args.to_vec();
-            normalized[0] = baka_core::search_text::simplified(query).into();
-            return self.run(self.call_entry_inner(name, &normalized)).await;
+            return Err(BakaError::js(
+                self.id.as_str(),
+                format!("undeclared V2 capability: {name}"),
+            ));
         }
-        self.run(self.call_entry_inner(name, args)).await
+        let call = self.v2.prepare(name, args, self.id.as_str())?;
+        let result = self
+            .run(self.call_entry_inner(name, std::slice::from_ref(&call.request)))
+            .await?;
+        self.v2.finish(call, result, self.id.as_str())
     }
 
     async fn call_entry_inner(
@@ -918,355 +683,4 @@ fn install_console(ctx: &Ctx<'_>, id: &ScriptId, logs: LogSink) -> Result<()> {
 
     ctx.globals().set("console", console).map_err(to_js_err)?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn lx_initialization_deadline_does_not_wait_for_unrelated_timers() {
-        let host = PluginHost::new("lx-timeout").await.unwrap();
-        let error = host
-            .load_lx_script_with_timeout(
-                "setInterval(() => {}, 1000); lx.on('request', () => 'https://example.test/a');",
-                "fixture",
-                std::time::Duration::from_millis(30),
-            )
-            .await
-            .unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("LX plugin initialization timed out"),
-            "{error}"
-        );
-    }
-
-    #[tokio::test]
-    async fn completion_driven_by_another_caller_wakes_the_waiter() {
-        struct Counter(AtomicU64);
-        impl Wake for Counter {
-            fn wake(self: Arc<Self>) {
-                self.0.fetch_add(1, Ordering::SeqCst);
-            }
-            fn wake_by_ref(self: &Arc<Self>) {
-                self.0.fetch_add(1, Ordering::SeqCst);
-            }
-        }
-        let host = PluginHost::new("wake-completion").await.unwrap();
-        host.load_script("module.exports={pending:()=>new Promise(r=>globalThis.finish=r)}")
-            .await
-            .unwrap();
-        let counter = Arc::new(Counter(AtomicU64::new(0)));
-        let waker = Waker::from(counter.clone());
-        let mut call = std::pin::pin!(host.call_entry("pending", &[]));
-        assert!(
-            call.as_mut()
-                .poll(&mut Context::from_waker(&waker))
-                .is_pending()
-        );
-        let before = counter.0.load(Ordering::SeqCst);
-        host.eval("finish('ready')").await.unwrap();
-        // Simulate another FFI caller driving the shared QuickJS job queue.
-        while host.runtime.execute_pending_job().await.unwrap() {}
-        assert!(
-            counter.0.load(Ordering::SeqCst) > before,
-            "completed JS result must wake its owner even when another caller drives it"
-        );
-        assert_eq!(call.await.unwrap(), serde_json::json!("ready"));
-    }
-
-    #[tokio::test]
-    async fn evaluates_and_returns_json() {
-        let host = PluginHost::new("test").await.unwrap();
-        let value = host
-            .eval_json("({ ok: true, list: [1, 2, 3], name: 'baka' })")
-            .await
-            .unwrap();
-
-        assert_eq!(value["ok"], serde_json::json!(true));
-        assert_eq!(value["list"], serde_json::json!([1, 2, 3]));
-        assert_eq!(value["name"], serde_json::json!("baka"));
-    }
-
-    #[tokio::test]
-    async fn undefined_becomes_null() {
-        let host = PluginHost::new("test").await.unwrap();
-        assert_eq!(
-            host.eval_json("undefined").await.unwrap(),
-            serde_json::Value::Null
-        );
-    }
-
-    /// The reason this crate exists. Two plugins must not share a global.
-    #[tokio::test]
-    async fn contexts_are_isolated() {
-        let a = PluginHost::new("plugin-a").await.unwrap();
-        let b = PluginHost::new("plugin-b").await.unwrap();
-
-        a.eval("globalThis.leaked = 'from-a';").await.unwrap();
-
-        assert!(a.has_global("leaked").await.unwrap());
-        assert!(!b.has_global("leaked").await.unwrap());
-    }
-
-    /// MusicFree's notes record `let` redeclaration collisions caused by
-    /// reusing one global across plugins. Separate contexts make the same
-    /// declaration in two plugins a non-event.
-    #[tokio::test]
-    async fn same_top_level_declaration_in_two_plugins() {
-        let a = PluginHost::new("plugin-a").await.unwrap();
-        let b = PluginHost::new("plugin-b").await.unwrap();
-
-        a.eval("let env = 'a';").await.unwrap();
-        b.eval("let env = 'b';").await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn console_is_captured_without_plugin_id_prefix() {
-        let host = PluginHost::new("lx-0123456789abcdef0123456789abcdef0123456789abcdef")
-            .await
-            .unwrap();
-        host.eval(
-            "console.log('hello', 42);
-             console.info('[source] ready');
-             console.warn('careful');
-             console.error('failed');
-             console.debug('first\\nsecond');",
-        )
-        .await
-        .unwrap();
-
-        let expected = [
-            "log: hello 42",
-            "info: [source] ready",
-            "warn: careful",
-            "error: failed",
-            "debug: first\nsecond",
-        ];
-        assert_eq!(host.logs(), expected);
-        assert_eq!(host.take_logs(), expected);
-        assert!(host.take_logs().is_empty());
-    }
-
-    #[tokio::test]
-    async fn syntax_error_names_the_plugin() {
-        let host = PluginHost::new("wy").await.unwrap();
-        let err = host.eval("this is not javascript").await.unwrap_err();
-
-        let text = err.to_string();
-        assert!(text.contains("wy"), "{text}");
-    }
-
-    #[tokio::test]
-    async fn thrown_error_is_reported_not_swallowed() {
-        let host = PluginHost::new("kg").await.unwrap();
-        let err = host
-            .eval("throw new Error('no playable url');")
-            .await
-            .unwrap_err();
-
-        let text = err.to_string();
-        assert!(text.contains("no playable url"), "{text}");
-    }
-
-    #[tokio::test]
-    async fn search_accepts_both_scripts_and_preserves_other_plugin_arguments() {
-        let host = PluginHost::new("test").await.unwrap();
-        host.load_script("module.exports = { search: (...args) => args, echo: value => value };")
-            .await
-            .unwrap();
-        for query in ["爱乐之城", "愛樂之城", "愛乐之城"] {
-            let args = serde_json::json!([format!("{query} LIVE"), 2, "album"]);
-            let result = host
-                .call_entry("search", args.as_array().unwrap())
-                .await
-                .unwrap();
-            assert_eq!(result, serde_json::json!(["爱乐之城 LIVE", 2, "album"]));
-            assert_eq!(args[0], format!("{query} LIVE"));
-        }
-        assert_eq!(
-            host.call_entry("echo", &[serde_json::json!("愛樂")])
-                .await
-                .unwrap(),
-            "愛樂"
-        );
-    }
-    #[tokio::test]
-    async fn lyric_search_preserves_exact_script_and_context() {
-        let host = PluginHost::new("lyric-search").await.unwrap();
-        host.load_script("module.exports = { search: (...args) => args };")
-            .await
-            .unwrap();
-        for query in [
-            "测试歌手甲 - 測試歌曲",
-            "測試歌手甲 - 測試歌曲",
-            "测试歌手甲 - 测试歌曲",
-        ] {
-            let args = serde_json::json!([query, 1, "lyric", {
-                "title": "測試歌曲", "artist": "测试歌手甲", "durationMs": 291000,
-                "musicItem": {"id": "123", "hash": "abc"}
-            }]);
-            let result = host
-                .call_entry("search", args.as_array().unwrap())
-                .await
-                .unwrap();
-            assert_eq!(result, args);
-        }
-    }
-
-    /// A plugin that has not been loaded has no entry points. `require` and
-    /// friends come from the shim and exist from the start; `module` (and
-    /// with it the plugin's exports) only exists once load_script ran.
-    #[tokio::test]
-    async fn fresh_context_has_no_plugin_globals() {
-        let host = PluginHost::new("test").await.unwrap();
-        assert!(host.has_global("require").await.unwrap());
-        assert!(!host.has_global("module").await.unwrap());
-        assert!(!host.has_global("lx").await.unwrap());
-    }
-
-    #[tokio::test]
-    async fn loads_commonjs_and_calls_entries() {
-        let host = PluginHost::new("test").await.unwrap();
-        host.load_script(
-            r#"
-            const { Buffer } = require("buffer");
-            const CryptoJs = require("crypto-js");
-            module.exports = {
-              async echo(x) { return { got: x, md5: CryptoJs.MD5(String(x)).toString() }; },
-              async b64() { return Buffer.from("hi").toString("base64"); },
-            };
-        "#,
-        )
-        .await
-        .unwrap();
-
-        let out = host
-            .call_entry("echo", &[serde_json::json!("abc")])
-            .await
-            .unwrap();
-        assert_eq!(out["got"], serde_json::json!("abc"));
-        assert_eq!(
-            out["md5"],
-            serde_json::json!("900150983cd24fb0d6963f7d28e17f72")
-        );
-
-        let out = host.call_entry("b64", &[]).await.unwrap();
-        assert_eq!(out, serde_json::json!("aGk="));
-    }
-
-    /// The scripts declare `const qs = require("qs")`, `const Buffer`, etc.
-    /// at top level. Those must not collide with shim globals — the shim
-    /// exposes everything as globalThis properties, which top-level `const`
-    /// legally shadows.
-    #[tokio::test]
-    async fn plugin_can_redeclare_shim_module_names() {
-        let host = PluginHost::new("test").await.unwrap();
-        host.load_script(
-            r#"
-            const qs = require("qs");
-            const he = require("he");
-            const bigInt = require("big-integer");
-            const { Buffer } = require("buffer");
-            module.exports = {
-              async run() {
-                const { Buffer: B } = require("buffer");
-                return {
-                  qs: qs.stringify({ a: "1&2", b: "x y" }),
-                  he: he.decode("a &amp; b"),
-                  rsa: bigInt("010001", 16).toString(16),
-                  buf: Buffer.from("ok").toString(),
-                };
-              },
-            };
-        "#,
-        )
-        .await
-        .unwrap();
-        let out = host.call_entry("run", &[]).await.unwrap();
-        assert_eq!(out["qs"], serde_json::json!("a=1%262&b=x%20y"));
-        assert_eq!(out["he"], serde_json::json!("a & b"));
-        assert_eq!(out["rsa"], serde_json::json!("10001"));
-        assert_eq!(out["buf"], serde_json::json!("ok"));
-    }
-
-    #[tokio::test]
-    async fn missing_entry_is_an_error_naming_the_entry() {
-        let host = PluginHost::new("test").await.unwrap();
-        host.load_script("module.exports = {};").await.unwrap();
-        let err = host.call_entry("search", &[]).await.unwrap_err();
-        let text = err.to_string();
-        assert!(text.contains("search"), "{text}");
-        assert!(text.contains("test"), "{text}");
-    }
-
-    #[tokio::test]
-    async fn thrown_error_surfaces_message() {
-        let host = PluginHost::new("test").await.unwrap();
-        host.load_script("module.exports = { async boom() { throw new Error('kaboom'); } };")
-            .await
-            .unwrap();
-        let err = host.call_entry("boom", &[]).await.unwrap_err();
-        assert!(err.to_string().contains("kaboom"), "{err}");
-    }
-
-    /// axios against a local server: JSON auto-parse, headers, and the
-    /// validateStatus rejection scripts rely on for fallbacks.
-    #[tokio::test]
-    async fn axios_end_to_end() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        std::thread::spawn(move || {
-            use std::io::{BufRead, BufReader, Read, Write};
-            for stream in listener.incoming() {
-                let mut stream = match stream {
-                    Ok(s) => s,
-                    Err(_) => return,
-                };
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                    continue;
-                }
-                loop {
-                    let mut h = String::new();
-                    if reader.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" {
-                        break;
-                    }
-                }
-                let body = br#"{"ok":true,"items":[1,2,3]}"#;
-                let _ = stream.write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-                        body.len()
-                    )
-                    .as_bytes(),
-                );
-                let _ = stream.write_all(body);
-                let _ = stream.shutdown(std::net::Shutdown::Write);
-                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
-                let _ = reader.read_to_end(&mut Vec::new());
-            }
-        });
-
-        let host = PluginHost::new("test").await.unwrap();
-        host.load_script(
-            r#"
-            const axios = require("axios");
-            module.exports = {
-              async get(url) { const r = await axios.get(url, { timeout: 5000 }); return r.data; },
-            };
-        "#,
-        )
-        .await
-        .unwrap();
-        let out = host
-            .call_entry("get", &[serde_json::json!(format!("http://{addr}/data"))])
-            .await
-            .unwrap();
-        assert_eq!(out["ok"], serde_json::json!(true));
-        assert_eq!(out["items"], serde_json::json!([1, 2, 3]));
-    }
 }

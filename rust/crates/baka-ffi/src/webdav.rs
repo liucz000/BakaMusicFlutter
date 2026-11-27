@@ -147,7 +147,7 @@ pub(super) fn command(engine: &super::BakaEngine, args: &[Value]) -> Result<Valu
     let permit: Option<Permit> = serde_json::from_value(input["workspacePermit"].clone())
         .map_err(|_| "webdav_invalid_permit")?;
     let request = engine
-        .lx_network
+        .plugin_network
         .workspace
         .admit_platform(NetworkCapability::CloudLibrary, permit.as_ref())?;
     let guard = request.guard();

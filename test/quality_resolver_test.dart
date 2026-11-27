@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:baka_music/data/model/models.dart';
@@ -15,23 +17,29 @@ void main() {
     () async {
       SharedPreferences.setMockInitialValues({});
       final bridge = await RustBridge.ensure({});
-      await bridge.importPlugin('playback-test.js', '''
-let count = 0;
-module.exports = {
-  platform: 'Playback Test', supportedQualities: ['master','flac','128k'],
-  search: async () => ({data: [], isEnd: true}),
-  getMusicInfo: async t => ({...t, privateToken: 'secret'}),
-  getMediaSource: async (t,q) => {
-    count++;
-    if (t.privateToken !== 'secret' || typeof t.id !== 'number') throw Error('lost metadata');
-    if (t.id === 2) await new Promise(r => setTimeout(r, 350));
-    if (q === 'master') return null;
-    return {url:'https://example.test/' + t.id + '/' + q, headers:{Referer:'https://example.test'}};
-  },
-  count: async () => count
-};
-''');
-      final track = Track(platform: 'Playback Test', id: 1, title: 'Song');
+      await bridge.importPlugin(
+        'playback-test.js',
+        v2Fixture(
+          id: 'fixture.playbacktest',
+          capabilities: ['entities.get', 'media.resolve', 'auth.status'],
+          metadata: {
+            'supportedQualities': ['master', 'flac', '128k'],
+          },
+          prelude: 'let count=0;',
+          handlers: """entities:{get:async({entity})=>({...entity,privateToken:'secret'})},
+        media:{resolve:async({entity:t,quality:q})=>{
+          count++;if(t.privateToken!=='secret'||typeof t.id!=='number')throw Error('lost metadata');
+          if(t.id===2)await new Promise(r=>setTimeout(r,350));
+          if(q==='master')return null;
+          return {url:'https://example.test/'+t.id+'/'+q,headers:{Referer:'https://example.test'}};
+        }},auth:{status:async()=>count}""",
+        ),
+      );
+      final track = Track(
+        platform: 'fixture.playbacktest',
+        id: 1,
+        title: 'Song',
+      );
       final resolver = QualityResolver(bridge);
       final first = await resolver.resolveDetailed(track);
       expect(first.quality, 'flac');
@@ -40,9 +48,9 @@ module.exports = {
       expect(first.diagnostics['cacheHit'], false);
       final second = await resolver.resolveDetailed(track);
       expect(second.diagnostics['cacheHit'], true);
-      expect(await bridge.callEntry(track.platform, 'count', []), 5);
+      expect(await bridge.callEntry(track.platform, 'auth.status', [{}]), 5);
       await resolver.resolveDetailed(track, fresh: true);
-      expect(await bridge.callEntry(track.platform, 'count', []), 10);
+      expect(await bridge.callEntry(track.platform, 'auth.status', [{}]), 10);
 
       final oldToken = bridge.beginPlaybackRequest();
       final slow = resolver.resolveDetailed(
@@ -63,30 +71,46 @@ module.exports = {
   );
 
   test(
-    'native fallback filters duration and preserves original identity',
+    'unavailable provider cannot search or play an unrelated provider',
     () async {
       final bridge = RustBridge.instance;
-      await bridge.importPlugin('fallback-first.js', '''
-module.exports={platform:'Unavailable',supportedQualities:['128k'],search:async()=>({data:[]}),getMediaSource:async()=>null};
-''');
-      await bridge.importPlugin('fallback-second.js', '''
-module.exports={platform:'Fallback',supportedQualities:['128k'],
-search:async()=>({data:[{id:'wrong',title:'Song',duration:500},{id:'right',title:'Song',duration:245}]}),
-getMediaSource:async(t)=>({url:'https://example.test/'+t.id})};
-''');
+      await bridge.importPlugin(
+        'unavailable.js',
+        v2Fixture(
+          id: 'fixture.unavailable',
+          capabilities: ['media.resolve'],
+          metadata: {
+            'supportedQualities': ['128k'],
+          },
+          handlers: 'media:{resolve:async()=>null}',
+        ),
+      );
+      await bridge.importPlugin(
+        'other.js',
+        v2Fixture(
+          id: 'fixture.other',
+          capabilities: ['search', 'media.resolve'],
+          metadata: {
+            'supportedQualities': ['128k'],
+          },
+          handlers: """search:async()=>{throw Error('unrelated search ran')},media:{resolve:async()=>{throw Error('unrelated source ran')}}""",
+        ),
+      );
       final original = Track(
-        platform: 'Unavailable',
+        platform: 'fixture.unavailable',
         id: 77,
         title: 'Song',
         durationMs: 240000,
       );
-      final resolved = await QualityResolver(
-        bridge,
-        preferredQuality: '128k',
-      ).resolveDetailed(original);
-      expect(resolved.requestedTrack.id, 77);
-      expect(resolved.resolvedTrack.id, 'right');
-      expect(resolved.resolvedTrack.platform, 'Fallback');
+      await expectLater(
+        QualityResolver(
+          bridge,
+          preferredQuality: '128k',
+        ).resolveDetailed(original),
+        throwsA(isA<RustBridgeException>()),
+      );
+      expect(original.platform, 'fixture.unavailable');
+      expect(original.id, 77);
     },
   );
 }

@@ -127,7 +127,7 @@ export interface MediaSource {
   headers?: Record<string, string>;
   quality?: string;
   qualities?: Record<string, Json>;
-  /** Additional legacy-compatible source fields, including native Apple data. */
+  /** Additional provider-owned source fields, including native Apple data. */
   [key: string]: unknown;
 }
 export interface Lyrics {

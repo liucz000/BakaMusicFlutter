@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:baka_music/features/plugins/plugins_page.dart';
 import 'package:baka_music/rust/bridge.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,19 +37,17 @@ void main() {
         for (final name in ['First', 'Second']) {
           await bridge.importPlugin(
             '$name.js',
-            "module.exports={platform:'$name',search:async()=>({data:[]})}",
-            kind: 'native',
+            "// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.${name.toLowerCase()}',name:'$name',author:'Tests',sourceId:'fixture.v1',version:'1.0.0',capabilities:['search']},handlers:{search:()=>({items:[],nextCursor:null})}}",
           );
         }
-        await bridge.importPlugin('lx.js', '''
-/** @name Batch LX */
-lx.on(lx.EVENT_NAMES.request, async()=> 'https://example.test/audio');
-lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});
-''', kind: 'lx');
+        await bridge.importPlugin(
+          'resolver.js',
+          "// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'resolver',id:'test.resolver',name:'Batch resolver',author:'Tests',sources:['fixture.v1'],version:'1.0.0',capabilities:['media.resolve']},handlers:{media:{resolve:()=>({url:'https://example.test/audio'})}}}",
+        );
       });
       addTearDown(
         () => bridge.removePlugins(
-          bridge.installedPlugins.map((p) => p['platform']!).toList(),
+          bridge.installedPlugins.map((p) => p['id']!).toList(),
         ),
       );
       await showPage(tester, width);
@@ -84,7 +83,7 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
       expect(find.text('已选择 0 个插件'), findsOneWidget);
       await tester.tap(find.text('全选'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('LX 音源 1'));
+      await tester.tap(find.text('解析器 1'));
       await tester.pumpAndSettle();
       expect(find.text('已选择 2 个插件'), findsOneWidget);
       await tester.tap(find.text('全选'));
@@ -92,7 +91,7 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
       expect(find.text('已选择 3 个插件'), findsOneWidget);
       await tester.tap(find.text('清空选择'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('普通插件 2'));
+      await tester.tap(find.text('音乐插件 2'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('全选'));
       await tester.pumpAndSettle();
@@ -114,12 +113,15 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
         if (find.text('已删除 2 个插件').evaluate().isNotEmpty) break;
       }
       await tester.pumpAndSettle();
-      expect(bridge.installedPlugins.single['kind'], 'lx');
+      expect(bridge.installedPlugins.single['kind'], 'resolver');
       expect(bridge.catalogRevision.value, revision + 1);
       expect(find.text('已删除 2 个插件'), findsOneWidget);
       expect(find.text('已选择 0 个插件'), findsOneWidget);
       final prefs = await SharedPreferences.getInstance();
-      expect(jsonDecode(prefs.getString('plugins.sources.v1')!), hasLength(1));
+      expect(
+        (jsonDecode(prefs.getString('plugins.registry.v2')!) as Map)['plugins'],
+        hasLength(1),
+      );
       expect(tester.takeException(), isNull);
     });
   }
@@ -140,7 +142,7 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
           request.response.statusCode = 500;
         } else {
           request.response.write(
-            "module.exports={platform:'Good',version:'2',search:async()=>({data:[]})}",
+            "// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.good',name:'Good',author:'Tests',sourceId:'fixture.v1',version:'2.0.0',capabilities:['search']},handlers:{search:()=>({items:[],nextCursor:null})}}",
           );
         }
         await request.response.close();
@@ -148,22 +150,18 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
       for (final name in ['Bad', 'Good', 'Local']) {
         await bridge.importPlugin(
           '$name.js',
-          "module.exports={platform:'$name',version:'1',search:async()=>({data:[]})}",
+          "// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.${name.toLowerCase()}',name:'$name',author:'Tests',sourceId:'fixture.v1',version:'1.0.0',capabilities:['search']},handlers:{search:()=>({items:[],nextCursor:null})}}",
           srcUrl: name == 'Local'
               ? ''
               : 'http://127.0.0.1:${server.port}/${name.toLowerCase()}.js',
-          kind: 'native',
         );
       }
-      await bridge.setPluginEnabled(
-        bridge.installedPlugins[1]['platform']!,
-        false,
-      );
+      await bridge.setPluginEnabled(bridge.installedPlugins[1]['id']!, false);
     });
     addTearDown(() async {
       await server.close(force: true);
       await bridge.removePlugins(
-        bridge.installedPlugins.map((p) => p['platform']!).toList(),
+        bridge.installedPlugins.map((p) => p['id']!).toList(),
       );
     });
     await showPage(tester, 320);
@@ -182,10 +180,8 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
     expect(bridge.installedPlugins, hasLength(3));
     expect(bridge.installedPlugins[1]['enabled'], 'false');
     expect(
-      bridge
-          .installedPluginInfo(bridge.installedPlugins[1]['platform']!)
-          ?.version,
-      '2',
+      bridge.installedPluginInfo(bridge.installedPlugins[1]['id']!)?.version,
+      '2.0.0',
     );
     expect(find.textContaining('批量更新完成：成功 1，失败 1，跳过 1'), findsOneWidget);
     expect(find.text('已选择 2 个插件'), findsOneWidget);

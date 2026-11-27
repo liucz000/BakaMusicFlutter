@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -135,17 +137,24 @@ void main() {
       'download.writeLyricFile': false,
     });
     final bridge = await RustBridge.ensure({});
-    await bridge.importPlugin('mv-download-fixture.js', """
-let calls = [];
-module.exports={platform:'MVDownloadFixture',version:'1',supportedVideoQualities:['1080p','4k'],
- getMvSource: async(t,q) => { calls.push([t.id,q]); return {
- url:'http://127.0.0.1:${server.port}/'+t.id,
- videoQuality:t.id==='fallback'?'1080p':q, headers:{Referer:'https://mv.test/'},
- mimeType:t.id==='manifest'?'application/vnd.apple.mpegurl':'video/mp4',
- availableVideoQualities:[{key:'1080p',label:'1080P'},{key:'4k',label:'4K'}] }; },
- getMediaSource: async(t,q) => ({url:'http://127.0.0.1:${server.port}/'+(t.id==='dash.m4s'?'audio.m4s':'song')}),
- calls:()=>calls};
-""");
+    await bridge.importPlugin(
+      'mv-download-fixture.js',
+      v2Fixture(
+        id: 'fixture.mvdownload',
+        capabilities: ['media.video', 'media.resolve', 'auth.status'],
+        metadata: {
+          'supportedVideoQualities': ['1080p', '4k'],
+        },
+        prelude: 'let calls=[];',
+        handlers:
+            """media:{video:async({entity:t,quality:q})=>{calls.push([t.id,q]);return {
+        url:'http://127.0.0.1:${server.port}/'+t.id,videoQuality:t.id==='fallback'?'1080p':q,
+        headers:{Referer:'https://mv.test/'},mimeType:t.id==='manifest'?'application/vnd.apple.mpegurl':'video/mp4',
+        availableVideoQualities:[{key:'1080p',label:'1080P'},{key:'4k',label:'4K'}]};},
+        resolve:async({entity:t})=>({url:'http://127.0.0.1:${server.port}/'+(t.id==='dash.m4s'?'audio.m4s':'song')})},
+        auth:{status:()=>calls}""",
+      ),
+    );
     final platform = bridge.pluginCatalog.single.id;
     Track track(String id) =>
         Track(platform: platform, id: id, title: id, raw: {'mv': id});
@@ -246,7 +255,7 @@ module.exports={platform:'MVDownloadFixture',version:'1',supportedVideoQualities
     final persisted = jsonDecode(prefs.getString('download.tasks.v1')!) as List;
     expect(persisted.where((e) => e['kind'] == 'video'), hasLength(7));
     expect(
-      (await bridge.callEntry(platform, 'calls', []) as List)
+      (await bridge.callEntry(platform, 'auth.status', [{}]) as List)
           .where((e) => e[0] == 'good')
           .map((e) => e[1])
           .toSet(),

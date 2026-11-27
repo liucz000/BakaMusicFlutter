@@ -94,15 +94,12 @@ void main() {
     await batch.commit(noResult: true);
     final bridge = RustBridge.instance;
     await bridge.importPlugin('large-playlist.js', '''
-function songs() {return Array.from({length:6000}, (_,i) => ({
-    id:i % 2 ? String(i) : i, title:'Song '+i, artist:'Artist '+i, duration:'3:42',
-    providerData:{fields:Array.from({length:16},(_,n)=>'field-'+i+'-'+n)}
-  }));}
-module.exports = {platform:'Large fixture',
- getMusicSheetInfo:async()=>({isEnd:true,
-   sheetItem:{title:'Remote 6000',worksNum:6000}, musicList:songs()}),
- importMusicSheet:async()=>({id:'large-import',title:'Imported 6000',musicList:songs()})
-};
+// @baka-provider 2
+function songs(offset,limit){return Array.from({length:Math.min(limit,6000-offset)},(_,n)=>{const i=offset+n;return {id:i%2?String(i):i,title:'Song '+i,artist:'Artist '+i,duration:222,providerData:{fields:Array.from({length:16},(_,n)=>'field-'+i+'-'+n)}};});}
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.large.fixture',sourceId:'large.v1',name:'Large fixture',author:'Fixture author',version:'2.0.0',capabilities:['collections.members','links.resolve']},handlers:{
+collections:{members:async({entity,cursor,limit})=>{const offset=cursor==null?0:Number(cursor);return {items:songs(offset,limit),nextCursor:offset+limit>=6000?null:String(offset+limit),total:6000,entity:{...entity,title:entity.id==='large-import'?'Imported 6000':'Remote 6000',worksNum:6000}};}},
+links:{resolve:async()=>({id:'large-import',type:'sheet',title:'Imported 6000'})}
+}};
 ''');
     remote = MusicEntity(
       platform: bridge.pluginCatalog.last.id,
@@ -144,8 +141,19 @@ module.exports = {platform:'Large fixture',
   test(
     '6000 remote songs retain metadata, pagination and provider IDs',
     () async {
-      final (entity, tracks, end) = await PluginDiscovery(RustBridge.instance)
-          .collection(remote, 1);
+      final discovery = PluginDiscovery(RustBridge.instance);
+      var entity = remote;
+      final tracks = <Track>[];
+      String? cursor;
+      bool end = false;
+      do {
+        final page = await discovery.collection(entity, cursor);
+        entity = page.$1;
+        tracks.addAll(page.$2);
+        end = page.$3;
+        cursor = page.$4;
+        expect(page.$2.length, lessThanOrEqualTo(100));
+      } while (cursor != null);
       expect(end, isTrue);
       expect(entity.id, 1);
       expect(entity.title, 'Remote 6000');
@@ -355,7 +363,7 @@ module.exports = {platform:'Large fixture',
       );
       await _measure(
         'remote 6000 run $run',
-        () => PluginDiscovery(bridge).collection(remote, 1),
+        () => PluginDiscovery(bridge).collection(remote, null),
       );
       await _measure(
         'custom sync 6000 run $run',

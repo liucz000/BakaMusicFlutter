@@ -28,7 +28,7 @@ struct Plugin {
 
 pub(super) fn command(engine: &BakaEngine, value: Value) -> Result<Value, String> {
     let input: Input = serde_json::from_value(value).map_err(|_| "cloud_backup_invalid_input")?;
-    let request = engine.lx_network.workspace.admit_platform(
+    let request = engine.plugin_network.workspace.admit_platform(
         NetworkCapability::CloudLibrary,
         input.workspace_permit.as_ref(),
     )?;
@@ -75,7 +75,7 @@ fn store(
     let schema: i64 = tx
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .map_err(|e| e.to_string())?;
-    if schema != 5 {
+    if schema != 6 {
         return Err("cloud_backup_incompatible_database".into());
     }
     let mut favorites = false;
@@ -176,11 +176,8 @@ fn identity(track: &Value) -> Result<(&str, String), String> {
         .as_str()
         .filter(|s| !s.is_empty() && s.chars().count() <= 512)
         .ok_or("cloud_backup_invalid_track")?;
-    let key = match &track["id"] {
-        Value::String(s) if !s.is_empty() && s.chars().count() <= 512 => s.clone(),
-        Value::Number(n) => n.to_string(),
-        _ => return Err("cloud_backup_invalid_track".into()),
-    };
+    let raw=baka_core::plugin_contract::EntityId::try_from(track["id"].clone()).map_err(|_|"cloud_backup_invalid_track")?;
+    let key=json!(["music",Value::from(raw)]).to_string();
     Ok((platform, key))
 }
 
@@ -191,7 +188,7 @@ mod tests {
     fn fixture() -> (tempfile::TempDir, Input) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("library.db");
-        Connection::open(&path).unwrap().execute_batch("PRAGMA user_version=5;
+        Connection::open(&path).unwrap().execute_batch("PRAGMA user_version=6;
             CREATE TABLE playlists(id TEXT PRIMARY KEY,platform TEXT,title TEXT,created_at INTEGER,sort INTEGER,metadata_json TEXT);
             CREATE TABLE playlist_tracks(rowid_index INTEGER PRIMARY KEY AUTOINCREMENT,playlist_id TEXT,platform TEXT,track_key TEXT,track_json TEXT,position INTEGER,manual INTEGER,source_keys TEXT,UNIQUE(playlist_id,platform,track_key));
             CREATE TABLE favorites(platform TEXT,track_key TEXT,track_json TEXT,added_at INTEGER,PRIMARY KEY(platform,track_key));

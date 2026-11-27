@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,12 +11,14 @@ void main() {
   test('native blank rows preserve interludes and timed word ends', () async {
     SharedPreferences.setMockInitialValues({});
     final bridge = await RustBridge.ensure({});
-    await bridge.importPlugin('blank-rows-fixture.js', '''
-module.exports = {
-  platform: 'BlankRowsFixture', version: '1.0',
-  getLyric: async track => ({rawLrc: track.lyric})
-};
-''');
+    await bridge.importPlugin(
+      'blank-rows-fixture.js',
+      v2Fixture(
+        id: 'fixture.blankrows',
+        capabilities: ['lyrics.get'],
+        handlers: 'lyrics:{get:async ({entity})=>({rawLrc:entity.lyric})}',
+      ),
+    );
     final platform = bridge.pluginCatalog.single.id;
     addTearDown(() => bridge.removePlugin(platform));
     const raw =

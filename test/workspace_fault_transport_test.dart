@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -46,20 +48,21 @@ void main() {
       });
       await workspace.unlock(confirmed: true);
       await workspace.switchMode(WorkspaceMode.online);
-      await bridge.importPlugin('fault-http.js', '''
-const axios = require('axios');
-module.exports = {
-  platform: 'Fault HTTP',
-  axios: async (url) => {
-    try { return (await axios.get(url)).data; }
-    catch (error) { return String(error); }
-  },
-  lx: async (url) => JSON.parse(await __baka.lx_http(1, JSON.stringify({
-    url, method:'get', headers:{}, body:null, body_hex:null,
-    form:null, form_data:null, timeout_ms:20000
-  }))).error
-};
-''', kind: 'native');
+      await bridge.importPlugin(
+        'fault-http.js',
+        v2Fixture(
+          id: 'fixture.faulthttp',
+          name: 'Fault HTTP',
+          capabilities: ['search', 'collections.get'],
+          handlers: """search: async ({url}, sdk) => {
+        const response = await sdk.http.request({url, responseType: 'text'});
+        return {items: [{id: 'reply', title: response.body}], nextCursor: null};
+      }, collections: {get: async ({url}, sdk) => {
+        const response = await sdk.http.request({url, responseType: 'bytes'});
+        return {id: 'reply', title: sdk.bytes.decode(response.body)};
+      }}""",
+        ),
+      );
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => server.close(force: true));
       final started = Completer<void>();
@@ -75,9 +78,11 @@ module.exports = {
       });
       final url = 'http://127.0.0.1:${server.port}/pending';
       Future<Object?> request(String entry) => bridge
-          .callEntry('Fault HTTP', entry, [url])
+          .callEntry('fixture.faulthttp', entry, [
+            {'url': url},
+          ])
           .timeout(const Duration(seconds: 5));
-      final requests = [request('axios'), request('lx')];
+      final requests = [request('search'), request('collections.get')];
       final cancelled = [
         for (final request in requests)
           expectLater(
@@ -103,7 +108,7 @@ module.exports = {
       expect(workspace.operational, isFalse);
       expect(workspace.nativeFaultConfirmed, isTrue);
       await Future.wait(cancelled);
-      for (final entry in ['axios', 'lx']) {
+      for (final entry in ['search', 'collections.get']) {
         await expectLater(
           request(entry),
           throwsA(

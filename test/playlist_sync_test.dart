@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -26,17 +28,22 @@ void main() {
     library = await LibraryService.open();
     db = await LibraryDb.open();
     bridge = await RustBridge.ensure({});
-    await bridge.importPlugin('sync.js', '''
-let snapshot = [{id:1},{id:2},{id:'2'}]; let calls = 0; let failing = false;
-module.exports={platform:'Sync fixture',version:'1',
-  setSnapshot: async value => {snapshot=value; failing=false;},
-  fail: async () => {failing=true;},
-  calls: async () => calls,
-  importMusicSheet: async input => {calls++; if(failing) throw Error('offline');
-    // Provider totals may include omitted/unavailable slots; snapshot is complete.
-    return {id:'fixture',title:'Imported',worksNum:snapshot.length+2,musicList:snapshot};}
-};
-''');
+    await bridge.importPlugin(
+      'sync.js',
+      v2Fixture(
+        id: 'fixture.sync',
+        capabilities: ['auth.status', 'links.resolve', 'collections.members'],
+        prelude: "let snapshot=[{id:1},{id:2},{id:'2'}],calls=0,failing=false;",
+        handlers: """auth:{status:async r=>{
+        if(r.operation==='set'){snapshot=r.items;failing=false;return null;}
+        if(r.operation==='fail'){failing=true;return null;}return calls;
+      }},links:{resolve:async()=>({id:'fixture',type:'sheet',title:'Imported'})},
+      collections:{members:async({cursor,limit})=>{if(failing)throw Error('offline');calls++;
+        const offset=cursor===null?0:Number(cursor),items=snapshot.slice(offset,offset+limit);
+        return {items,nextCursor:offset+items.length<snapshot.length?String(offset+items.length):null,total:snapshot.length,entity:{title:'Imported',worksNum:snapshot.length+2}};
+      }}""",
+      ),
+    );
     plugin = bridge.pluginCatalog.single.id;
     addTearDown(() async {
       await db.database.close();
@@ -56,10 +63,13 @@ module.exports={platform:'Sync fixture',version:'1',
     orderBy: 'position, rowid_index',
   );
   Future<void> snapshot(List<Object> ids) =>
-      bridge.callEntry(plugin, 'setSnapshot', [
-        [
-          for (final id in ids) {'id': id},
-        ],
+      bridge.callEntry(plugin, 'auth.status', [
+        {
+          'operation': 'set',
+          'items': [
+            for (final id in ids) {'id': id},
+          ],
+        },
       ]);
 
   test('native import/sync, manual pins, no-op deltas, failure, backup and deletion', () async {
@@ -73,10 +83,10 @@ module.exports={platform:'Sync fixture',version:'1',
       greaterThan((initial['musicList'] as List).length),
     );
     final id = await library.saveImportedPlaylist(initial);
-    expect((await rows(id)), hasLength(2));
-    expect((await rows(id)).map((r) => r['manual']), [0, 0]);
+    expect((await rows(id)), hasLength(3));
+    expect((await rows(id)).map((r) => r['manual']), [0, 0, 0]);
     await library.saveImportedPlaylist(initial);
-    expect((await rows(id)).map((r) => r['manual']), [0, 0]);
+    expect((await rows(id)).map((r) => r['manual']), [0, 0, 0]);
     final before = await rows(id);
     final noChange = await library.syncImportedPlaylist(id);
     expect(noChange['inserted'], isEmpty);
@@ -99,15 +109,18 @@ module.exports={platform:'Sync fixture',version:'1',
     final second = library.syncImportedPlaylist(id);
     expect(identical(first, second), isTrue);
     final result = await first;
-    expect(result['added'], 1);
-    expect(result['removed'], 1);
+    expect(result['added'], 2);
+    expect(result['removed'], 2);
     expect((await library.playlistTracks(id)).map((t) => t.id), [
       3,
+      '3',
       'manual',
       1,
     ]);
     final stable = await rows(id);
-    await bridge.callEntry(plugin, 'fail', []);
+    await bridge.callEntry(plugin, 'auth.status', [
+      {'operation': 'fail'},
+    ]);
     await expectLater(
       library.syncImportedPlaylist(id),
       throwsA(isA<RustBridgeException>()),
@@ -122,7 +135,7 @@ module.exports={platform:'Sync fixture',version:'1',
     expect(restored.canSync, isTrue);
     await snapshot([]);
     final empty = await library.syncImportedPlaylist(restored.id);
-    expect(empty['removed'], 1);
+    expect(empty['removed'], 2);
     expect((await library.playlistTracks(restored.id)).map((t) => t.id), [
       'manual',
       1,

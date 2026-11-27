@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,12 +13,14 @@ void main() {
     () async {
       SharedPreferences.setMockInitialValues({});
       final bridge = await RustBridge.ensure({});
-      await bridge.importPlugin('ttml-sidecar-fixture.js', '''
-module.exports = {
-  platform: 'TTMLSidecarFixture', version: '1.0',
-  getLyric: async track => ({rawLrc: track.lyric})
-};
-''');
+      await bridge.importPlugin(
+        'ttml-sidecar-fixture.js',
+        v2Fixture(
+          id: 'fixture.ttmlsidecar',
+          capabilities: ['lyrics.get'],
+          handlers: 'lyrics:{get:async ({entity})=>({rawLrc:entity.lyric,translation:entity.translation})}',
+        ),
+      );
       final platform = bridge.pluginCatalog.single.id;
       addTearDown(() => bridge.removePlugin(platform));
       const raw = '''<tt timing="Word"><head><metadata>

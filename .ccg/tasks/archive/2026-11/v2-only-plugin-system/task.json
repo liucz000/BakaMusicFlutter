@@ -1,0 +1,12 @@
+{
+  "id": "v2-only-plugin-system",
+  "title": "Replace legacy plugin system with canonical V2 provider and bound resolver architecture",
+  "status": "completed",
+  "complexity": "L+",
+  "risk": "high",
+  "domain": "plugins",
+  "currentPhase": "completed",
+  "nextAction": "Archived verified client V2-only cutover; independent LyraMesh pilot source alignment tracked there. No push/deployment or device verification. Download admission P0 deferred.",
+  "createdAt": "2026-11-27T13:09:18.714802+08:00",
+  "branch": "main"
+}

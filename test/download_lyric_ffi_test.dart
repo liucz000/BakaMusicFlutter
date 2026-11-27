@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -15,12 +17,14 @@ void main() {
     () async {
       SharedPreferences.setMockInitialValues({});
       final bridge = await RustBridge.ensure({});
-      await bridge.importPlugin('lyric-download-fixture.js', """
-module.exports = {
-  platform: 'DownloadFixture', version: '1.0',
-  getLyric: async t => ({rawLrc: t.lyric, translation: t.translation})
-};
-""");
+      await bridge.importPlugin(
+        'lyric-download-fixture.js',
+        v2Fixture(
+          id: 'fixture.downloadlyric',
+          capabilities: ['lyrics.get'],
+          handlers: 'lyrics:{get:async ({entity})=>({rawLrc:entity.lyric,translation:entity.translation})}',
+        ),
+      );
       final platform = bridge.pluginCatalog.single.id;
       addTearDown(() => bridge.removePlugin(platform));
       final directory = await Directory.systemTemp.createTemp(

@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -61,13 +63,15 @@ void main() {
         );
         await app.runtime.unlock(confirmed: true);
         await app.runtime.switchMode(WorkspaceMode.online);
-        await bridge.importPlugin('details.js', """
-let n=0;
-module.exports={platform:'Details',count:async()=>n,
- getArtistWorks:async(artist,page,type)=>{n++;return {isEnd:true,data:type==='album'
- ?[{id:10,title:'Remote album',artist:'Fixture'}]
- :[{id:1,title:'Remote song',artist:'Fixture'}]}}};
-""");
+        await bridge.importPlugin(
+          'details.js',
+          v2Fixture(
+            id: 'fixture.details',
+            capabilities: ['collections.members', 'auth.status'],
+            prelude: 'let n=0;',
+            handlers: """auth:{status:async()=>n},collections:{members:async({kind})=>{n++;return {items:kind==='album'?[{id:10,title:'Remote album',artist:'Fixture'}]:[{id:1,title:'Remote song',artist:'Fixture'}],nextCursor:null};}}""",
+          ),
+        );
       });
       addTearDown(() async {
         if (app.runtime.operational) await app.close();
@@ -103,7 +107,7 @@ module.exports={platform:'Details',count:async()=>n,
               children: [
                 const CollectionPage(
                   entity: MusicEntity(
-                    platform: 'Details',
+                    platform: 'fixture.details',
                     kind: SearchKind.artist,
                     raw: {'id': 1, 'title': 'Remote artist'},
                   ),
@@ -178,7 +182,7 @@ module.exports={platform:'Details',count:async()=>n,
       expect(collection('Local list').tracks.length, 2);
       await drive(
         library.toggleFavorite(
-          Track(platform: 'Details', id: 3, title: 'Favorite fixture'),
+          Track(platform: 'fixture.details', id: 3, title: 'Favorite fixture'),
         ),
       );
       tab.value = 1;
@@ -191,10 +195,15 @@ module.exports={platform:'Details',count:async()=>n,
       await settle();
       expect(favorites(), '1 首');
       expect(collection('Remote artist').tracks.single.title, 'Remote song');
-      var count = await drive(bridge.callEntry('Details', 'count', []));
+      var count = await drive(
+        bridge.callEntry('fixture.details', 'auth.status', [{}]),
+      );
       release.complete();
       await settle();
-      expect(await drive(bridge.callEntry('Details', 'count', [])), count);
+      expect(
+        await drive(bridge.callEntry('fixture.details', 'auth.status', [{}])),
+        count,
+      );
       collection('Remote artist').onSearch!();
       await tester.pump();
       await tester.enterText(find.byType(TextField), 'retained filter');
@@ -210,10 +219,15 @@ module.exports={platform:'Details',count:async()=>n,
       await drive(app.runtime.switchMode(WorkspaceMode.online));
       await settle();
       expect(find.text('Remote album'), findsOneWidget);
-      count = await drive(bridge.callEntry('Details', 'count', []));
+      count = await drive(
+        bridge.callEntry('fixture.details', 'auth.status', [{}]),
+      );
       release.complete();
       await settle();
-      expect(await drive(bridge.callEntry('Details', 'count', [])), count);
+      expect(
+        await drive(bridge.callEntry('fixture.details', 'auth.status', [{}])),
+        count,
+      );
       tester
           .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
           .onSelectionChanged!({false});

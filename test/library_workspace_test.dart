@@ -52,7 +52,8 @@ void main() {
     await LibraryService.open();
     final bridge = await RustBridge.ensure({});
     await bridge.importPlugin('workspace-fixture.js', r'''
-module.exports={platform:'fixture',getMvSource:async()=>{throw Error('Navigation fixture has no video stream')}};
+// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.workspace.fixture',sourceId:'workspace.v1',name:'fixture',author:'Fixture author',version:'2.0.0',capabilities:['media.video']},handlers:{media:{video:async()=>{throw Error('Navigation fixture has no video stream')}}}};
 ''');
     audio = ControlledAudioPlayer();
     audio.loaded.complete(const Duration(minutes: 3));
@@ -65,7 +66,7 @@ module.exports={platform:'fixture',getMvSource:async()=>{throw Error('Navigation
       List.generate(
         3000,
         (i) => Track(
-          platform: 'fixture',
+          platform: 'test.workspace.fixture',
           id: i,
           title: 'Song $i',
           artists: ['Artist'],
@@ -78,7 +79,11 @@ module.exports={platform:'fixture',getMvSource:async()=>{throw Error('Navigation
     editId = await library.createPlaylist('Editable collection');
     await library.addToPlaylist(
       editId,
-      Track(platform: 'fixture', id: 3001, title: 'Editable song'),
+      Track(
+        platform: 'test.workspace.fixture',
+        id: 3001,
+        title: 'Editable song',
+      ),
     );
   });
   tearDownAll(() async {
@@ -176,7 +181,7 @@ module.exports={platform:'fixture',getMvSource:async()=>{throw Error('Navigation
     (tester) async {
       addTearDown(tester.view.reset);
       PlayerService.instance.currentTrack.value = Track(
-        platform: 'fixture',
+        platform: 'test.workspace.fixture',
         id: 0,
         title: 'Song 0',
       );
@@ -300,7 +305,7 @@ module.exports={platform:'fixture',getMvSource:async()=>{throw Error('Navigation
           await open(tester, editId);
           final detail = tester.state(find.byType(CollectionPage));
           PlayerService.instance.currentTrack.value = Track(
-            platform: 'fixture',
+            platform: 'test.workspace.fixture',
             id: 3001,
             title: 'Editable song',
           );
@@ -399,7 +404,7 @@ module.exports={platform:'fixture',getMvSource:async()=>{throw Error('Navigation
         showTrackActions(
           context,
           Track(
-            platform: 'fixture',
+            platform: 'test.workspace.fixture',
             id: 'mv',
             title: 'MV navigation',
             raw: {'mvId': 'navigation'},

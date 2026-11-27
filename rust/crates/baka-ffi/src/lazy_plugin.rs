@@ -33,22 +33,16 @@ fn fingerprint(source: &PendingPlugin, metadata: &Value) -> String {
 }
 
 pub(super) fn snapshot(source: &PendingPlugin, metadata: &Value) -> String {
-    json!({"version":1,"digest":fingerprint(source, metadata),"metadata":metadata}).to_string()
+    json!({"version":2,"digest":fingerprint(source, metadata),"metadata":metadata}).to_string()
 }
 
 pub(super) fn cached_metadata(source: &PendingPlugin) -> Option<Value> {
     let cached: Value = serde_json::from_str(source.snapshot.as_deref()?).ok()?;
     let metadata = &cached["metadata"];
-    if cached["version"] != 1
+    if cached["version"] != 2
         || !metadata.is_object()
         || metadata["id"] != source.id
         || metadata["srcUrl"] != source.src_url
-        || !matches!(metadata["kind"].as_str(), Some("native" | "lx"))
-        || (source.requested_kind != "auto" && metadata["kind"] != source.requested_kind)
-        || metadata["platform"]
-            .as_str()
-            .is_none_or(|s| s.trim().is_empty())
-        || !metadata["methods"].is_array()
         || !valid_v2_metadata(metadata)
         || cached["digest"].as_str()? != fingerprint(source, metadata)
     {
@@ -58,33 +52,15 @@ pub(super) fn cached_metadata(source: &PendingPlugin) -> Option<Value> {
 }
 
 fn valid_v2_metadata(metadata: &Value) -> bool {
-    if metadata["apiVersion"] != 2 {
-        return metadata["manifest"]["apiVersion"] != 2;
-    }
-    let manifest = &metadata["manifest"];
-    metadata["kind"] == "native"
-        && manifest["apiVersion"] == 2
-        && manifest["id"]
-            .as_str()
-            .is_some_and(|id| !id.trim().is_empty())
-        && manifest["name"]
-            .as_str()
-            .is_some_and(|name| !name.trim().is_empty())
-        && metadata["platform"] == manifest["id"]
-        && metadata["providerId"] == manifest["id"]
-        && metadata["displayName"] == manifest["name"]
-        && metadata["version"] == manifest["version"]
-        && metadata["capabilities"] == manifest["capabilities"]
-        && manifest["capabilities"]
-            .as_array()
-            .is_some_and(|items| items.iter().all(Value::is_string))
+    let Ok(manifest)=baka_core::plugin_contract::PackageManifest::from_value(metadata["manifest"].clone()) else {return false};
+    let value: Value=manifest.clone().into();
+    metadata["id"]==manifest.id() && metadata["displayName"]==manifest.name()
+        && value.as_object().unwrap().iter().all(|(key,value)|metadata.get(key)==Some(value))
 }
 
 impl RegisteredPlugin {
     pub fn task_source(&self) -> PendingPlugin {
-        let mut source = self.source.clone();
-        source.requested_kind = self.metadata["kind"].as_str().unwrap_or("auto").to_owned();
-        source
+        self.source.clone()
     }
     pub fn ready(
         host: Arc<PluginHost>,
@@ -134,6 +110,7 @@ impl RegisteredPlugin {
     pub fn publish<T>(&self, action: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
         self.lease.publish(action)
     }
+    #[cfg(test)]
     pub fn ready_host(&self) -> Option<Arc<PluginHost>> {
         if !self.lease.is_active() {
             return None;
@@ -157,10 +134,9 @@ impl RegisteredPlugin {
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         let source = &slot.source;
                         slot.lease.publish(|| Ok(()))?;
-                        let (host, _) = load_host(
+                        let host = load_host(
                             &rt,
                             &source.id,
-                            &source.requested_kind,
                             &source.source,
                             &source.src_url,
                             &source.variables,
@@ -213,9 +189,8 @@ mod tests {
             registry: Arc::new(super::super::plugin_lifecycle::Owner::default()),
             lease: None,
             network: Default::default(),
-            id: "test".into(),
-            requested_kind: "native".into(),
-            source: "let n=0; module.exports={platform:'Test',search:async()=>++n}".into(),
+            id: "org.example.fixture".into(),
+            source: "// @baka-provider 2\nlet n=0;module.exports={manifest:{apiVersion:2,kind:'provider',author:'Fixture',sourceId:'fixture.v1',id:'org.example.fixture',name:'Fixture',version:'1.0.0',capabilities:['media.resolve']},handlers:{media:{resolve:async()=>++n}}}".into(),
             src_url: "".into(),
             variables: "{}".into(),
             storage_root: None,
@@ -238,7 +213,7 @@ mod tests {
                 0 => changed.source.push(' '),
                 1 => changed.variables = r#"{"key":"new"}"#.into(),
                 2 => changed.id.push('2'),
-                3 => changed.requested_kind = "lx".into(),
+                3 => changed.id = "test.changed".into(),
                 4 => changed.src_url.push('x'),
                 5 => changed.snapshot = Some("broken".into()),
                 _ => {
@@ -274,20 +249,33 @@ mod tests {
             assert!(Arc::ptr_eq(host, &hosts[0]));
         }
         assert_eq!(loaded.host.state()["state"], "ready");
-        assert_eq!(rt.block_on(hosts[0].call_entry("search", &[])).unwrap(), 1);
-        assert_eq!(rt.block_on(hosts[1].call_entry("search", &[])).unwrap(), 2);
+        assert_eq!(
+            rt.block_on(hosts[0].call_entry("media.resolve", &[json!({})]))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            rt.block_on(hosts[1].call_entry("media.resolve", &[json!({})]))
+                .unwrap(),
+            2
+        );
         // A replacement owns a separate generation; old in-flight work stays valid.
         let replacement = load_pending(&rt, &p, true).unwrap();
         assert_eq!(replacement.host.state()["state"], "pending");
-        assert_eq!(rt.block_on(hosts[0].call_entry("search", &[])).unwrap(), 3);
+        assert_eq!(
+            rt.block_on(hosts[0].call_entry("media.resolve", &[json!({})]))
+                .unwrap(),
+            3
+        );
     }
     #[test]
     fn initialization_error_is_shared_until_reload() {
         let rt = runtime();
         let mut p = source();
-        p.source = "throw new Error('init failure')".into();
-        let metadata =
-            json!({"id":"test","platform":"Test","srcUrl":"","kind":"native","methods":[]});
+        p.source = "// @baka-provider 2\nthrow new Error('init failure')".into();
+        let good = load_pending(&rt, &source(), false).unwrap();
+        let mut metadata = good.metadata.clone();
+        metadata.as_object_mut().unwrap().remove("_lazySnapshot");
         p.snapshot = Some(snapshot(&p, &metadata));
         let slot = load_pending(&rt, &p, true).unwrap().host;
         let a = rt.block_on(slot.get(rt.clone())).err().unwrap();
@@ -299,26 +287,17 @@ mod tests {
         assert_eq!(repaired.host.state()["state"], "ready");
     }
     #[test]
-    fn lx_snapshot_restore_and_first_media_call() {
+    fn provider_snapshot_restore_and_first_canonical_call() {
         let rt = runtime();
-        let mut p = source();
-        p.requested_kind = "lx".into();
-        p.source = "const {EVENT_NAMES,on,send}=globalThis.lx;on(EVENT_NAMES.request,async()=> 'https://example.test/a');send(EVENT_NAMES.inited,{sources:{kg:{actions:['musicUrl'],qualitys:['128k']}}});".into();
-        let p = prepared(&rt, p);
+        let p = prepared(&rt, source());
         let loaded = load_pending(&rt, &p, true).unwrap();
         assert_eq!(loaded.host.state()["state"], "pending");
         let host = rt.block_on(loaded.host.get(rt.clone())).unwrap();
-        let value = rt
-            .block_on(host.call_entry(
-                "getMediaSource",
-                &[
-                    json!({"source":"kg","id":"1","hash":"abc"}),
-                    json!("128k"),
-                    json!("kg"),
-                ],
-            ))
-            .unwrap();
-        assert!(value.to_string().contains("https://example.test/a"));
+        assert_eq!(
+            rt.block_on(host.call_entry("media.resolve", &[json!({})]))
+                .unwrap(),
+            1
+        );
     }
 
     #[test]
@@ -330,11 +309,19 @@ mod tests {
         drop(old);
         let replacement = load_pending(&rt, &p, true).unwrap();
         let host = rt.block_on(inflight.get(rt.clone())).unwrap();
-        assert_eq!(rt.block_on(host.call_entry("search", &[])).unwrap(), 1);
+        assert_eq!(
+            rt.block_on(host.call_entry("media.resolve", &[json!({})]))
+                .unwrap(),
+            1
+        );
         assert_eq!(replacement.host.state()["state"], "pending");
         let new_host = rt.block_on(replacement.host.get(rt.clone())).unwrap();
         assert!(!Arc::ptr_eq(&host, &new_host));
-        assert_eq!(rt.block_on(new_host.call_entry("search", &[])).unwrap(), 1);
+        assert_eq!(
+            rt.block_on(new_host.call_entry("media.resolve", &[json!({})]))
+                .unwrap(),
+            1
+        );
     }
 
     #[test]
@@ -360,18 +347,14 @@ mod tests {
     #[test]
     fn v2_snapshot_rejects_inconsistent_manifest_even_with_matching_digest() {
         let mut p = source();
-        let metadata = json!({
-            "id":"test", "srcUrl":"", "kind":"native", "methods":["search"],
-            "apiVersion":2, "platform":"example.provider", "providerId":"example.provider",
-            "displayName":"Example", "version":"1.0.0", "capabilities":["search"],
-            "manifest":{"apiVersion":2,"id":"example.provider","name":"Example","version":"1.0.0","capabilities":["search"]}
-        });
+        let rt = runtime();
+        let loaded = load_pending(&rt, &p, false).unwrap();
+        let mut metadata = loaded.metadata.clone();
+        metadata.as_object_mut().unwrap().remove("_lazySnapshot");
         p.snapshot = Some(snapshot(&p, &metadata));
         assert!(cached_metadata(&p).is_some());
         for field in [
             "apiVersion",
-            "platform",
-            "providerId",
             "displayName",
             "version",
             "capabilities",

@@ -103,7 +103,7 @@ impl Playback {
 }
 
 pub fn progress(engine: &BakaEngine, input: &Value) -> Value {
-    if !engine.lx_network.workspace.allowed() {
+    if !engine.plugin_network.workspace.allowed() {
         return Value::Null;
     }
     let remaining =
@@ -122,7 +122,7 @@ pub fn progress(engine: &BakaEngine, input: &Value) -> Value {
     if next["platform"] == "__local_library__" {
         return Value::Null;
     }
-    let request = json!({"track":next["raw"],"platform":next["platform"],"preferred":input["preferred"],"lx":input["lx"],"token":token,"prefetch":true,"fallback":true,"softwareFlac":input["softwareFlac"]});
+    let request = json!({"track":next["raw"],"platform":next["platform"],"preferred":input["preferred"],"token":token,"prefetch":true,"softwareFlac":input["softwareFlac"]});
     let key = request.to_string();
     let mut previous = engine
         .playback
@@ -158,36 +158,8 @@ fn remember(cache: &Mutex<HashMap<String, Cached>>, key: String, value: Value) {
         },
     );
 }
-fn text(value: &Value) -> String {
-    value.as_str().map(str::to_owned).unwrap_or_else(|| {
-        if value.is_null() {
-            String::new()
-        } else {
-            value.to_string()
-        }
-    })
-}
-fn source_code(name: &str) -> Option<&'static str> {
-    match name.trim().to_lowercase().as_str() {
-        "qq音乐" => Some("tx"),
-        "网易云音乐" => Some("wy"),
-        "酷狗音乐" => Some("kg"),
-        "酷我音乐" => Some("kw"),
-        "咪咕音乐" => Some("mg"),
-        _ => None,
-    }
-}
-fn plugin<'a>(catalog: &'a [Value], platform: &str) -> Option<&'a Value> {
-    catalog
-        .iter()
-        .find(|p| p["id"] == platform || p["platform"] == platform)
-        .or_else(|| {
-            catalog.iter().find(|p| {
-                p["kind"] != "lx"
-                    && source_code(platform).is_some()
-                    && source_code(platform) == source_code(p["platform"].as_str().unwrap_or(""))
-            })
-        })
+fn plugin<'a>(catalog: &'a [Value], id: &str) -> Option<&'a Value> {
+    catalog.iter().find(|p| p["id"] == id)
 }
 fn strings(value: &Value) -> Vec<String> {
     value
@@ -208,15 +180,7 @@ fn ladder(preferred: &str) -> Vec<String> {
             .collect(),
     }
 }
-fn qualities(
-    track: &Value,
-    provider: &Value,
-    lx: Option<(&Value, &str)>,
-    preferred: &str,
-) -> Vec<String> {
-    if let Some((lx, source)) = lx {
-        return strings(&lx["sources"][source]["qualities"]);
-    }
+fn qualities(track: &Value, provider: &Value, preferred: &str) -> Vec<String> {
     let supported = strings(&provider["supportedQualities"]);
     let mut available: Vec<_> = track["qualities"]
         .as_object()
@@ -242,49 +206,11 @@ fn qualities(
     }
     supported
 }
-fn duration(track: &Value) -> Option<f64> {
-    baka_core::duration_ms_from_metadata(track).map(|milliseconds| milliseconds as f64)
-}
-fn same_song(a: &Value, b: &Value) -> bool {
-    match (duration(a), duration(b)) {
-        (Some(a), Some(b)) => (a - b).abs() <= 10000.,
-        _ => true,
-    }
-}
-fn artist_name(v: &Value) -> String {
-    if let Some(a) = v.as_array() {
-        return a.first().map(artist_name).unwrap_or_default();
-    }
-    if v.is_object() {
-        return text(
-            v.get("name")
-                .or_else(|| v.get("artistName"))
-                .or_else(|| v.get("singerName"))
-                .unwrap_or(&Value::Null),
-        );
-    }
-    text(v)
-}
-fn keyword(track: &Value) -> String {
-    let title = text(
-        track
-            .get("title")
-            .or_else(|| track.get("name"))
-            .unwrap_or(&Value::Null),
-    );
-    let artist = ["artists", "singerList", "artist"]
-        .iter()
-        .map(|key| artist_name(&track[*key]))
-        .find(|s| !s.is_empty())
-        .unwrap_or_default();
-    format!("{title} {artist}").trim().to_owned()
-}
-
 struct Request<'a> {
     engine: &'a BakaEngine,
     hosts: HashMap<String, Arc<RegisteredPlugin>>,
     catalog: Vec<Value>,
-    lx: Option<String>,
+    bindings: Vec<baka_core::plugin_contract::ResolverBinding>,
     preferred: String,
     software_flac: bool,
     guard: WorkspaceRequestGuard,
@@ -314,38 +240,6 @@ impl Request<'_> {
         self.timings.push(timing);
     }
 
-    async fn call(
-        &mut self,
-        provider: &Value,
-        entry: &str,
-        args: &[Value],
-        budget: Duration,
-    ) -> Result<Value, String> {
-        let id = provider["id"].as_str().ok_or("missing provider ID")?;
-        let host = self.hosts.get(id).ok_or("provider was removed")?;
-        let started = Instant::now();
-        let result = async {
-            let host = tokio::time::timeout(budget, host.get(self.engine.rt.clone()))
-                .await
-                .map_err(|_| format!("{entry} initialization timed out"))??;
-            if entry == "getMediaSource" && provider["kind"] == "lx" {
-                return host
-                    .resolve_lx_media_with_source_budget(args, budget)
-                    .await
-                    .map_err(|e| e.to_string());
-            }
-            tokio::time::timeout(
-                budget.saturating_sub(started.elapsed()),
-                host.call_entry(entry, args),
-            )
-            .await
-            .map_err(|_| format!("{entry} timed out"))?
-            .map_err(|e| e.to_string())
-        }
-        .await;
-        self.record_timing(json!({"stage":entry,"provider":id,"ms":started.elapsed().as_millis(),"ok":result.is_ok()}));
-        result
-    }
     async fn try_track(&mut self, provider: &Value, raw: &Value) -> Result<Value, String> {
         // Start details alongside URL work, never ahead of lyrics or as a
         // prerequisite for a playable search result. Some providers need a
@@ -393,48 +287,34 @@ impl Request<'_> {
         // Metadata is fetched independently by the playback UI. URL providers,
         // including LX routes, receive the original track without waiting for it.
         let track = raw.clone();
-        let lx = self
-            .lx
-            .as_deref()
-            .and_then(|id| plugin(&self.catalog, id))
-            .cloned();
-        let code = source_code(provider["platform"].as_str().unwrap_or(""));
-        let route = lx
-            .as_ref()
-            .zip(code)
-            .filter(|(lx, code)| lx["kind"] == "lx" && lx["sources"][*code].is_object());
-        let allowed = qualities(&track, provider, route, &self.preferred);
+        let allowed = qualities(&track, provider, &self.preferred);
         let mut last = "no supported quality at or below preference".to_owned();
         for quality in ladder(&self.preferred)
             .into_iter()
             .filter(|q| allowed.is_empty() || allowed.contains(q))
         {
-            let mut args = vec![track.clone(), json!(quality)];
-            let target = if let Some((lx, code)) = route {
-                args.push(json!(code));
-                lx
-            } else {
-                provider
-            };
-            match self
-                .call(target, "getMediaSource", &args, MEDIA_BUDGET)
-                .await
-            {
-                Ok(source) => {
+            let request = json!({"entity":track,"quality":quality});
+            let started = Instant::now();
+            let result = super::plugin_media::resolve_media(
+                self.engine,
+                &self.hosts,
+                &self.bindings,
+                provider["id"].as_str().ok_or("missing provider id")?,
+                &request,
+                MEDIA_BUDGET,
+                &self.guard,
+            )
+            .await;
+            self.record_timing(json!({"stage":"media.resolve","ms":started.elapsed().as_millis(),"ok":result.is_ok()}));
+            match result {
+                Ok((source, target, args)) => {
                     let source = if baka_proxy::apple::is_source(&source) {
-                        let Some(slot) = target["id"]
-                            .as_str()
-                            .and_then(|id| self.hosts.get(id))
-                            .cloned()
-                        else {
-                            last = "Apple Music provider is unavailable".into();
-                            continue;
-                        };
+                        let slot = target.clone();
                         match super::apple_playback::resolve(
                             self.engine,
                             slot,
                             source,
-                            &args,
+                            &[args],
                             &self.guard,
                         )
                         .await
@@ -497,8 +377,8 @@ impl Request<'_> {
                             }
                             return Ok(
                                 json!({"source":source,"quality":actual_quality,"requestedQuality":quality,
-                                    "providerKind":if route.is_some() { "lx" } else { "native" },
-                                    "track":track,"platform":provider["platform"]}),
+                                    "providerKind":target.metadata["kind"],
+                                    "track":track,"platform":provider["id"]}),
                             );
                         }
                         Err(e) => last = e,
@@ -513,60 +393,12 @@ impl Request<'_> {
         &mut self,
         platform: &str,
         track: &Value,
-        fallback: bool,
+        _fallback: bool,
     ) -> Result<Value, String> {
-        let provider = plugin(&self.catalog, platform).cloned().unwrap_or_else(|| {
-            // Imported tracks may outlive their original plugin. A selected LX
-            // source or another search provider can still make them playable.
-            json!({"id":platform,"platform":platform,"methods":[],"supportedQualities":[]})
-        });
-        let first_error = match self.try_track(&provider, track).await {
-            Ok(result) => return Ok(result),
-            Err(e) => e,
-        };
-        if !fallback {
-            return Err(first_error);
-        }
-        let query = keyword(track);
-        if query.is_empty() {
-            return Err(first_error);
-        }
-        let candidates: Vec<_> = self
-            .catalog
-            .iter()
-            .filter(|p| {
-                p["id"] != provider["id"]
-                    && p["kind"] != "lx"
-                    && strings(&p["methods"]).iter().any(|m| m == "search")
-            })
+        let provider = plugin(&self.catalog, platform)
             .cloned()
-            .collect();
-        for other in candidates {
-            let Ok(result) = self
-                .call(
-                    &other,
-                    "search",
-                    &[json!(query), json!(1), json!("music")],
-                    ATTEMPT_BUDGET,
-                )
-                .await
-            else {
-                continue;
-            };
-            if let Some(tracks) = result["data"].as_array() {
-                for candidate in tracks
-                    .iter()
-                    .filter(|v| v.is_object())
-                    .take(3)
-                    .filter(|v| same_song(track, v))
-                {
-                    if let Ok(result) = self.try_track(&other, candidate).await {
-                        return Ok(result);
-                    }
-                }
-            }
-        }
-        Err(format!("All playback sources failed: {first_error}"))
+            .ok_or("provider is unavailable")?;
+        self.try_track(&provider, track).await
     }
 }
 
@@ -581,7 +413,7 @@ pub async fn resolve(engine: &BakaEngine, args: &[Value]) -> Result<Value, Strin
         .transpose()
         .map_err(|_| "playback_invalid_permit")?;
     let admission = engine
-        .lx_network
+        .plugin_network
         .workspace
         .admit_platform(NetworkCapability::Stream, permit.as_ref())?;
     let guard = admission.guard();
@@ -610,7 +442,7 @@ async fn resolve_admitted(
     }
     let preferred = input["preferred"].as_str().unwrap_or("master");
     let token = input["token"].as_u64();
-    let (hosts, catalog, revision) = {
+    let (hosts, catalog, bindings, revision) = {
         // Registry replacement is atomic; never hold this guard across I/O.
         let _registry = engine.operation.lock().unwrap_or_else(|p| p.into_inner());
         (
@@ -621,6 +453,11 @@ async fn resolve_admitted(
                 .clone(),
             engine
                 .catalog
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone(),
+            engine
+                .bindings
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .clone(),
@@ -637,8 +474,7 @@ async fn resolve_admitted(
         platform,
         track,
         preferred,
-        input["lx"],
-        input["fallback"],
+        input["fallback"] != false,
         input["softwareFlac"]
     ])
     .to_string();
@@ -662,7 +498,7 @@ async fn resolve_admitted(
         engine,
         hosts,
         catalog,
-        lx: input["lx"].as_str().map(str::to_owned),
+        bindings,
         preferred: preferred.to_owned(),
         software_flac: input["softwareFlac"] == true,
         guard: guard.clone(),
@@ -706,66 +542,34 @@ mod tests {
             ladder("atmos_pro")[..3],
             ["atmos_pro", "atmos_plus", "atmos"]
         );
-        assert!(same_song(
-            &json!({"duration":240}),
-            &json!({"durationMs":250000})
-        ));
-        assert!(!same_song(
-            &json!({"duration":240}),
-            &json!({"duration_ms":250001})
-        ));
-        assert!(same_song(&json!({}), &json!({"duration":800})));
-        assert!(same_song(
-            &json!({"duration":"04:00"}),
-            &json!({"interval":240})
-        ));
-        assert!(!same_song(
-            &json!({"duration":"04:00"}),
-            &json!({"interval":300})
-        ));
-        assert!(same_song(
-            &json!({"duration":10800}),
-            &json!({"duration_ms":10800000})
-        ));
-        assert_eq!(
-            keyword(&json!({"name":"Song","artists":[{"name":"Singer"}]})),
-            "Song Singer"
-        );
     }
     #[test]
-    fn lx_routing_and_quality_metadata() {
-        let p = json!({"id":"native-id","platform":"QQ音乐","supportedQualities":["flac","128k"]});
-        assert_eq!(plugin(std::slice::from_ref(&p), "QQ音乐"), Some(&p));
-        assert_eq!(plugin(std::slice::from_ref(&p), "qq音乐"), Some(&p));
-        assert_eq!(plugin(std::slice::from_ref(&p), "qq"), None);
-        assert_eq!(source_code("QQ音乐"), Some("tx"));
-        assert_eq!(source_code("网易云音乐"), Some("wy"));
-        assert_eq!(source_code("酷狗音乐"), Some("kg"));
-        assert_eq!(source_code("酷我音乐"), Some("kw"));
-        assert_eq!(source_code("咪咕音乐"), Some("mg"));
-        assert_eq!(source_code("qq"), None);
-        assert_eq!(source_code("网易云"), None);
-        assert_eq!(source_code("酷狗"), None);
-        assert_eq!(source_code("卍-QQ"), None);
-        let lx = json!({"sources":{"tx":{"qualities":["320k"]}}});
+    fn exact_routing_and_quality_metadata() {
+        let p = json!({"id":"org.bakamusic.qq","displayName":"QQ音乐","supportedQualities":["flac","128k"]});
         assert_eq!(
-            qualities(
-                &json!({"qualities":{"master":{}}}),
-                &p,
-                Some((&lx, "tx")),
-                "master"
-            ),
-            ["320k"]
+            plugin(std::slice::from_ref(&p), "org.bakamusic.qq"),
+            Some(&p)
         );
+        for unrelated in [
+            "QQ音乐",
+            "qq音乐",
+            "qq",
+            "网易云音乐",
+            "酷狗音乐",
+            "酷我音乐",
+            "咪咕音乐",
+            "卍-QQ",
+        ] {
+            assert_eq!(plugin(std::slice::from_ref(&p), unrelated), None);
+        }
         assert_eq!(
-            qualities(&json!({"source":{"hires":{"size":42}}}), &p, None, "hires"),
+            qualities(&json!({"source":{"hires":{"size":42}}}), &p, "hires"),
             ["hires"]
         );
         assert_eq!(
             qualities(
                 &json!({"source":{"128k":{"url":"https://example.test/audio"}}}),
                 &p,
-                None,
                 "flac"
             ),
             ["128k", "flac"]

@@ -145,7 +145,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late _PlayingAudioPlayer audio;
   final track = Track(
-    platform: 'Player landscape fixture',
+    platform: 'test.player.landscape',
     id: 1,
     title: 'Long track title / 横屏测试歌曲标题',
     artists: ['Long artist / 演唱者'],
@@ -187,19 +187,15 @@ void main() {
     await LibraryService.open();
     final bridge = await RustBridge.ensure({});
     await bridge.importPlugin('player-landscape-fixture.js', r'''
-module.exports={platform:'Player landscape fixture',
-getMediaSource:async()=>({url:'https://example.test/player-controls.mp3'}),
-getAlbumInfo:async(a)=>{
-  if(a.id!=='album-10'||a.albumMID!=='album-mid') throw Error('wrong album');
-  return {isEnd:true,musicList:[{id:20,title:'Album member',artist:'Artist A'}]};
-},
-getArtistWorks:async(a)=>{
-  if(!['artist-a','artist-b'].includes(a.id)) throw Error('wrong artist');
-  if(a.id==='artist-a'&&a.singerMID!=='singer-mid-a') throw Error('lost mid');
-  return {isEnd:true,data:[{id:21,title:'Works by '+a.name,artist:a.name}]};
-},
-getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
-'[00:'+String(i).padStart(2,'0')+'.00]Line '+i+' — landscape lyrics').join('\n')})};
+// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.player.landscape',sourceId:'player.v1',name:'Player landscape fixture',author:'Fixture author',version:'2.0.0',capabilities:['media.resolve','collections.members','lyrics.get']},handlers:{
+media:{resolve:async()=>({url:'https://example.test/player-controls.mp3'})},
+collections:{members:async({entity:a})=>{
+ if(a.type==='album'){if(a.id!=='album-10'||a.albumMID!=='album-mid')throw Error('wrong album');return {items:[{id:20,title:'Album member',artist:'Artist A'}],nextCursor:null};}
+ if(!['artist-a','artist-b'].includes(a.id))throw Error('wrong artist');if(a.id==='artist-a'&&a.singerMID!=='singer-mid-a')throw Error('lost mid');return {items:[{id:21,title:'Works by '+a.name,artist:a.name}],nextCursor:null};
+}},
+lyrics:{get:async({entity:track})=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>'[00:'+String(i).padStart(2,'0')+'.00]Line '+i+' — landscape lyrics').join('\n')})}
+}};
 ''');
     audio = _PlayingAudioPlayer();
     audio.loaded.complete(const Duration(minutes: 3));

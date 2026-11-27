@@ -82,7 +82,7 @@ manifest: {
 
 ## API 与分页
 
-现有能力分组继续适用，完整请求、结果和通用 SDK 见 [过渡实现规格的能力表](SPEC.md#4-complete-capability-map)及 [types.d.ts](../../../plugins/v2/types.d.ts)。新增 `media.prepare` 是 provider 到 resolver 的协议准备步骤，不是新的客户端平台适配表。
+现有能力分组继续适用，完整请求、结果和通用 SDK 见 [实现规格的能力表](SPEC.md#4-complete-capability-map)及 [types.d.ts](../../../plugins/v2/types.d.ts)。新增 `media.prepare` 是 provider 到 resolver 的协议准备步骤，不是新的客户端平台适配表。
 
 最终只保留命名能力和请求对象；删除 `getMediaSource/getArtistWorks/getMusicSheetInfo` 等位置参数入口以及页码到游标转换层。页面直接传递不透明 `cursor`，从 `null` 开始，返回 `{items,nextCursor,total?}`。普通浏览只加载有限一页；明确的完整导入必须遍历并校验游标、总数和版本，成功后原子提交，不能把局部结果当完整歌单保存。
 
@@ -106,4 +106,4 @@ manifest: {
 - [共同数据](../../../plugins/v2/contract-vectors.json)覆盖合法/非法清单及实体引用；各语言另测绑定、不可变元数据和失败路径。
 - [提供者模板](../../../plugins/v2/minimal-provider.js)、[解析器模板](../../../plugins/v2/minimal-resolver.js)与 Node 联合测试演示准备上下文和显式取流，不连接真实音乐服务。
 
-当前测试证明的是契约与模板行为。完成运行时切换、主仓库七个插件重写、数据迁移和 Android arm64 构建验证之后，才能报告 V2-only 系统完成。
+当前原生运行时、Flutter 注册表及主仓库七个插件已经切换；主仓库提交为 `49cf879`。本地验证：Rust 582 项通过、23 项忽略；Flutter 2423 项通过、12 项跳过；分析无错误或警告；Android arm64 原生库与 release APK 构建通过，APK 仅含 arm64-v8a。LyraMesh 试点另行对齐最终规范。上述结果不等于线上已部署、真实音源可用或设备播放已验证；识曲、账号交互等产品接入的待办仍见实现规格。

@@ -99,7 +99,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _pluginsChanged({WorkspacePageRequest? request}) {
     if (!_restored || !_requests.active) return;
-    final preferred = _bridge.pluginFor(_preferredPluginId ?? '')?.platform;
+    final preferred = _bridge.pluginFor(_preferredPluginId ?? '')?.id;
     if (preferred != null && _bridge.platforms.contains(preferred)) {
       _platform = preferred;
     }
@@ -108,8 +108,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           _bridge.platforms
               .where(
                 (p) =>
-                    _discovery.supports(p, 'getRecommendSheetsByTag') ||
-                    _discovery.supports(p, 'getTopLists'),
+                    _discovery.supports(p, 'discovery.playlists') ||
+                    _discovery.supports(p, 'discovery.charts'),
               )
               .firstOrNull ??
           _bridge.platforms.firstOrNull ??
@@ -199,7 +199,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               .recommendationPage(
                 platform,
                 session.selected,
-                1,
+                null,
                 workspacePermit: permit,
               )
               .timeout(const Duration(seconds: 25));
@@ -270,7 +270,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _dailyPlatform == platform && _dailyCatalogRevision == catalogRevision;
     var retry = false;
     _dailyTimer?.cancel();
-    if (!_discovery.supports(platform, 'getDailyRecommendations')) {
+    if (!_discovery.supports(platform, 'discovery.daily')) {
       if (mounted) {
         setState(() {
           _daily = null;
@@ -353,7 +353,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         return;
       }
       final result = await _discovery
-          .recommendationPage(platform, tag, 1, workspacePermit: permit)
+          .recommendationPage(platform, tag, null, workspacePermit: permit)
           .timeout(const Duration(seconds: 25));
       if (!mounted ||
           !request.current ||
@@ -482,7 +482,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     selected: _platform,
     enabled: _restored,
     onSelected: _selectPlatform,
-    items: [for (final p in _bridge.platforms) BakaMenuItem(p, p)],
+    items: [
+      for (final p in _bridge.platforms)
+        BakaMenuItem(p, _bridge.pluginFor(p)?.displayName ?? p),
+    ],
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
       child: Padding(
@@ -493,7 +496,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 112),
               child: Text(
-                _platform,
+                _bridge.pluginFor(_platform)?.displayName ?? _platform,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -610,8 +613,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     (_sheets.isNotEmpty ||
                         ((_loading || _categoryLoading) &&
                             _discovery.supports(
-                              _platform,
-                              'getRecommendSheetsByTag',
+                              _bridge.pluginFor(_platform)?.displayName ??
+                                  _platform,
+                              'discovery.playlists',
                             ))))) ...[
               const SizedBox(height: 14),
               DiscoveryHero(
@@ -640,7 +644,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (compact) _platformMenu(),
-                  if (_discovery.supports(_platform, 'getRecommendSheetsByTag'))
+                  if (_discovery.supports(_platform, 'discovery.playlists'))
                     _more(false),
                 ],
               ),
@@ -654,7 +658,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               const SizedBox(height: 12),
             ],
             if (_sheets.isEmpty)
-              _empty(_sheetError, 'getRecommendSheetsByTag')
+              _empty(_sheetError, 'discovery.playlists')
             else
               _RetainedShelf(
                 key: const ValueKey('home-recommendation-shelf'),
@@ -686,12 +690,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               tr('此刻热榜'),
               tr('正在被反复播放的好音乐'),
               compact: compact,
-              trailing: _discovery.supports(_platform, 'getTopLists')
+              trailing: _discovery.supports(_platform, 'discovery.charts')
                   ? _more(true)
                   : null,
             ),
             if (_charts.isEmpty)
-              _empty(_chartError, 'getTopLists')
+              _empty(_chartError, 'discovery.charts')
             else
               ...List.generate(_charts.length.clamp(0, 6), (i) {
                 final item = _charts[i];

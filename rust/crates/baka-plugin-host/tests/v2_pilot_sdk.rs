@@ -10,14 +10,14 @@ fn compressed(bytes: &[u8]) -> Vec<u8> {
     encoder.finish().unwrap()
 }
 async fn host(body: &str) -> PluginHost {
-    let host = PluginHost::new_v2_with_network("pilot-sdk", Default::default())
+    let host = PluginHost::new_with_network("org.example.pilot-sdk", Default::default())
         .await
         .unwrap();
-    host.load_v2_script(&format!("// @baka-provider 2\nmodule.exports={{manifest:{{apiVersion:2,id:'org.example.pilot-sdk',name:'SDK vectors',version:'1.0.0',capabilities:['media.resolve']}},handlers:{{media:{{resolve:async(r,sdk)=>{{{body}}}}}}}}}" )).await.unwrap();
+    host.load_v2_script(&format!("// @baka-provider 2\nmodule.exports={{manifest:{{apiVersion:2,kind:'provider',author:'Fixture',sourceId:'fixture.v1',id:'org.example.pilot-sdk',name:'SDK vectors',version:'1.0.0',capabilities:['media.resolve']}},handlers:{{media:{{resolve:async(r,sdk)=>{{{body}}}}}}}}}" )).await.unwrap();
     host
 }
 async fn call(host: &PluginHost, entity: Value) -> Value {
-    host.call_entry("v2:media.resolve", &[json!({"entity":entity})])
+    host.call_entry("media.resolve", &[json!({"entity":entity})])
         .await
         .unwrap()
 }
@@ -75,7 +75,7 @@ async fn native_zlib_retains_binary_bytes_and_rejects_malformed_inputs() {
     ] {
         let h = host(body).await;
         assert!(
-            h.call_entry("v2:media.resolve", &[json!({"entity":{}})])
+            h.call_entry("media.resolve", &[json!({"entity":{}})])
                 .await
                 .is_err(),
             "{body}"

@@ -9,29 +9,27 @@ fn result(ptr: *mut c_char) -> Value {
 }
 fn call(engine: *mut BakaEngine, entry: &str, args: Value) -> Value {
     let permit = unsafe { &*engine }
-        .lx_network
+        .plugin_network
         .workspace
         .admit(baka_core::workspace::NetworkCapability::Plugin)
         .ok()
         .map(|request| request.guard().cache_scope())
         .filter(|value| value.is_object());
+    let args=if !entry.starts_with("__") && args.as_array().is_some_and(Vec::is_empty) {json!([{}])} else if entry=="recognition.identify" {json!([{"value":args[0]}])} else {args};
     let args = if permit.is_some() {
         json!({"args":args,"workspacePermit":permit})
     } else {
         args
     };
-    let platform = CString::new("test").unwrap();
+    let platform = CString::new("test.fixture").unwrap();
     let entry = CString::new(entry).unwrap();
     let args = CString::new(args.to_string()).unwrap();
     result(unsafe { baka_call(engine, platform.as_ptr(), entry.as_ptr(), args.as_ptr()) })
 }
 fn engine() -> *mut BakaEngine {
-    let script = r#"let count=0; let started=false; module.exports={platform:'Test',supportedQualities:['128k'],
-        getMediaSource:async(t,q)=>{count++; return {url:'https://example.test/'+t.id+'/'+q}},
-        slow:async()=>{started=true;await new Promise(r=>setTimeout(r,450));return 'slow'},
-        fast:async()=> 'fast',started:async()=>started,count:async()=>count,
-        echo:async(n)=>{await new Promise(r=>setTimeout(r,(n%5)*3));return n}};"#;
-    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+    let script = r#"// @baka-provider 2
+let count=0; let started=false; module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["media.resolve", "auth.login", "auth.callback", "auth.logout", "auth.status", "recognition.identify"],supportedQualities:['128k']},handlers:{media:{resolve:async({entity:t,quality:q},sdk) =>{count++; return {url:'https://example.test/'+t.id+'/'+q}}},auth:{login:async()=>{started=true;await new Promise(r=>setTimeout(r,450));return 'slow'},callback:async()=> 'fast',logout:async()=>started,status:async()=>count},recognition:{identify:async({value:n},sdk) =>{await new Promise(r=>setTimeout(r,(n%5)*3));return n}}}};"#;
+    let sources = CString::new(json!({"test.fixture":script}).to_string()).unwrap();
     let engine = unsafe { baka_engine_new(sources.as_ptr()) };
     assert!(!engine.is_null(), "{}", take_last_error());
     result(unsafe { baka_plugin_catalog(engine) });
@@ -76,10 +74,10 @@ fn playback_resolver_prepares_sixteen_channel_audio_with_software_flac_disabled(
         });
     });
     let script = format!(
-        "module.exports={{platform:'Test',supportedQualities:['128k'],getMediaSource:async()=>({{url:{}}})}};",
+        "// @baka-provider 2\nmodule.exports={{manifest:{{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"media.resolve\"],supportedQualities:['128k']}},handlers:{{media:{{resolve:async()=>({{url:{}}})}}}}}};",
         json!(endpoint)
     );
-    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+    let sources = CString::new(json!({"test.fixture":script}).to_string()).unwrap();
     let engine = unsafe { baka_engine_new(sources.as_ptr()) };
     assert!(!engine.is_null());
     result(unsafe { baka_plugin_catalog(engine) });
@@ -87,7 +85,7 @@ fn playback_resolver_prepares_sixteen_channel_audio_with_software_flac_disabled(
         engine,
         "__playbackResolve",
         json!([{
-            "platform":"test","track":{"id":1},"preferred":"128k","fallback":false,"softwareFlac":false
+            "platform":"test.fixture","track":{"id":1},"preferred":"128k","fallback":false,"softwareFlac":false
         }]),
     );
     let source = &resolved["source"];
@@ -120,9 +118,9 @@ fn playback_resolver_prepares_sixteen_channel_audio_with_software_flac_disabled(
 
 #[test]
 fn playback_preserves_provider_quality_and_reports_the_route_on_cache_hits() {
-    let script = r#"module.exports={platform:'Test',supportedQualities:['flac'],
-        getMediaSource:async(t,q)=>({url:'https://example.test/audio.mp3',quality:t.actual})};"#;
-    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+    let script = r#"// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["media.resolve"],supportedQualities:['flac']},handlers:{media:{resolve:async({entity:t,quality:q},sdk) =>({url:'https://example.test/audio.mp3',quality:t.actual})}}};"#;
+    let sources = CString::new(json!({"test.fixture":script}).to_string()).unwrap();
     let engine = unsafe { baka_engine_new(sources.as_ptr()) };
     assert!(!engine.is_null());
     result(unsafe { baka_plugin_catalog(engine) });
@@ -131,13 +129,13 @@ fn playback_preserves_provider_quality_and_reports_the_route_on_cache_hits() {
         (Value::Null, "flac"),
         (json!(""), "flac"),
     ] {
-        let request = json!([{"platform":"test","track":{"id":1,"actual":actual},
+        let request = json!([{"platform":"test.fixture","track":{"id":1,"actual":actual},
             "preferred":"flac","fallback":false}]);
         for hit in [false, true] {
             let resolved = call(engine, "__playbackResolve", request.clone());
             assert_eq!(resolved["quality"], expected);
             assert_eq!(resolved["requestedQuality"], "flac");
-            assert_eq!(resolved["providerKind"], "native");
+            assert_eq!(resolved["providerKind"], "provider");
             assert_eq!(resolved["cacheHit"], hit);
         }
     }
@@ -146,14 +144,13 @@ fn playback_preserves_provider_quality_and_reports_the_route_on_cache_hits() {
 
 #[test]
 fn playback_attempts_supported_preferred_quality_missing_from_search_results() {
-    let script = r#"let requested=[]; module.exports={platform:'Test',
-        supportedQualities:['128k','hires','atmos','atmos_plus'],
-        getMediaSource:async(t,q)=>{
+    let script = r#"// @baka-provider 2
+let requested=[]; module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["media.resolve", "auth.status"],supportedQualities:['128k','hires','atmos','atmos_plus']},handlers:{media:{resolve:async({entity:t,quality:q},sdk) =>{
             requested.push(q);
             if(q!==t.expected) throw Error('quality unavailable');
             return {url:'https://example.test/'+q,quality:q};
-        }, requested:()=>requested};"#;
-    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+        }},auth:{status:()=>requested}}};"#;
+    let sources = CString::new(json!({"test.fixture":script}).to_string()).unwrap();
     let engine = unsafe { baka_engine_new(sources.as_ptr()) };
     assert!(!engine.is_null());
     result(unsafe { baka_plugin_catalog(engine) });
@@ -162,7 +159,7 @@ fn playback_attempts_supported_preferred_quality_missing_from_search_results() {
             engine,
             "__playbackResolve",
             json!([{
-                "platform":"test",
+                "platform":"test.fixture",
                 "track":{"id":quality,"expected":quality,"qualities":{"128k":{}}},
                 "preferred":quality,
                 "fallback":false
@@ -176,7 +173,7 @@ fn playback_attempts_supported_preferred_quality_missing_from_search_results() {
         );
     }
     assert_eq!(
-        call(engine, "requested", json!([])),
+        call(engine, "auth.status", json!([])),
         json!(["hires", "atmos", "atmos_plus"])
     );
     unsafe { baka_engine_free(engine) };
@@ -185,12 +182,12 @@ fn playback_attempts_supported_preferred_quality_missing_from_search_results() {
 #[test]
 fn superseding_playback_closes_plugin_http_and_allows_the_next_selection() {
     use std::io::{Read, Write};
-    let script = r#"const axios=require('axios');module.exports={platform:'Test',supportedQualities:['128k'],
-        getMediaSource:async t=>{
-            if(t.id===1){try{await axios.get(t.origin+'/slow')}catch(_){}await axios.get(t.origin+'/late')}
+    let script = r#"// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["media.resolve"],supportedQualities:['128k']},handlers:{media:{resolve:async ({entity:t},sdk) =>{
+            if(t.id===1){try{await sdk.http.request({url:t.origin+'/slow'})}catch(_){}await sdk.http.request({url:t.origin+'/late'})}
             return {url:'https://example.test/'+t.id+'.mp3'};
-        }};"#;
-    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+        }}}};"#;
+    let sources = CString::new(json!({"test.fixture":script}).to_string()).unwrap();
     let engine = unsafe { baka_engine_new(sources.as_ptr()) };
     assert!(!engine.is_null());
     result(unsafe { baka_plugin_catalog(engine) });
@@ -234,7 +231,7 @@ fn superseding_playback_closes_plugin_http_and_allows_the_next_selection() {
         resolve_failure(
             address as *mut BakaEngine,
             json!({
-                "platform":"test","track":{"id":1,"origin":origin},"preferred":"128k","fallback":false,"token":token
+                "platform":"test.fixture","track":{"id":1,"origin":origin},"preferred":"128k","fallback":false,"token":token
             }),
         )
     });
@@ -244,7 +241,7 @@ fn superseding_playback_closes_plugin_http_and_allows_the_next_selection() {
         engine,
         "__playbackResolve",
         json!([{
-            "platform":"test","track":{"id":2},"preferred":"128k","fallback":false,"token":token
+            "platform":"test.fixture","track":{"id":2},"preferred":"128k","fallback":false,"token":token
         }]),
     );
     assert!(old.join().unwrap().contains("Playback request superseded"));
@@ -256,18 +253,17 @@ fn superseding_playback_closes_plugin_http_and_allows_the_next_selection() {
 
 #[test]
 fn playback_metadata_retry_preserves_existing_quality_hashes_and_source_urls() {
-    let script = r#"let calls=0; module.exports={platform:'Test',supportedQualities:['flac'],
-        getMusicInfo:async()=>({id:'wrong',platform:'wrong',token:'ready',
-            qualities:{flac:{size:42,hash:null}},source:{flac:{size:84,url:null}}}),
-        getMediaSource:async(t,q)=>{
+    let script = r#"// @baka-provider 2
+let calls=0; module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["entities.get", "media.resolve", "auth.status"],supportedQualities:['flac']},handlers:{entities:{get:async()=>({id:'wrong',platform:'wrong',token:'ready',
+            qualities:{flac:{size:42,hash:null}},source:{flac:{size:84,url:null}}})},media:{resolve:async({entity:t,quality:q},sdk) =>{
             calls++;
             if(!t.token) throw Error('metadata token required');
             if(t.id!==42 || t.platform!=='Test' || t.qualities.flac.hash!=='HASH'
                 || t.source.flac.url!=='https://example.test/original')
                 throw Error('metadata refresh erased playback source fields');
             return {url:'https://example.test/audio.mp3'};
-        }, count:()=>calls};"#;
-    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+        }},auth:{status:()=>calls}}};"#;
+    let sources = CString::new(json!({"test.fixture":script}).to_string()).unwrap();
     let engine = unsafe { baka_engine_new(sources.as_ptr()) };
     assert!(!engine.is_null());
     result(unsafe { baka_plugin_catalog(engine) });
@@ -275,7 +271,7 @@ fn playback_metadata_retry_preserves_existing_quality_hashes_and_source_urls() {
         engine,
         "__playbackResolve",
         json!([{
-            "platform":"test","track":{"id":42,"platform":"Test",
+            "platform":"test.fixture","track":{"id":42,"platform":"Test",
                 "qualities":{"flac":{"hash":"HASH"}},
                 "source":{"flac":{"url":"https://example.test/original"}}},
             "preferred":"flac","fallback":false
@@ -290,12 +286,12 @@ fn playback_metadata_retry_preserves_existing_quality_hashes_and_source_urls() {
         resolved["track"]["source"]["flac"]["url"],
         "https://example.test/original"
     );
-    assert_eq!(call(engine, "count", json!([])), 2);
+    assert_eq!(call(engine, "auth.status", json!([])), 2);
     unsafe { baka_engine_free(engine) };
 }
 
 #[test]
-fn lx_cdn_probe_does_not_consume_the_plugin_url_budget() {
+fn bound_resolver_retains_context_and_probe_does_not_consume_plugin_budget() {
     let engine = engine();
     let native = unsafe { &*engine };
     let listener = native
@@ -319,32 +315,23 @@ fn lx_cdn_probe_does_not_consume_the_plugin_url_budget() {
     let server = native
         .rt
         .spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let script = format!(
-        r#"lx.on('request',()=>({}));
-        lx.send('inited',{{sources:{{tx:{{actions:['musicUrl'],qualitys:['flac','128k']}}}}}});"#,
-        json!(url)
-    );
-    let input = CString::new(
-        json!([
-            {"platform":"test","kind":"native","source":
-                "module.exports={platform:'QQ\\u97f3\\u4e50',supportedQualities:['flac','128k']}"},
-            {"platform":"lx-fixture","kind":"lx","source":script}
-        ])
-        .to_string(),
-    )
-    .unwrap();
-    result(unsafe { reload_plugins_impl(engine, input.as_ptr(), false) }.unwrap());
-    native.lx_network.configure(None, true).unwrap();
+    let manifest=json!({"apiVersion":2,"kind":"provider","id":"test.fixture","sourceId":"fixture.v1","name":"Fixture","author":"Tests","version":"1.0.0","capabilities":["media.prepare"],"supportedQualities":["flac","128k"]});
+    let provider="// @baka-provider 2\nmodule.exports={manifest:".to_owned()+&manifest.to_string()+",handlers:{media:{prepare:({entity,quality})=>({owner:entity.id,quality})}}};";
+    let resolver_manifest=json!({"apiVersion":2,"kind":"resolver","id":"test.resolver","sources":["fixture.v1"],"name":"Resolver","author":"Tests","version":"1.0.0","capabilities":["media.resolve"]});
+    let resolver="// @baka-provider 2\nmodule.exports={manifest:".to_owned()+&resolver_manifest.to_string()+",handlers:{media:{resolve:({providerId,sourceId,entity,quality,context})=>{if(providerId!=='test.fixture'||sourceId!=='fixture.v1'||context.owner!==entity.id||context.quality!==quality)throw Error('binding context lost');return {url:"+&json!(url).to_string()+",quality}}}}};";
+    let input=CString::new(json!({"plugins":[{"id":"test.fixture","enabled":true,"variables":{},"source":provider},{"id":"test.resolver","enabled":true,"variables":{},"source":resolver}],"bindings":[{"providerId":"test.fixture","resolverId":"test.resolver"}]}).to_string()).unwrap();
+    result(unsafe{reload_plugins_impl(engine,input.as_ptr(),false)}.unwrap());
+    native.plugin_network.configure(None, true).unwrap();
     let started = Instant::now();
     let resolved = call(
         engine,
         "__playbackResolve",
         json!([{
-            "platform":"test","track":{"id":1},"preferred":"flac",
-            "lx":"lx-fixture","fallback":false
+            "platform":"test.fixture","track":{"id":1},"preferred":"flac",
+            "fallback":false
         }]),
     );
-    assert_eq!(resolved["providerKind"], "lx");
+    assert_eq!(resolved["providerKind"], "resolver");
     assert_eq!(resolved["quality"], "flac");
     assert_eq!(resolved["source"]["url"], url);
     assert_eq!(probes.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -355,16 +342,13 @@ fn lx_cdn_probe_does_not_consume_the_plugin_url_budget() {
 
 #[test]
 fn source_resolution_is_independent_of_metadata_and_times_out_after_three_seconds() {
-    let script = r#"let infoStarted=false; module.exports={platform:'Test',
-        supportedQualities:['flac','128k'],
-        getMusicInfo:async()=>{infoStarted=true;await new Promise(r=>setTimeout(r,4500));return {title:'Updated'}},
-        infoStarted:async()=>infoStarted,
-        getMediaSource:async(t,q)=>{
+    let script = r#"// @baka-provider 2
+let infoStarted=false; module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["entities.get", "auth.logout", "media.resolve"],supportedQualities:['flac','128k']},handlers:{entities:{get:async()=>{infoStarted=true;await new Promise(r=>setTimeout(r,4500));return {title:'Updated'}}},auth:{logout:async()=>infoStarted},media:{resolve:async({entity:t,quality:q},sdk) =>{
             if(t.title!=='Original') throw Error('metadata changed source input');
             if(q==='flac') await new Promise(r=>setTimeout(r,8000));
             return {url:'https://example.test/'+q};
-        }};"#;
-    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+        }}}};"#;
+    let sources = CString::new(json!({"test.fixture":script}).to_string()).unwrap();
     let engine = unsafe { baka_engine_new(sources.as_ptr()) };
     assert!(!engine.is_null());
     result(unsafe { baka_plugin_catalog(engine) });
@@ -372,12 +356,12 @@ fn source_resolution_is_independent_of_metadata_and_times_out_after_three_second
     let metadata = std::thread::spawn(move || {
         call(
             address as *mut BakaEngine,
-            "getMusicInfo",
+            "__musicInfo",
             json!([{"id":1}]),
         )
     });
     let deadline = Instant::now() + Duration::from_secs(2);
-    while call(engine, "infoStarted", json!([])) != true {
+    while call(engine, "auth.logout", json!([])) != true {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -386,7 +370,7 @@ fn source_resolution_is_independent_of_metadata_and_times_out_after_three_second
         engine,
         "__playbackResolve",
         json!([{
-            "platform":"test", "track":{"id":1,"title":"Original"},
+            "platform":"test.fixture", "track":{"id":1,"title":"Original"},
             "preferred":"flac", "fallback":false
         }]),
     );
@@ -394,7 +378,7 @@ fn source_resolution_is_independent_of_metadata_and_times_out_after_three_second
     assert_eq!(resolved["track"]["title"], "Original");
     assert!(started.elapsed() < Duration::from_secs(4));
     let timings = resolved["timings"].as_array().unwrap();
-    assert!(!timings.iter().any(|t| t["stage"] == "getMusicInfo"));
+    assert!(!timings.iter().any(|t| t["stage"] == "__musicInfo"));
     assert_eq!(timings[0]["ok"], false);
     assert!(timings[0]["ms"].as_u64().unwrap() >= 2900);
     assert_eq!(metadata.join().unwrap()["title"], "Updated");
@@ -405,14 +389,14 @@ fn source_resolution_is_independent_of_metadata_and_times_out_after_three_second
 fn ffi_requests_do_not_hold_a_global_network_lock() {
     let engine = engine();
     let address = engine as usize;
-    let slow = std::thread::spawn(move || call(address as *mut BakaEngine, "slow", json!([])));
+    let slow = std::thread::spawn(move || call(address as *mut BakaEngine, "auth.login", json!([])));
     let deadline = Instant::now() + Duration::from_secs(2);
-    while call(engine, "started", json!([])) != true {
+    while call(engine, "auth.logout", json!([])) != true {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }
     let started = Instant::now();
-    assert_eq!(call(engine, "fast", json!([])), "fast");
+    assert_eq!(call(engine, "auth.callback", json!([])), "fast");
     assert!(started.elapsed() < Duration::from_millis(200));
     assert_eq!(slow.join().unwrap(), "slow");
     unsafe { baka_engine_free(engine) };
@@ -422,8 +406,8 @@ fn ffi_requests_do_not_hold_a_global_network_lock() {
 fn native_prefetch_is_bounded_and_reused_by_next_track() {
     let engine = engine();
     let tracks = json!([
-        {"platform":"test","raw":{"id":1,"title":"One"}},
-        {"platform":"test","raw":{"id":2,"title":"Two"}}
+        {"platform":"test.fixture","raw":{"id":1,"title":"One"}},
+        {"platform":"test.fixture","raw":{"id":2,"title":"Two"}}
     ]);
     call(
         engine,
@@ -452,13 +436,13 @@ fn native_prefetch_is_bounded_and_reused_by_next_track() {
         call(engine, "__playbackResolve", json!([request]))["cacheHit"],
         true
     );
-    assert_eq!(call(engine, "count", json!([])), 1);
+    assert_eq!(call(engine, "auth.status", json!([])), 1);
     request["fresh"] = json!(true);
     assert_eq!(
         call(engine, "__playbackResolve", json!([request]))["cacheHit"],
         false
     );
-    assert_eq!(call(engine, "count", json!([])), 2);
+    assert_eq!(call(engine, "auth.status", json!([])), 2);
     unsafe { baka_engine_free(engine) };
 }
 
@@ -469,7 +453,7 @@ fn concurrent_ffi_results_remain_isolated_across_threads() {
     let workers: Vec<_> = (0..24)
         .map(|n| {
             std::thread::spawn(move || {
-                assert_eq!(call(address as *mut BakaEngine, "echo", json!([n])), n);
+                assert_eq!(call(address as *mut BakaEngine, "recognition.identify", json!([n])), n);
             })
         })
         .collect();
@@ -486,7 +470,7 @@ fn local_identity_never_uses_online_resolution_or_prefetch() {
         engine,
         "__playbackQueue",
         json!([{"command":"replace","index":0,"tracks":[
-            {"platform":"test","raw":{"id":1,"title":"Online"}},
+            {"platform":"test.fixture","raw":{"id":1,"title":"Online"}},
             {"platform":"__local_library__","raw":{"id":"track","assetId":"asset","title":"Local"}}
         ]}]),
     );
@@ -511,14 +495,14 @@ fn local_identity_never_uses_online_resolution_or_prefetch() {
     let response = unsafe { baka_call(engine, platform.as_ptr(), entry.as_ptr(), args.as_ptr()) };
     assert!(response.is_null());
     assert!(take_last_error().contains("local_playback_requires_library_resolver"));
-    assert_eq!(call(engine, "count", json!([])), 0);
+    assert_eq!(call(engine, "auth.status", json!([])), 0);
     unsafe { baka_engine_free(engine) };
 }
 
 fn workspace_command(engine: *mut BakaEngine, command: Value) -> Value {
     let engine = unsafe { &*engine };
     engine
-        .lx_network
+        .plugin_network
         .workspace
         .command_observe(json!({"version":1,"command":command}), |guard| {
             engine.apply_plugin_policy(guard)
@@ -547,7 +531,7 @@ fn resolve_failure(engine: *mut BakaEngine, request: Value) -> String {
 #[test]
 fn workspace_resolution_requires_original_stream_permit_and_scopes_cached_sources() {
     let engine = engine();
-    let mut request = json!({"platform":"test","track":{"id":1,"title":"Original"},"preferred":"128k","fallback":false});
+    let mut request = json!({"platform":"test.fixture","track":{"id":1,"title":"Original"},"preferred":"128k","fallback":false});
     assert_eq!(
         call(engine, "__playbackResolve", json!([request.clone()]))["cacheHit"],
         false
@@ -565,7 +549,7 @@ fn workspace_resolution_requires_original_stream_permit_and_scopes_cached_source
         call(engine, "__playbackResolve", json!([request.clone()]))["cacheHit"],
         true
     );
-    assert_eq!(call(engine, "count", json!([])), 1);
+    assert_eq!(call(engine, "auth.status", json!([])), 1);
     let original = request.clone();
     request["permit"] = workspace_command(engine, json!({"op":"permit","capability":"artwork"}));
     assert!(resolve_failure(engine, request).contains("workspace_request_expired"));
@@ -581,7 +565,7 @@ fn workspace_resolution_requires_original_stream_permit_and_scopes_cached_source
         false
     );
     // Fresh epoch owns a fresh host; only its one uncached resolve executed.
-    assert_eq!(call(engine, "count", json!([])), 1);
+    assert_eq!(call(engine, "auth.status", json!([])), 1);
     unsafe { baka_engine_free(engine) };
 }
 
@@ -606,10 +590,10 @@ fn workspace_revocation_cancels_native_audio_preparation_before_response_headers
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nfLaC");
     });
     let script = format!(
-        "module.exports={{platform:'Test',supportedQualities:['128k'],getMediaSource:async()=>({{url:{}}})}};",
+        "// @baka-provider 2\nmodule.exports={{manifest:{{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"media.resolve\"],supportedQualities:['128k']}},handlers:{{media:{{resolve:async()=>({{url:{}}})}}}}}};",
         json!(endpoint)
     );
-    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+    let sources = CString::new(json!({"test.fixture":script}).to_string()).unwrap();
     let engine = unsafe { baka_engine_new(sources.as_ptr()) };
     assert!(!engine.is_null());
     result(unsafe { baka_plugin_catalog(engine) });
@@ -621,7 +605,7 @@ fn workspace_revocation_cancels_native_audio_preparation_before_response_headers
     let worker = std::thread::spawn(move || {
         resolve_failure(
             address as *mut BakaEngine,
-            json!({"platform":"test","track":{"id":1},"preferred":"128k","fallback":false,"softwareFlac":true,"permit":permit}),
+            json!({"platform":"test.fixture","track":{"id":1},"preferred":"128k","fallback":false,"softwareFlac":true,"permit":permit}),
         )
     });
     seen_rx.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -668,10 +652,10 @@ fn managed_ffi_playback_publishes_only_a_revocable_loopback_audio_source() {
         });
     });
     let script = format!(
-        "module.exports={{platform:'Test',supportedQualities:['128k'],getMediaSource:async()=>({{url:{},headers:{{Referer:'https://provider.test/'}}}})}};",
+        "// @baka-provider 2\nmodule.exports={{manifest:{{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"media.resolve\"],supportedQualities:['128k']}},handlers:{{media:{{resolve:async()=>({{url:{},headers:{{Referer:'https://provider.test/'}}}})}}}}}};",
         json!(endpoint)
     );
-    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+    let sources = CString::new(json!({"test.fixture":script}).to_string()).unwrap();
     let engine = unsafe { baka_engine_new(sources.as_ptr()) };
     assert!(!engine.is_null());
     result(unsafe { baka_plugin_catalog(engine) });
@@ -681,7 +665,7 @@ fn managed_ffi_playback_publishes_only_a_revocable_loopback_audio_source() {
     let source = call(
         engine,
         "__playbackResolve",
-        json!([{"platform":"test","track":{"id":1},
+        json!([{"platform":"test.fixture","track":{"id":1},
         "preferred":"128k","fallback":false,"permit":stream_permit(engine)}]),
     );
     let media = &source["source"];
@@ -812,10 +796,10 @@ fn installed_playback_selects_its_cached_chain_and_releases_only_its_session() {
             });
     });
     let script = format!(
-        "module.exports={{platform:'Test',supportedQualities:['128k'],getMediaSource:async t=>({{url:{}+'/'+t.id+'.wav'}})}};",
+        "// @baka-provider 2\nmodule.exports={{manifest:{{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"media.resolve\"],supportedQualities:['128k']}},handlers:{{media:{{resolve:async ({{entity:t}},sdk) =>({{url:{}+'/'+t.id+'.wav'}})}}}}}};",
         json!(endpoint)
     );
-    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+    let sources = CString::new(json!({"test.fixture":script}).to_string()).unwrap();
     let engine = unsafe { baka_engine_new(sources.as_ptr()) };
     assert!(!engine.is_null());
     result(unsafe { baka_plugin_catalog(engine) });
@@ -829,7 +813,7 @@ fn installed_playback_selects_its_cached_chain_and_releases_only_its_session() {
             .unwrap()
     };
     let first = begin();
-    let request = |token, id, prefetch| json!({"platform":"test","track":{"id":id},"preferred":"128k","fallback":false,"token":token,"prefetch":prefetch,"permit":stream_permit(engine)});
+    let request = |token, id, prefetch| json!({"platform":"test.fixture","track":{"id":id},"preferred":"128k","fallback":false,"token":token,"prefetch":prefetch,"permit":stream_permit(engine)});
     let current = call(
         engine,
         "__playbackResolve",
@@ -842,7 +826,7 @@ fn installed_playback_selects_its_cached_chain_and_releases_only_its_session() {
         json!([request(first, 2, true)]),
     );
     let other = prefetch["source"]["url"].as_str().unwrap();
-    let identity = json!({"platform":"test","id":1});
+    let identity = json!({"platform":"test.fixture","id":1});
     let acknowledgement =
         |token, track: Value, url: &str| json!([{"token":token,"track":track,"url":url}]);
     let continue_command = |op: &str, session: u64| {
@@ -868,7 +852,7 @@ fn installed_playback_selects_its_cached_chain_and_releases_only_its_session() {
         playback_owner_call(
             engine,
             "__playbackInstalled",
-            acknowledgement(first, json!({"platform":"test","id":2}), &url)
+            acknowledgement(first, json!({"platform":"test.fixture","id":2}), &url)
         )
         .is_err()
     );
@@ -989,10 +973,10 @@ fn failed_installation_release_rejects_its_late_acknowledgement() {
     let source = call(
         engine,
         "__playbackResolve",
-        json!([{"platform":"test","track":{"id":1},"preferred":"128k","fallback":false,"token":token,"permit":stream_permit(engine)}]),
+        json!([{"platform":"test.fixture","track":{"id":1},"preferred":"128k","fallback":false,"token":token,"permit":stream_permit(engine)}]),
     );
     playback_owner_call(engine, "__playbackReleased", json!([{"token":token}])).unwrap();
-    assert!(playback_owner_call(engine,"__playbackInstalled",json!([{"token":token,"track":{"platform":"test","id":1},"url":source["source"]["url"]}])).is_err());
+    assert!(playback_owner_call(engine,"__playbackInstalled",json!([{"token":token,"track":{"platform":"test.fixture","id":1},"url":source["source"]["url"]}])).is_err());
     unsafe { baka_engine_free(engine) };
 }
 
@@ -1007,9 +991,9 @@ fn concurrent_selection_cannot_leave_a_lease_for_the_previous_installed_song() {
         let source = call(
             engine,
             "__playbackResolve",
-            json!([{"platform":"test","track":{"id":1},"preferred":"128k","fallback":false,"token":token,"permit":stream_permit(engine)}]),
+            json!([{"platform":"test.fixture","track":{"id":1},"preferred":"128k","fallback":false,"token":token,"permit":stream_permit(engine)}]),
         );
-        playback_owner_call(engine,"__playbackInstalled",json!([{"token":token,"track":{"platform":"test","id":1},"url":source["source"]["url"]}])).unwrap();
+        playback_owner_call(engine,"__playbackInstalled",json!([{"token":token,"track":{"platform":"test.fixture","id":1},"url":source["source"]["url"]}])).unwrap();
         let revision = workspace_command(engine, json!({"op":"snapshot"}))["revision"].clone();
         let command = json!([{"version":1,"command":{"op":"commit","revision":revision,"transition":{"type":"continueCurrent","playbackSession":token.as_u64().unwrap().to_string()}}}]);
         let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));

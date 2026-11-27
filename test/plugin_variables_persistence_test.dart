@@ -52,20 +52,20 @@ void main() {
     final bridge = await RustBridge.ensure({});
     for (final name in ['Configured', 'Other']) {
       await bridge.importPlugin('$name.js', '''
-module.exports={platform:'$name',userVariables:[{key:'apikey',name:'Key'}],
-probe:()=>({key:env.getUserVariables().apikey || '',direct:env.userVariables.apikey || ''})};
-''', kind: 'native');
+// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.${name.toLowerCase()}',name:'$name',author:'Tests',sourceId:'fixture.v1',version:'1.0.0',capabilities:['auth.status'],userVariables:[{key:'apikey',name:'Key'}]},handlers:{auth:{status:(r,sdk)=>({key:sdk.settings.apikey || '',direct:sdk.settings.apikey || ''})}}};
+''');
     }
     final id = bridge.pluginCatalog
-        .singleWhere((p) => p.platform == 'Configured')
+        .singleWhere((p) => p.displayName == 'Configured')
         .id;
     const values = {'apikey': 'fixture-configured-key'};
     Future<void> expectRuntime() async {
-      expect(await bridge.callEntry('Configured', 'probe', []), {
+      expect(await bridge.callEntry('test.configured', 'auth.status', [{}]), {
         'key': values['apikey'],
         'direct': values['apikey'],
       });
-      expect(await bridge.callEntry('Other', 'probe', []), {
+      expect(await bridge.callEntry('test.other', 'auth.status', [{}]), {
         'key': '',
         'direct': '',
       });
@@ -74,10 +74,10 @@ probe:()=>({key:env.getUserVariables().apikey || '',direct:env.userVariables.api
     await bridge.setPluginVariables(id, values);
     await expectRuntime();
     final prefs = await SharedPreferences.getInstance();
-    final registry = prefs.getString('plugins.sources.v1')!;
-    final saved = (jsonDecode(registry) as List).cast<Map>().singleWhere(
-      (p) => p['platform'] == id,
-    );
+    final registry = prefs.getString('plugins.registry.v2')!;
+    final saved = ((jsonDecode(registry) as Map)['plugins'] as List)
+        .cast<Map>()
+        .singleWhere((p) => p['id'] == id);
     expect(jsonDecode(saved['variables'] as String), values);
     await prefs.reload();
     await bridge.restorePlugins();
@@ -89,7 +89,7 @@ probe:()=>({key:env.getUserVariables().apikey || '',direct:env.userVariables.api
       throwsStateError,
     );
     expect(failSave, isFalse);
-    expect(prefs.getString('plugins.sources.v1'), registry);
+    expect(prefs.getString('plugins.registry.v2'), registry);
     await expectRuntime();
     await prefs.reload();
     await bridge.restorePlugins();

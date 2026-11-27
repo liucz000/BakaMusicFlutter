@@ -6,13 +6,12 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Source {
-    pub plugin_hash: String,
-    pub platform: String,
+    pub provider_id: String,
     pub input: String,
 }
 impl Source {
     fn key(&self) -> String {
-        json!([self.platform, self.input.trim()]).to_string()
+        json!([self.provider_id, self.input.trim()]).to_string()
     }
 }
 pub fn sources(value: Value) -> Result<Vec<Source>, String> {
@@ -23,7 +22,7 @@ pub fn sources(value: Value) -> Result<Vec<Source>, String> {
     let mut seen = HashSet::new();
     for source in &mut sources {
         source.input = source.input.trim().to_owned();
-        if [&source.plugin_hash, &source.platform, &source.input]
+        if [&source.provider_id, &source.input]
             .iter()
             .any(|s| s.trim().is_empty() || s.len() > 4000)
             || !seen.insert(source.key())
@@ -59,11 +58,8 @@ fn track_key(track: &Value) -> Result<Key, String> {
         .as_str()
         .filter(|s| !s.is_empty())
         .ok_or("Missing track platform")?;
-    let id = match &track["id"] {
-        Value::String(s) if !s.is_empty() => s.clone(),
-        Value::Number(n) => n.to_string(),
-        _ => return Err("Invalid track id".into()),
-    };
+    let id = crate::plugin_contract::EntityId::try_from(track["id"].clone()).map_err(|e|e.to_string())?;
+    let id = json!(["music",Value::from(id)]).to_string();
     Ok((platform.to_owned(), id))
 }
 
@@ -198,10 +194,10 @@ pub fn plan(input: &Value) -> Result<Value, String> {
 mod tests {
     use super::*;
     fn source() -> Value {
-        json!({"pluginHash":"p","platform":"p","input":"link"})
+        json!({"providerId":"p","input":"link"})
     }
     fn row(id: Value, manual: i64) -> Value {
-        json!({"platform":"p","track_key":id.as_str().map(str::to_owned).unwrap_or_else(||id.to_string()),"track_json":json!({"platform":"p","id":id}).to_string(),"position":0,"manual":manual,"source_keys":if manual == 0 {json!([json!(["p","link"]).to_string()]).to_string()} else {"[]".into()}})
+        json!({"platform":"p","track_key":json!(["music",id]).to_string(),"track_json":json!({"platform":"p","id":id}).to_string(),"position":0,"manual":manual,"source_keys":if manual == 0 {json!([json!(["p","link"]).to_string()]).to_string()} else {"[]".into()}})
     }
     fn request(existing: Value, tracks: Value) -> Value {
         json!({"sources":[source()],"existing":existing,"snapshots":[{"source":source(),"musicList":tracks}]})
@@ -213,9 +209,9 @@ mod tests {
             json!([{"platform":"p","id":2},{"platform":"p","id":"2"}]),
         ))
         .unwrap();
-        assert_eq!(result["added"], 1);
+        assert_eq!(result["added"], 2);
         assert_eq!(result["removed"], 1);
-        assert_eq!(result["total"], 2);
+        assert_eq!(result["total"], 3);
         assert_eq!(
             serde_json::from_str::<Value>(result["inserted"][0]["track_json"].as_str().unwrap())
                 .unwrap()["id"],
@@ -352,7 +348,7 @@ mod tests {
     #[test]
     fn shared_track_survives_one_source_removal_and_partial_reimport_is_additive() {
         let a = source();
-        let b = json!({"pluginHash":"p","platform":"p","input":"other"});
+        let b = json!({"providerId":"p","input":"other"});
         let mut existing = row(json!(1), 0);
         existing["source_keys"] = json!(
             json!([
@@ -378,7 +374,7 @@ mod tests {
     #[test]
     fn restore_validates_ownership_and_preserves_missing_legacy_entries() {
         let mut input = json!({"sources":[source()],"existing":[row(json!(1),1),row(json!(2),1)],"restore":true,
-            "ownership":[{"platform":"p","id":"1","manual":false,"sourceKeys":[json!(["p","link"]).to_string()]}]});
+            "ownership":[{"platform":"p","id":1,"manual":false,"sourceKeys":[json!(["p","link"]).to_string()]}]});
         let result = plan(&input).unwrap();
         assert_eq!(result["updated"].as_array().unwrap().len(), 1);
         assert_eq!(result["updated"][0]["manual"], 0);

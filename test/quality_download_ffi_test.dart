@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -41,14 +43,21 @@ void main() {
       'download.writeLyricFile': false,
     });
     final bridge = await RustBridge.ensure({});
-    await bridge.importPlugin('quality-fixture.js', """
-let calls = [];
-module.exports={platform:'QualityFixture', version:'1', supportedQualities:['128k','flac'],
- getMusicInfo: async t => ({id:'wrong', qualities:{flac:{fileSize:'20971520'}, '128k':{size:'3.5 MB'}}}),
- getMediaSource: async (t,q) => { calls.push([t.id,q]); if(t.id === 'fail') throw Error('selected quality unavailable'); return {url:'http://127.0.0.1:${server.port}/song.mp3'}; },
- calls: () => calls
-};
-""");
+    await bridge.importPlugin(
+      'quality-fixture.js',
+      v2Fixture(
+        id: 'fixture.quality',
+        capabilities: ['entities.get', 'media.resolve', 'auth.status'],
+        metadata: {
+          'supportedQualities': ['128k', 'flac'],
+        },
+        prelude: 'let calls=[];',
+        handlers:
+            """entities:{get:async()=>({id:'wrong',qualities:{flac:{fileSize:'20971520'},'128k':{size:'3.5 MB'}}})},
+      media:{resolve:async({entity:t,quality:q})=>{calls.push([t.id,q]);if(t.id==='fail')throw Error('selected quality unavailable');return {url:'http://127.0.0.1:${server.port}/song.mp3'};}},
+      auth:{status:()=>calls}""",
+      ),
+    );
     final platform = bridge.pluginCatalog.single.id;
     Track track(String id) => Track(platform: platform, id: id, title: id);
     final (detail, choices) = await bridge.qualityChoicesFor(track('ok'));
@@ -80,7 +89,7 @@ module.exports={platform:'QualityFixture', version:'1', supportedQualities:['128
       DownloadTaskState.failed,
     );
     expect(resolver.preferredQuality, '128k');
-    final calls = await bridge.callEntry(platform, 'calls', []) as List;
+    final calls = await bridge.callEntry(platform, 'auth.status', [{}]) as List;
     expect(calls, hasLength(2));
     expect(calls.every((c) => c[1] == 'flac'), isTrue);
     for (final policy in [

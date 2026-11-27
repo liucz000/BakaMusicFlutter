@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:async';
 
 import 'package:baka_music/data/model/models.dart';
@@ -24,22 +26,40 @@ void main() {
     });
     await policy.unlock(confirmed: true);
     await policy.switchMode(WorkspaceMode.online);
-    await bridge.importPlugin('calls.js', """
-let calls=0,lyrics=0;
-module.exports={platform:'Calls',supportedQualities:['128k'],
- count:async()=>++calls,lyricCount:async()=>lyrics,
- search:async(q,p,type)=>{calls++;return {isEnd:true,data:[{id:1,title:q,artist:'Fixture'}]}},
- getMediaSource:async()=>{calls++;return {url:'https://example.test/original'}},
- getLyric:async()=>({rawLrc:'[00:00.00]lyric '+(++lyrics)})};
-""");
+    await bridge.importPlugin(
+      'calls.js',
+      v2Fixture(
+        id: 'fixture.calls',
+        name: 'Calls',
+        capabilities: [
+          'search',
+          'auth.status',
+          'collections.get',
+          'media.resolve',
+          'lyrics.get',
+        ],
+        metadata: {
+          'supportedQualities': ['128k'],
+        },
+        prelude: 'let calls=0,lyrics=0;',
+        handlers: """search: async request => {
+
+        calls++; return {items:[{id:1,title:request.query,artist:'Fixture'}],nextCursor:null};
+      }, auth: {status: async () => ++calls}, collections: {get: async () => lyrics},
+      media: {resolve: async () => {calls++; return {url:'https://example.test/original'};}},
+      lyrics: {get: async () => ({rawLrc:'[00:00.00]lyric '+(++lyrics)})}""",
+      ),
+    );
     final track = Track.fromJson({
       'id': 1,
       'title': 'fixture',
       'artist': 'Fixture',
-    }, platform: 'Calls');
+    }, platform: 'fixture.calls');
     final operations = <Future<Object?> Function()>[
-      () => bridge.callEntry('Calls', 'count', []),
-      () => bridge.search('Calls', 'deferred', 1),
+      () => bridge.callEntry('fixture.calls', 'auth.status', [
+        {'mode': 'count'},
+      ]),
+      () => bridge.search('fixture.calls', 'deferred', null),
       () => bridge.getMediaSource(track),
       () => bridge.getLyric(track),
     ];
@@ -66,7 +86,9 @@ module.exports={platform:'Calls',supportedQualities:['128k'],
         'pending',
       );
       expect(
-        await bridge.callEntry('Calls', 'count', []),
+        await bridge.callEntry('fixture.calls', 'auth.status', [
+          {'mode': 'count'},
+        ]),
         1,
         reason: 'the expired worker never executes in the replacement context',
       );
@@ -75,35 +97,29 @@ module.exports={platform:'Calls',supportedQualities:['128k'],
     await policy.switchMode(WorkspaceMode.local);
     await policy.switchMode(WorkspaceMode.online);
     await expectLater(
-      bridge.callEntry(
-        'Calls',
-        'count',
-        [],
-        workspacePermit: original.toNativeToken(),
-      ),
+      bridge.callEntry('fixture.calls', 'auth.status', [
+        {'mode': 'count'},
+      ], workspacePermit: original.toNativeToken()),
       throwsStateError,
     );
     await expectLater(
       bridge.search(
-        'Calls',
+        'fixture.calls',
         'old',
-        1,
+        null,
         workspacePermit: original.toNativeToken(),
       ),
       throwsStateError,
     );
     final current = await policy.acquire(WorkspaceNetworkCapability.plugin);
     expect(
-      await bridge.callEntry(
-        'Calls',
-        'count',
-        [],
-        workspacePermit: current.toNativeToken(),
-      ),
+      await bridge.callEntry('fixture.calls', 'auth.status', [
+        {'mode': 'count'},
+      ], workspacePermit: current.toNativeToken()),
       1,
     );
-    final (tracks, end) = await bridge.search('Calls', 'fresh', 1);
-    expect(end, true);
+    final (tracks, end) = await bridge.search('fixture.calls', 'fresh', null);
+    expect(end, isNull);
     expect(tracks.single.title, 'fresh');
     expect(
       (await bridge.getMediaSource(track)).url,
@@ -111,13 +127,13 @@ module.exports={platform:'Calls',supportedQualities:['128k'],
     );
     expect((await bridge.getLyric(track)).rawLrc, contains('lyric 1'));
     expect((await bridge.getLyric(track)).rawLrc, contains('lyric 1'));
-    expect(await bridge.callEntry('Calls', 'lyricCount', []), 1);
+    expect(await bridge.callEntry('fixture.calls', 'collections.get', [{}]), 1);
     await policy.switchMode(WorkspaceMode.local);
     await policy.switchMode(WorkspaceMode.online);
-    expect(await bridge.callEntry('Calls', 'lyricCount', []), 0);
+    expect(await bridge.callEntry('fixture.calls', 'collections.get', [{}]), 0);
     expect((await bridge.getLyric(track)).rawLrc, contains('lyric 1'));
     expect(
-      await bridge.callEntry('Calls', 'lyricCount', []),
+      await bridge.callEntry('fixture.calls', 'collections.get', [{}]),
       1,
       reason:
           'new epoch fetches lyrics instead of borrowing a cached old result',
@@ -127,7 +143,9 @@ module.exports={platform:'Calls',supportedQualities:['128k'],
     expect(await bridge.callEntry('', '__startupProfile', []), isA<Map>());
     bridge.pluginPermitProvider = null;
     await expectLater(
-      bridge.callEntry('Calls', 'count', []),
+      bridge.callEntry('fixture.calls', 'auth.status', [
+        {'mode': 'count'},
+      ]),
       throwsA(
         isA<RustBridgeException>().having(
           (error) => error.message,

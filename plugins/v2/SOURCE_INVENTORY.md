@@ -1,5 +1,13 @@
 # Accessible provider sources and migration gates
 
+## Current primary repository status (2026-11-27)
+
+The user-authorized rewrite of all seven standard providers in `D:/Github/Music/baka-plugins` is committed as `49cf879`. Packages declare `org.bakamusic.am/wy/qq/kg/kw/mg/bilibili`, kind `provider` and their `{platform}.v1` source protocol. Original authors, settings, source services and provider-specific lyric/key logic are retained. No old execution adapter is distributed. The separate untracked `apple/` source remains outside this rewrite.
+
+Validation: 104 npm tests pass, 22 optional sibling-source tests skip; all seven packages pass the canonical authoring checker and execute `media.prepare` in the actual lean QuickJS host. Local native HTTP also verifies generated Apple search authorization and page metadata. This is not production deployment, source uptime, actual account authorization or device playback evidence. See that repository's archived `v2-only-provider-system/review.md` for the capability matrix.
+
+The following inventory is the pre-rewrite baseline, retained to explain module coverage and attribution. Its candidate/gate language describes that inspection date; the primary code rewrite above has now occurred, while service/device validation remains separate.
+
 Inspected locally on 2026-11-26. This is a source inventory, not evidence of running these providers or authorization to redistribute them. No provider code, credential, endpoint token or private key has been copied into this kit.
 
 The separate repository `D:/Github/Music/baka-plugins` contains actual provider sources. Its README explicitly distinguishes it from the desktop app and says there is no repository-wide LICENSE; applicable file/third-party permissions must be checked before modification or redistribution. Do not infer AGPL coverage from `D:/Github/Music/BakaMusic/LICENSE` or coverage from this Flutter repository's Source-Available License. Perform a file-specific notice/dependency audit with the source owner before publishing a migrated provider.

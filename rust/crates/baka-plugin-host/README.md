@@ -1,25 +1,26 @@
 # Baka plugin host
 
-Runs third-party music plugins in isolated QuickJS runtimes. Native shims provide
-HTTP, cryptography, timers and `baka/storage` durable strings. Application hosts
-must call `configure_storage` with an absolute application-support directory.
+Executes only canonical V2 packages in isolated QuickJS contexts. Every source
+starts with the exact `// @baka-provider 2` first line and synchronously exports
+`{manifest, handlers}`. Shared `baka-core::plugin_contract::PackageManifest`
+validation is authoritative for identity, kinds, sources and capabilities.
 
-New providers use the [V2 contract](../../../docs/design/plugin-v2/SPEC.md)
-and `plugins/v2` authoring fixtures. A strict first-line `// @baka-provider 2`
-marker selects `new_v2_with_network` and `load_v2_script` in the application:
-the native SDK profile avoids npm/Buffer/LX compatibility bootstrap. The manifest
-is still validated; marked legacy/invalid sources fail without fallback.
-Unmarked V2 exports are also accepted by `load_musicfree_script` for compatibility
-and retain that profile's bootstrap cost and globals. No permission sandbox or
-measured speedup is implied by the profile.
+`PluginHost::new` and `new_with_network` install the same generic native SDK.
+`load_v2_script` requires manifest ID to equal the host/storage ID. No legacy
+script loaders, npm modules, Buffer, DOM or LX event runtime are installed.
+`manifest()` returns a complete validated snapshot, including author and metadata.
+`inspect_source(source, variables)` evaluates metadata in a disposable context
+with no persistent storage, initialization I/O or handler calls.
 
-`call_entry("v2:search", &[request])` invokes a declared capability directly.
-The Rust adapter also accepts existing positional methods and translates lazy
-numbered pages to opaque cursors. Only cursor metadata is cached (32 query keys,
-256 cursors per key, 2048 bytes per cursor); no result pages are prefetched.
-Collection metadata can be fetched separately through `collections.get` on the
-first page. SDK HTTP shares native call cancellation and workspace admission;
-lyrics retain native parsing/decryption.
+`call_entry("search", &[request])` dispatches exactly one named object to a
+declared capability. Paged responses retain opaque cursors without page-number
+projection or hidden metadata calls. Successful account changes retire in-flight
+pages. Native HTTP, timers and storage retain call cancellation and lifecycle
+shutdown guards. `plugin_network::PluginNetwork` shares proxy/workspace transport
+policy; probing is an explicit caller operation. Native lyrics retain parsing,
+repair, decryption and export; provider protocol rules remain plugin-owned.
 
-Run `cargo test -p baka-plugin-host` from `rust/`. See
-`../../../docs/PLUGIN_IMPORT_COMPAT.md` for storage API and compatibility limits.
+Call `configure_storage` with an absolute application-support directory. Native
+storage is bound only after manifest identity validates. Use `examples/v2_probe`
+for canonical package diagnostics. Run `cargo test -p baka-core -p baka-plugin-host`
+from `rust/`; these tests are separate from live-provider/device evidence.

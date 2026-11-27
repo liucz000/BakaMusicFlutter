@@ -35,7 +35,7 @@ pub(super) fn call(
     permit: Option<&Permit>,
 ) -> Result<*mut c_char, String> {
     let request = engine
-        .lx_network
+        .plugin_network
         .workspace
         .admit_platform(NetworkCapability::Plugin, permit)?;
     let guard = request.guard();
@@ -53,36 +53,41 @@ async fn execute(
     args: &[Value],
     guard: &baka_plugin_host::workspace_transport::WorkspaceRequestGuard,
 ) -> Result<Value, String> {
+    let (hosts, bindings) = {
+        let _registry = engine.operation.lock().unwrap_or_else(|p| p.into_inner());
+        guard.publish(|| {
+            Ok((
+                engine
+                    .hosts
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .clone(),
+                engine
+                    .bindings
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .clone(),
+            ))
+        })?
+    };
     if entry == "__musicShare" {
-        let host = guard.publish(|| {
-            Ok(engine
-                .hosts
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .get(platform)
-                .cloned())
-        })?;
-        let host = match host {
-            Some(slot) => Some(slot.get(engine.rt.clone()).await?),
-            None => None,
+        let host = if let Some(slot) = hosts.get(platform) {
+            Some(slot.get(engine.rt.clone()).await?)
+        } else {
+            None
         };
-        let result = music_identity::resolve_share(
+        return Ok(music_identity::resolve_share(
             host.as_deref(),
-            args.first().unwrap_or(&serde_json::Value::Null),
+            args.first().unwrap_or(&Value::Null),
         )
-        .await;
-        return Ok(result);
+        .await);
     }
-    let host = guard.publish(|| {
-        let hosts = engine.hosts.lock().unwrap_or_else(|p| p.into_inner());
-        hosts
-            .get(platform)
-            .cloned()
-            .ok_or_else(|| format!("platform `{platform}` is not loaded"))
-    })?;
+    let host = hosts
+        .get(platform)
+        .cloned()
+        .ok_or_else(|| format!("provider `{platform}` is not loaded"))?;
 
     let slot = host;
-    let is_lx = slot.metadata["kind"] == "lx";
 
     // Block until the entry (and everything it awaits) resolves. This holds
     // the calling thread for as long as the plugin works — Dart callers must
@@ -132,9 +137,6 @@ async fn execute(
             .await;
         return slot.publish(|| result);
     }
-    if entry == "getMusicInfo" {
-        return metadata_request::get(&slot, engine.rt.clone(), args, guard).await;
-    }
     if entry == "__musicInfo" {
         return metadata_request::enriched(&slot, engine.rt.clone(), args, guard).await;
     }
@@ -142,38 +144,70 @@ async fn execute(
         return lyric_request::shared(&slot, engine.rt.clone(), args, guard).await;
     }
     let host = slot.get(engine.rt.clone()).await?;
-    let result = if entry == "getMediaSource" && is_lx {
-        host.resolve_lx_media(args)
-            .await
-            .map_err(|e| e.to_string())?
+    let mut media_target = slot.clone();
+    let mut media_args = args.to_vec();
+    let result = if entry == "media.video" {
+        if args.len() != 1 || !args[0].is_object() {
+            return Err("media.video requires one named request".into());
+        }
+        super::plugin_media::video(engine, &hosts, &bindings, platform, &args[0], false).await?
+    } else if matches!(entry, "media.resolve" | "media.license") {
+        if args.len() != 1 || !args[0].is_object() {
+            return Err("plugin capability requires one named request object".into());
+        }
+        let (result, target, named) = if entry == "media.resolve" {
+            super::plugin_media::resolve_media(
+                engine,
+                &hosts,
+                &bindings,
+                platform,
+                &args[0],
+                std::time::Duration::from_secs(30),
+                guard,
+            )
+            .await?
+        } else {
+            super::plugin_media::resolve(
+                engine,
+                &hosts,
+                &bindings,
+                platform,
+                entry,
+                &args[0],
+                std::time::Duration::from_secs(30),
+            )
+            .await?
+        };
+        media_target = target;
+        media_args = vec![named];
+        result
     } else if entry == "__importMusicSheet" {
         music_input::import(&host, platform, args).await?
     } else if entry == "__playById" {
-        let music_platform = slot.metadata["platform"]
+        let music_platform = slot.metadata["id"]
             .as_str()
             .ok_or("missing plugin platform")?;
         music_input::resolve_id(&host, music_platform, args).await?
     } else if entry == "__qualityChoices" {
         quality_request::resolve(&host, args).await?
-    } else if entry == "getMusicComments" {
+    } else if entry == "comments.list" {
         comment_request::resolve(&host, args).await?
-    } else if entry == "getMvSource" {
-        video_request::resolve(&host, args).await?
     } else if entry == "__mvDownloadSource" {
-        video_request::resolve_download(&host, args).await?
+        super::plugin_media::video(engine,&hosts,&bindings,platform,&serde_json::json!({"entity":args.first().filter(|v|v.is_object()).ok_or("missing video entity")?,"quality":args.get(1)}),true).await?
     } else if entry == "__mvQualityChoices" {
-        video_request::discover(&host, args).await?
-    } else if entry == "getLyric" {
-        lyric_request::get_lyric(&host, args).await?
+        super::plugin_media::video_choices(engine, &hosts, &bindings, platform, args).await?
     } else {
+        if args.len() != 1 || !args[0].is_object() {
+            return Err("plugin capability requires one named request object".into());
+        }
         host.call_entry(entry, args)
             .await
             .map_err(|e| e.to_string())?
     };
 
-    let result = if entry == "getMediaSource" && baka_proxy::apple::is_source(&result) {
-        super::apple_playback::resolve(engine, slot.clone(), result, args, guard).await?
-    } else if entry == "getMediaSource" && baka_proxy::MediaProxy::needs_proxy(&result) {
+    let result = if entry == "media.resolve" && baka_proxy::apple::is_source(&result) {
+        super::apple_playback::resolve(engine, media_target, result, &media_args, guard).await?
+    } else if entry == "media.resolve" && baka_proxy::MediaProxy::needs_proxy(&result) {
         async {
             let proxy = engine
                 .media_proxy

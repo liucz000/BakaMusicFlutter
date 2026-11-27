@@ -5,6 +5,7 @@ import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/collection_sort_preferences.dart';
 import 'package:baka_music/services/plugin_discovery.dart';
 import 'package:baka_music/services/workspace_service.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -42,11 +43,10 @@ void main() {
             .toNativeToken();
     addTearDown(() => bridge.pluginPermitProvider = originalProvider);
     await bridge.importPlugin('sort-race.js', '''
-module.exports = {platform:'Sort race',
-  getMusicSheetInfo:async(sheet,page)=>({isEnd:page>=2,
-    musicList:Array.from({length:40},(_,i)=>({id:(page-1)*40+i,
-      title:'Song '+String((page-1)*40+i).padStart(2,'0'),artist:'Fixture'}))})
-};
+// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.sort-race',name:'Sort race',author:'Tests',sourceId:'fixture.v1',version:'1.0.0',capabilities:['collections.members']},handlers:{collections:{members:async r=>{
+ const page=r.cursor===null?1:2;return {nextCursor:page>=2?null:'second',items:Array.from({length:30},(_,i)=>({id:(page-1)*30+i,title:'Song '+String((page-1)*30+i).padStart(2,'0'),artist:'Fixture'}))};
+}}}};
 ''');
     platform = bridge.pluginCatalog.last.id;
     permit = (await policy.acquire(WorkspaceNetworkCapability.plugin))
@@ -98,18 +98,18 @@ module.exports = {platform:'Sort race',
         await tester.pumpWidget(
           MaterialApp(home: CollectionPage(entity: entity)),
         );
-        await _waitFor(tester, () => view().loadedCount >= 40);
+        await _waitFor(tester, () => view().loadedCount >= 30);
       }
 
       await open();
-      expect(view().loadedCount, 40);
+      expect(view().loadedCount, 30);
       delayNextRequest = true;
       var firstSelectionFinished = false;
       final firstSelection =
           (view().onSort! as dynamic)(firstSort) as Future<void>;
       unawaited(firstSelection.then((_) => firstSelectionFinished = true));
       await _waitFor(tester, () => waiting.isCompleted);
-      expect(view().loadedCount, 40);
+      expect(view().loadedCount, 30);
       if (reopenWhilePending) await open();
       view().onSort!(lastSort);
       await tester.pump();
@@ -121,7 +121,7 @@ module.exports = {platform:'Sort race',
         tester,
         () =>
             firstSelectionFinished &&
-            (reopenWhilePending || view().loadedCount == 80),
+            (reopenWhilePending || view().loadedCount == 60),
       );
       await preferences.reload();
       expect(

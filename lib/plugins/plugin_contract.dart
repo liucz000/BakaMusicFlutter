@@ -244,6 +244,19 @@ final class ResolverBinding {
 }
 
 /// Provider ownership excludes mutable display metadata and transport URLs.
+/// Canonical JSON identity: integral numbers coalesce, strings stay distinct.
+Object normalizeEntityId(Object? id) {
+  if (id is String && id.isNotEmpty) return id;
+  if (id is num &&
+      id.isFinite &&
+      id >= -9007199254740991 &&
+      id <= 9007199254740991 &&
+      id == id.truncateToDouble()) {
+    return id.toInt();
+  }
+  _invalid('id must be a nonempty string or safe JSON integer');
+}
+
 final class EntityRef {
   EntityRef._(this.providerId, this.kind, this.id);
 
@@ -270,19 +283,7 @@ final class EntityRef {
     }.contains(kind)) {
       _invalid('Invalid entity kind');
     }
-    final id = json['id'];
-    final Object normalizedId;
-    if (id is String && id.isNotEmpty) {
-      normalizedId = id;
-    } else if (id is num &&
-        id.isFinite &&
-        id >= -9007199254740991 &&
-        id <= 9007199254740991 &&
-        id == id.truncateToDouble()) {
-      normalizedId = id.toInt();
-    } else {
-      _invalid('id must be a nonempty string or safe JSON integer');
-    }
+    final normalizedId = normalizeEntityId(json['id']);
     return EntityRef._(providerId, kind! as String, normalizedId);
   }
 

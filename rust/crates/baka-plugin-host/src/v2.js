@@ -1,31 +1,9 @@
 // V2 exposes native services without requiring compatibility/npm modules.
-globalThis.__baka_v2_install = function (plugin) {
-  const m = plugin.manifest;
-  if (!m || m.apiVersion !== 2) throw new Error('unsupported plugin apiVersion');
-  if (typeof m.id !== 'string' || m.id.length > 128 || !/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/.test(m.id)) throw new Error('invalid V2 manifest id');
-  if (typeof m.name !== 'string' || !m.name.trim() || m.name.length > 128) throw new Error('invalid V2 manifest name');
-  if (typeof m.version !== 'string' || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(m.version)) throw new Error('invalid V2 manifest version');
-  const prerelease = m.version.split('+')[0].split('-').slice(1).join('-');
-  if (prerelease && prerelease.split('.').some(part => /^\d+$/.test(part) && part.length > 1 && part[0] === '0')) throw new Error('invalid V2 manifest version');
-  const mapping = {
-    search: ['search'], 'entities.get': ['getMusicInfo','getArtistInfo'],
-    'collections.get': ['getCollectionInfo'],
-    'collections.members': ['getAlbumInfo','getMusicSheetInfo','getArtistWorks','getTopListDetail'],
-    'discovery.charts': ['getTopLists'], 'discovery.chartTags': ['getTopListTags'],
-    'discovery.playlistTags': ['getRecommendSheetTags'], 'discovery.playlists': ['getRecommendSheetsByTag'],
-    'discovery.hotSearch': ['getHotSearch','getHotSearches','getHotSearchList','getHotSearchWords'],
-    'discovery.recommendations': ['getRecommendations'], 'discovery.daily': ['getDailyRecommendations'],
-    'media.resolve': ['getMediaSource'], 'media.video': ['getMvSource'], 'media.license': ['getAppleMusicKey','__amHlsKeyCallback'],
-    'lyrics.get': ['getLyric'], 'comments.list': ['getMusicComments'],
-    'links.resolve': ['importMusicSheet','importMusicItem','importAlbum','importArtist'], 'links.share': ['getMusicDetailPageUrl'],
-    'recognition.identify': ['recognize','recognizeMusic'],
-    'discovery.similar':['getSimilarMusic'],'discovery.searchSuggestions':['getSearchSuggestions'],
-    'auth.login': ['login'], 'auth.callback': ['handleAuthCallback','onAuthCallback'], 'auth.logout': ['logout'], 'auth.status': ['getLoginStatus']
-  };
-  if (!Array.isArray(m.capabilities) || new Set(m.capabilities).size !== m.capabilities.length) throw new Error('invalid V2 capabilities');
+globalThis.__baka_v2_install = function (plugin, manifest) {
+  // Native PackageManifest validation owns the entire wire contract.
+  const m = manifest;
   const handlers = Object.create(null);
   for (const cap of m.capabilities) {
-    if (!Object.prototype.hasOwnProperty.call(mapping, cap)) throw new Error('unknown V2 capability: ' + cap);
     let owner = plugin.handlers;
     const parts = cap.split('.');
     for (let i=0;i<parts.length-1;i++) owner = owner && owner[parts[i]];
@@ -55,12 +33,9 @@ globalThis.__baka_v2_install = function (plugin) {
     settings: Object.freeze({...globalThis.env}),
     log: Object.freeze({debug:console.debug,info:console.info,warn:console.warn,error:console.error})
   });
-  const manifest = Object.freeze({...m,capabilities:Object.freeze([...m.capabilities])});
-  const facade = {...m,manifest,platform:m.id,name:m.name,version:m.version,kind:'native'};
-  for (const cap of m.capabilities) for (const name of mapping[cap]) facade[name] = function () { throw new Error('V2 requires native dispatch'); };
   globalThis.__baka_v2_dispatch = async (cap,request) => {
     if (!Object.prototype.hasOwnProperty.call(handlers,cap)) throw new Error('unsupported V2 capability: ' + cap);
     return await handlers[cap](request,sdk);
   };
-  return facade;
+  return undefined;
 };

@@ -4,6 +4,7 @@ import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/widgets/baka_menu.dart';
 import 'package:baka_music/widgets/track_identity_menu.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -46,11 +47,8 @@ void main() {
       final bridge = await RustBridge.ensure({});
       await bridge.importPlugin(
         'identity-wy.js',
-        '''module.exports = {platform:'网易云音乐', version:'1',
-        importMusicSheet: async () => ({id:7, title:'Playlist', musicList:[{
-          id:287398, title:'我不难过', platformName:'stale provider name',
-          singerList:[{id:8326, name:'孙燕姿'}], album:'未完成', albumId:100
-        }]})};''',
+        '''// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.identity',name:'网易云音乐',author:'Tests',sourceId:'fixture.v1',version:'1.0.0',capabilities:['links.resolve','collections.members']},handlers:{links:{resolve:()=>({id:7,title:'Playlist',type:'sheet'})},collections:{members:()=>({items:[{id:287398,title:'我不难过',platformName:'stale provider name',singerList:[{id:8326,name:'孙燕姿'}],album:'未完成',albumId:100}],nextCursor:null})}}};''',
         srcUrl: 'https://plugins.example.test/wy.js?source=fixture',
       );
       final plugin = bridge.pluginCatalog.single;

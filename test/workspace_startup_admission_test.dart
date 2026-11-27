@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -18,10 +20,12 @@ Future<Object?> _request(
 ) => Isolate.run(
   () => NativeWorkspaceFixture.invokeAt(
     address,
-    'auto:startup-admission.js',
-    'run',
+    'fixture.startup',
+    'auth.status',
     {
-      'args': [url],
+      'args': [
+        {'url': url},
+      ],
       'workspacePermit': permit,
     },
   ),
@@ -34,16 +38,16 @@ void main() {
     () async {
       SharedPreferences.setMockInitialValues({});
       final bridge = await RustBridge.ensureCore();
-      const source = '''
-const axios = require('axios');
-module.exports = {platform:'Startup admission', run:async (url) => {
-  try { return (await axios.get(url, {timeout: 2000})).data; }
-  catch (error) { return String(error); }
-}};
-''';
+      final source = v2Fixture(
+        id: 'fixture.startup',
+        name: 'Startup admission',
+        capabilities: ['auth.status'],
+        handlers: """auth: {status: async ({url}, sdk) =>
+          (await sdk.http.request({url, responseType:'text', timeoutMs:2000})).body}""",
+      );
       // Core bootstrap cannot initialize a plugin before an original permit exists.
       await expectLater(
-        bridge.importPlugin('startup-admission.js', source, kind: 'native'),
+        bridge.importPlugin('startup-admission.js', source),
         throwsA(
           isA<RustBridgeException>().having(
             (e) => e.message,
@@ -63,7 +67,7 @@ module.exports = {platform:'Startup admission', run:async (url) => {
       // A retained source fixture starts pending, then enters the same native
       // snapshot boundary used by ensureCore. No JavaScript has run yet.
       final native = NativeWorkspaceFixture(
-        sources: {'auto:startup-admission.js': source},
+        sources: {'fixture.startup': source},
       );
       addTearDown(native.dispose);
       native.call({'op': 'snapshot'});

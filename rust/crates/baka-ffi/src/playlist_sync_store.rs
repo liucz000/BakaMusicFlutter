@@ -58,7 +58,7 @@ pub(super) fn commit(
     let version: i64 = db
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|e| e.to_string())?;
-    if version != 5 {
+    if version != 6 {
         return Err("playlist_sync_incompatible_database".into());
     }
     let tx = db

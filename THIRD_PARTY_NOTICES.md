@@ -8,9 +8,9 @@ notices. This index is not a complete dependency license inventory.
 | Component / material | License notice | Location |
 | --- | --- | --- |
 | JIZURA v0.13.0 palette adaptation and lyric PV reference | MIT, Copyright (c) 2026 hakoniwa | [License](third_party/licenses/JIZURA-MIT.txt), [port scope and exact reference](REALTIME_PV.md) |
-| BakaMusic-derived lyric and compatibility sources | GNU AGPL v3; retain upstream notices | [BakaMusic license](third_party/licenses/BakaMusic-AGPL-3.0.txt), [embedded copy](rust/crates/baka-plugin-host/src/shim/amll/LICENSE-BakaMusic) |
-| Apple Music-like Lyrics parser | Upstream license | [LICENSE-AMLL](rust/crates/baka-plugin-host/src/shim/amll/LICENSE-AMLL) |
-| xmldom used by the lyric compatibility bundle | Upstream license | [LICENSE-xmldom](rust/crates/baka-plugin-host/src/shim/amll/LICENSE-xmldom) |
+| BakaMusic-derived native lyric behavior | GNU AGPL v3; retain upstream notices | [BakaMusic license](third_party/licenses/BakaMusic-AGPL-3.0.txt), [embedded copy](rust/crates/baka-plugin-host/licenses/lyrics/LICENSE-BakaMusic) |
+| Apple Music-like Lyrics parser | Upstream license | [LICENSE-AMLL](rust/crates/baka-plugin-host/licenses/lyrics/LICENSE-AMLL) |
+| xmldom attribution retained from the retired lyric reference bundle | Upstream license | [LICENSE-xmldom](rust/crates/baka-plugin-host/licenses/lyrics/LICENSE-xmldom) |
 | baka-ac4 decoder 0.2.0 | GPL-3.0-or-later | [LICENSE](rust/crates/baka-ac4-core/LICENSE), [NOTICE](rust/crates/baka-ac4-core/NOTICE), [pinned import](rust/crates/baka-ac4-core/UPSTREAM.json) |
 | baka-av3a core/container 0.1.0 | GPL-3.0-or-later | [LICENSE](third_party/licenses/baka-av3a-GPL-3.0.txt), [source](https://github.com/Zencok/baka-av3a/tree/v0.1.0), registry checksums in rust/Cargo.lock |
 | compose-miuix-ui adaptations | Apache-2.0 | [LICENSE](third_party/miuix_about/LICENSE), [adaptation notice](third_party/miuix_about/NOTICE.md), [retained license](third_party/licenses/compose-miuix-LICENSE.txt) |

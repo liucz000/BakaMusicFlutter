@@ -14,7 +14,7 @@ import '../../widgets/baka_menu.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
 import 'local_plugin_import.dart';
-import 'lx_network_dialog.dart';
+import 'plugin_network_dialog.dart';
 import '../../services/external_document_inbox.dart';
 
 class PluginsPage extends StatefulWidget {
@@ -30,15 +30,13 @@ class _PluginsPageState extends State<PluginsPage> {
   bool _busy = false;
   bool _reordering = false;
   bool _selecting = false;
-  bool _showLxNetwork = false;
+  bool _showPluginNetwork = false;
   final Set<String> _selected = {};
   String? _batchMessage;
   final Set<String> _toggling = {};
   final Map<String, bool> _optimisticEnabled = {};
   Future<void> _toggleQueue = Future.value();
   String? _message;
-  String _kind = 'auto';
-  bool _kindDetectionFailed = false;
   bool _externalImportBusy = false;
 
   @override
@@ -105,7 +103,7 @@ class _PluginsPageState extends State<PluginsPage> {
         }
         try {
           final source = await File(document.path).readAsString();
-          await _bridge.importPlugin(document.name, source, kind: _kind);
+          await _bridge.importPlugin(document.name, source);
           await document.delete();
           if (mounted) {
             ScaffoldMessenger.of(context)
@@ -129,7 +127,6 @@ class _PluginsPageState extends State<PluginsPage> {
       _busy = true;
       _message = null;
       _batchMessage = null;
-      _kindDetectionFailed = false;
     });
     try {
       await action();
@@ -138,9 +135,6 @@ class _PluginsPageState extends State<PluginsPage> {
       if (mounted) {
         setState(() {
           _message = e.toString();
-          _kindDetectionFailed =
-              e is PluginKindDetectionException ||
-              (e is LocalPluginImportException && e.kindDetectionFailed);
         });
       }
     } finally {
@@ -157,11 +151,10 @@ class _PluginsPageState extends State<PluginsPage> {
       await _bridge.importPlugin(
         input.isEmpty ? 'plugin.js' : input,
         _code.text,
-        kind: _kind,
       );
       _code.clear();
     } else if (_isRemotePluginUrl(input)) {
-      final result = await _bridge.reloadPluginsFromUrls([input], kind: _kind);
+      final result = await _bridge.reloadPluginsFromUrls([input]);
       if (result.failures.isNotEmpty) {
         throw StateError(result.failures.join('\n'));
       }
@@ -173,7 +166,6 @@ class _PluginsPageState extends State<PluginsPage> {
       await _bridge.importPlugin(
         file.uri.pathSegments.last,
         await file.readAsString(),
-        kind: _kind,
       );
     }
   });
@@ -197,8 +189,7 @@ class _PluginsPageState extends State<PluginsPage> {
     }
     await importLocalPlugins(
       channel: channel,
-      importPlugin: (name, source) =>
-          _bridge.importPlugin(name, source, kind: _kind),
+      importPlugin: (name, source) => _bridge.importPlugin(name, source),
     );
   });
 
@@ -225,7 +216,7 @@ class _PluginsPageState extends State<PluginsPage> {
   }
 
   List<Map<String, String>> get _selectedPlugins => _bridge.installedPlugins
-      .where((item) => _selected.contains(item['platform']))
+      .where((item) => _selected.contains(item['id']))
       .toList();
 
   Future<void> _batchRemove() async {
@@ -251,7 +242,7 @@ class _PluginsPageState extends State<PluginsPage> {
     if (confirmed != true || !mounted) return;
     await _run(() async {
       await _toggleQueue;
-      await _bridge.removePlugins(items.map((item) => item['platform']!));
+      await _bridge.removePlugins(items.map((item) => item['id']!));
       if (!mounted) return;
       _selected.clear();
       _batchMessage = tr('已删除 {0} 个插件', [items.length]);
@@ -274,12 +265,10 @@ class _PluginsPageState extends State<PluginsPage> {
           continue;
         }
         try {
-          final result = await _bridge.reloadPluginsFromUrls([
-            url,
-          ], kind: item['kind'] ?? 'auto');
+          final result = await _bridge.reloadPluginsFromUrls([url]);
           if (result.failures.isEmpty) {
             succeeded++;
-            if (mounted) _selected.remove(item['platform']);
+            if (mounted) _selected.remove(item['id']);
           } else {
             failures.add('${item['name']}: ${result.failures.join('\n')}');
           }
@@ -301,7 +290,7 @@ class _PluginsPageState extends State<PluginsPage> {
   }
 
   Widget _batchControls(List<Map<String, String>> visible) {
-    final ids = visible.map((item) => item['platform']!).toSet();
+    final ids = visible.map((item) => item['id']!).toSet();
     final allSelected = ids.isNotEmpty && ids.every(_selected.contains);
     final someSelected = ids.any(_selected.contains);
     final locked = _busy || _reordering;
@@ -407,18 +396,8 @@ class _PluginsPageState extends State<PluginsPage> {
 
   void _togglePlugin(String id, bool enabled) {
     if (_toggling.contains(id)) return;
-    final installed = _bridge.installedPlugins;
-    final isLx = installed.any(
-      (plugin) => plugin['platform'] == id && plugin['kind'] == 'lx',
-    );
-    final affected = isLx
-        ? installed
-              .where((plugin) => plugin['kind'] == 'lx')
-              .map((plugin) => plugin['platform']!)
-              .toSet()
-        : {id};
+    final affected = {id};
     setState(() {
-      // LX switches are one exclusive group, including the in-flight preview.
       _toggling.addAll(affected);
       for (final pluginId in affected) {
         _optimisticEnabled[pluginId] = pluginId == id && enabled;
@@ -527,7 +506,7 @@ class _PluginsPageState extends State<PluginsPage> {
         ),
       );
       if (values != null) {
-        await _run(() => _bridge.setPluginVariables(item['platform']!, values));
+        await _run(() => _bridge.setPluginVariables(item['id']!, values));
       }
     } finally {
       for (final c in controllers.values) {
@@ -536,7 +515,7 @@ class _PluginsPageState extends State<PluginsPage> {
     }
   }
 
-  String _sectionKind = 'native';
+  String _sectionKind = 'provider';
 
   Future<void> _showImport() async {
     var mode = 0;
@@ -552,168 +531,61 @@ class _PluginsPageState extends State<PluginsPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  tr("添加插件"),
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+                  tr('添加插件'),
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  tr("导入你信任的脚本，扩展音乐来源。"),
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 12),
+                Text(tr('导入你信任的插件，扩展音乐来源。')),
+                const SizedBox(height: 20),
                 SegmentedButton<int>(
                   segments: [
-                    ButtonSegment(value: 0, label: Text(tr("链接 / 订阅"))),
-                    ButtonSegment(value: 1, label: Text(tr("粘贴代码"))),
+                    ButtonSegment(value: 0, label: Text(tr('链接 / 订阅'))),
+                    ButtonSegment(value: 1, label: Text(tr('粘贴代码'))),
                   ],
                   selected: {mode},
                   onSelectionChanged: working
                       ? null
-                      : (v) => update(() => mode = v.first),
+                      : (value) => update(() => mode = value.first),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
                 TextField(
                   controller: _input,
                   enabled: !working,
                   decoration: InputDecoration(
-                    labelText: mode == 0 ? tr("插件或订阅地址") : tr("脚本名称"),
-                    hintText: mode == 0
-                        ? 'https://…/plugin.js'
-                        : 'my-source.js',
+                    labelText: mode == 0 ? tr('插件或订阅地址') : tr('脚本名称'),
                     border: const OutlineInputBorder(),
                   ),
                 ),
                 if (mode == 1) ...[
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: _code,
                     enabled: !working,
                     minLines: 5,
                     maxLines: 8,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 12,
-                    ),
                     decoration: const InputDecoration(
                       labelText: 'JavaScript',
-                      alignLabelWithHint: true,
                       border: OutlineInputBorder(),
                     ),
                   ),
                 ],
                 const SizedBox(height: 16),
-                BakaMenu<String>(
-                  tooltip: tr("插件类型"),
-                  selected: _kind,
-                  enabled: !working,
-                  items: [
-                    BakaMenuItem(
-                      'auto',
-                      tr("自动识别"),
-                      icon: Icons.auto_awesome_outlined,
-                    ),
-                    BakaMenuItem(
-                      'native',
-                      tr("普通插件"),
-                      icon: Icons.extension_outlined,
-                    ),
-                    BakaMenuItem(
-                      'lx',
-                      tr("LX 音源"),
-                      icon: Icons.graphic_eq_rounded,
-                    ),
-                  ],
-                  onSelected: (v) => update(() {
-                    _kind = v;
-                    _kindDetectionFailed = false;
-                    _message = null;
-                  }),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.extension_outlined, size: 20),
-                        const SizedBox(width: 12),
-                        Expanded(child: Text(tr("插件类型"))),
-                        Text(
-                          {
-                            'auto': tr("自动识别"),
-                            'native': tr("普通插件"),
-                            'lx': tr("LX 音源"),
-                          }[_kind]!,
-                        ),
-                        const SizedBox(width: 8),
-                        const Icon(Icons.expand_more, size: 18),
-                      ],
-                    ),
-                  ),
-                ),
-                if (_kindDetectionFailed && _kind == 'auto') ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.errorContainer
-                          .withValues(alpha: .55),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(tr("请选择插件类型后重新导入。")),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: () => update(() {
-                                  _kind = 'native';
-                                  _kindDetectionFailed = false;
-                                  _message = null;
-                                }),
-                                icon: const Icon(Icons.extension_outlined),
-                                label: Text(tr("普通插件")),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: () => update(() {
-                                  _kind = 'lx';
-                                  _kindDetectionFailed = false;
-                                  _message = null;
-                                }),
-                                icon: const Icon(Icons.graphic_eq_rounded),
-                                label: Text(tr("LX 音源")),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 20),
                 FilledButton.icon(
                   onPressed: working
                       ? null
                       : () async {
-                          if (mode == 0) _code.clear();
                           update(() => working = true);
+                          if (mode == 0) _code.clear();
                           await _import();
                           if (!sheetContext.mounted) return;
                           update(() => working = false);
-                          if (_message == '操作完成') {
-                            Navigator.pop(sheetContext);
-                          }
+                          if (_message == '操作完成') Navigator.pop(sheetContext);
                         },
-                  icon: working
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.add_rounded),
-                  label: Text(working ? tr("正在导入…") : tr("导入插件")),
+                  icon: const Icon(Icons.add_rounded),
+                  label: Text(tr(working ? '正在导入…' : '导入插件')),
                 ),
                 if (Platform.isAndroid)
                   TextButton.icon(
@@ -724,18 +596,16 @@ class _PluginsPageState extends State<PluginsPage> {
                             await _pick();
                             if (!sheetContext.mounted) return;
                             update(() => working = false);
-                            if (_message == '操作完成') {
-                              Navigator.pop(sheetContext);
-                            }
+                            if (_message == '操作完成') Navigator.pop(sheetContext);
                           },
                     icon: const Icon(Icons.folder_open_rounded),
-                    label: Text(tr("从设备选择 JS 文件（可多选）")),
+                    label: Text(tr('从设备选择 JS 文件（可多选）')),
                   ),
                 if (_message != null && _message != '操作完成')
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: Text(
-                      tr(_message!),
+                      _message!,
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.error,
                       ),
@@ -749,13 +619,59 @@ class _PluginsPageState extends State<PluginsPage> {
     );
   }
 
+  Widget _resolverBindings() {
+    final providers = _bridge.pluginCatalog
+        .where(
+          (p) =>
+              p.kind == 'provider' && p.capabilities.contains('media.prepare'),
+        )
+        .toList();
+    if (providers.isEmpty) return const SizedBox.shrink();
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (final provider in providers)
+            ListTile(
+              title: Text(provider.displayName),
+              subtitle: Text(
+                _bridge.resolverFor(provider.id)?.displayName ?? tr('使用插件自带来源'),
+              ),
+              trailing: PopupMenuButton<String>(
+                enabled: !_busy,
+                tooltip: tr('选择解析器'),
+                onSelected: (id) => _run(
+                  () =>
+                      _bridge.bindResolver(provider.id, id.isEmpty ? null : id),
+                ),
+                itemBuilder: (context) => [
+                  PopupMenuItem(value: '', child: Text(tr('使用插件自带来源'))),
+                  for (final resolver in _bridge.pluginCatalog.where(
+                    (p) =>
+                        p.kind == 'resolver' &&
+                        p.sources.contains(provider.sourceId),
+                  ))
+                    PopupMenuItem(
+                      value: resolver.id,
+                      child: Text(resolver.displayName),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _reorder(
     List<Map<String, String>> visible,
     int oldIndex,
     int newIndex,
   ) async {
     if (_busy || _reordering || _selecting || oldIndex == newIndex) return;
-    final ids = visible.map((p) => p['platform']!).toList();
+    final ids = visible.map((p) => p['id']!).toList();
     ids.insert(newIndex, ids.removeAt(oldIndex));
     final visibleIds = ids.toSet();
     var cursor = 0;
@@ -763,7 +679,7 @@ class _PluginsPageState extends State<PluginsPage> {
     try {
       await _bridge.reorderPlugins([
         for (final p in _bridge.installedPlugins)
-          visibleIds.contains(p['platform']) ? ids[cursor++] : p['platform']!,
+          visibleIds.contains(p['id']) ? ids[cursor++] : p['id']!,
       ]);
     } catch (error) {
       if (mounted) {
@@ -777,10 +693,10 @@ class _PluginsPageState extends State<PluginsPage> {
 
   Widget _pluginCard(Map<String, String> item, int index) {
     final colors = Theme.of(context).colorScheme;
-    final id = item['platform']!;
+    final id = item['id']!;
     final p = _bridge.installedPluginInfo(id);
     final enabled = _optimisticEnabled[id] ?? (item['enabled'] != 'false');
-    final isLx = item['kind'] == 'lx';
+    final isResolver = item['kind'] == 'resolver';
     final name = p?.displayName ?? item['name']!;
     return Container(
       margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -790,7 +706,7 @@ class _PluginsPageState extends State<PluginsPage> {
         borderRadius: BorderRadius.circular(24),
         // Keep decoration padding stable while the selected source is toggled.
         border: Border.all(
-          color: isLx && enabled
+          color: isResolver && enabled
               ? colors.primary.withValues(alpha: .45)
               : Colors.transparent,
         ),
@@ -828,14 +744,16 @@ class _PluginsPageState extends State<PluginsPage> {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: isLx
+                  color: isResolver
                       ? colors.tertiaryContainer
                       : colors.primaryContainer,
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Icon(
-                  isLx ? Icons.graphic_eq_rounded : Icons.extension_rounded,
-                  color: isLx
+                  isResolver
+                      ? Icons.graphic_eq_rounded
+                      : Icons.extension_rounded,
+                  color: isResolver
                       ? colors.onTertiaryContainer
                       : colors.onPrimaryContainer,
                   size: 23,
@@ -920,10 +838,9 @@ class _PluginsPageState extends State<PluginsPage> {
                 ),
               ),
               Expanded(
-                child: isLx
+                child: isResolver
                     ? Text(
-                        p?.sources.keys.join(' · ').toUpperCase() ??
-                            tr("LX 音源"),
+                        p?.sources.join(' · ') ?? tr("解析器"),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -932,25 +849,25 @@ class _PluginsPageState extends State<PluginsPage> {
                         ),
                       )
                     : Text(
-                        p?.methods
+                        p?.capabilities
                                 .where(
                                   (m) => [
                                     'search',
-                                    'getLyric',
-                                    'getAlbumInfo',
-                                    'getMusicSheetInfo',
+                                    'lyrics.get',
+                                    'collections.get',
+                                    'collections.members',
                                   ].contains(m),
                                 )
                                 .map(
                                   (m) => {
                                     'search': tr("搜索"),
-                                    'getLyric': tr("歌词"),
-                                    'getAlbumInfo': tr("专辑"),
-                                    'getMusicSheetInfo': tr("歌单"),
+                                    'lyrics.get': tr("歌词"),
+                                    'collections.get': tr("专辑"),
+                                    'collections.members': tr("歌单"),
                                   }[m],
                                 )
                                 .join(' · ') ??
-                            tr("普通插件"),
+                            tr("音乐插件"),
                         style: TextStyle(
                           fontSize: 12,
                           color: colors.onSurfaceVariant,
@@ -966,7 +883,7 @@ class _PluginsPageState extends State<PluginsPage> {
                       _run(() async {
                         final result = await _bridge.reloadPluginsFromUrls([
                           item['srcUrl']!,
-                        ], kind: item['kind']!);
+                        ]);
                         if (result.failures.isNotEmpty) {
                           throw StateError(result.failures.join('\n'));
                         }
@@ -1045,10 +962,10 @@ class _PluginsPageState extends State<PluginsPage> {
         title: Text(tr("插件管理")),
         actions: [
           IconButton(
-            tooltip: tr('LX 网络设置'),
+            tooltip: tr('插件网络设置'),
             onPressed: _busy
                 ? null
-                : () => setState(() => _showLxNetwork = true),
+                : () => setState(() => _showPluginNetwork = true),
             icon: const Icon(Icons.settings_ethernet_rounded),
           ),
           IconButton(
@@ -1082,7 +999,6 @@ class _PluginsPageState extends State<PluginsPage> {
                 final visible = installed
                     .where((p) => p['kind'] == _sectionKind)
                     .toList();
-                final active = _bridge.pluginFor(_bridge.selectedLxId ?? '');
                 return CustomScrollView(
                   slivers: [
                     SliverToBoxAdapter(
@@ -1108,7 +1024,7 @@ class _PluginsPageState extends State<PluginsPage> {
                               const SizedBox(height: 9),
                             ],
                             Text(
-                              tr("LX 音源开启即使用，仅可开启一个；全部关闭时使用普通插件。"),
+                              tr("为每个音乐插件选择兼容的解析器，或使用插件自身音源。"),
                               style: TextStyle(
                                 fontSize: 13,
                                 height: 1.5,
@@ -1116,48 +1032,32 @@ class _PluginsPageState extends State<PluginsPage> {
                               ),
                             ),
                             SizedBox(height: compact ? 10 : 22),
-                            Material(
-                              color: colors.surfaceContainerLow,
-                              borderRadius: BorderRadius.circular(18),
-                              clipBehavior: Clip.antiAlias,
-                              child: ListTile(
-                                leading: Icon(
-                                  Icons.headphones_rounded,
-                                  color: colors.primary,
-                                ),
-                                title: Text(
-                                  tr("播放解析"),
-                                  style: TextStyle(fontSize: 13),
-                                ),
-                                subtitle: Text(
-                                  active?.displayName ?? tr("使用普通插件"),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ),
+                            _resolverBindings(),
                             SizedBox(height: compact ? 12 : 22),
                             SizedBox(
                               width: double.infinity,
                               child: SegmentedButton<String>(
                                 segments: [
                                   ButtonSegment(
-                                    value: 'native',
+                                    value: 'provider',
                                     label: Text(
-                                      tr("普通插件 {0}", [
+                                      tr("音乐插件 {0}", [
                                         installed
-                                            .where((p) => p['kind'] != 'lx')
+                                            .where(
+                                              (p) => p['kind'] != 'resolver',
+                                            )
                                             .length,
                                       ]),
                                     ),
                                   ),
                                   ButtonSegment(
-                                    value: 'lx',
+                                    value: 'resolver',
                                     label: Text(
-                                      tr("LX 音源 {0}", [
+                                      tr("解析器 {0}", [
                                         installed
-                                            .where((p) => p['kind'] == 'lx')
+                                            .where(
+                                              (p) => p['kind'] == 'resolver',
+                                            )
                                             .length,
                                       ]),
                                     ),
@@ -1177,20 +1077,6 @@ class _PluginsPageState extends State<PluginsPage> {
                       const SliverToBoxAdapter(
                         child: LinearProgressIndicator(minHeight: 2),
                       ),
-                    SliverToBoxAdapter(
-                      child: ValueListenableBuilder<String?>(
-                        valueListenable: _bridge.lxUpdateError,
-                        builder: (context, error, _) => error == null
-                            ? const SizedBox.shrink()
-                            : Padding(
-                                padding: const EdgeInsets.all(24),
-                                child: SelectableText(
-                                  error,
-                                  style: TextStyle(color: colors.error),
-                                ),
-                              ),
-                      ),
-                    ),
                     if (_batchMessage != null)
                       SliverToBoxAdapter(
                         child: Padding(
@@ -1225,7 +1111,7 @@ class _PluginsPageState extends State<PluginsPage> {
                           child: Column(
                             children: [
                               Icon(
-                                _sectionKind == 'lx'
+                                _sectionKind == 'resolver'
                                     ? Icons.graphic_eq_rounded
                                     : Icons.extension_outlined,
                                 size: 44,
@@ -1233,9 +1119,9 @@ class _PluginsPageState extends State<PluginsPage> {
                               ),
                               const SizedBox(height: 18),
                               Text(
-                                _sectionKind == 'lx'
-                                    ? tr("还没有 LX 音源")
-                                    : tr("还没有普通插件"),
+                                _sectionKind == 'resolver'
+                                    ? tr("还没有 解析器")
+                                    : tr("还没有音乐插件"),
                                 style: const TextStyle(
                                   fontSize: 17,
                                   fontWeight: FontWeight.w600,
@@ -1243,7 +1129,7 @@ class _PluginsPageState extends State<PluginsPage> {
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                _sectionKind == 'lx'
+                                _sectionKind == 'resolver'
                                     ? tr("为已有的内容来源添加播放解析")
                                     : tr("添加插件后，即可搜索音乐和浏览歌单"),
                                 textAlign: TextAlign.center,
@@ -1273,7 +1159,7 @@ class _PluginsPageState extends State<PluginsPage> {
                       onReorderItem: (oldIndex, newIndex) =>
                           _reorder(visible, oldIndex, newIndex),
                       itemBuilder: (context, i) => KeyedSubtree(
-                        key: ValueKey(visible[i]['platform']),
+                        key: ValueKey(visible[i]['id']),
                         child: _pluginCard(visible[i], i),
                       ),
                     ),
@@ -1296,9 +1182,9 @@ class _PluginsPageState extends State<PluginsPage> {
         children: [
           scaffold,
           Positioned.fill(
-            child: LxNetworkDialog(
-              show: _showLxNetwork,
-              onDismiss: () => setState(() => _showLxNetwork = false),
+            child: PluginNetworkDialog(
+              show: _showPluginNetwork,
+              onDismiss: () => setState(() => _showPluginNetwork = false),
             ),
           ),
         ],

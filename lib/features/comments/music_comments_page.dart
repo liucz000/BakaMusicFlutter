@@ -8,7 +8,7 @@ import '../../widgets/track_artwork.dart';
 
 typedef CommentLoader = Future<MusicCommentPage> Function(
   Track track,
-  int page,
+  String? cursor,
 );
 
 class MusicCommentsPage extends StatefulWidget {
@@ -23,7 +23,7 @@ class MusicCommentsPage extends StatefulWidget {
 class _MusicCommentsPageState extends State<MusicCommentsPage> {
   final _items = <MusicComment>[];
   final _ids = <String>{};
-  int _page = 1;
+  String? _cursor;
   bool _loading = false;
   bool _end = false;
   bool _supported = true;
@@ -50,19 +50,19 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
       final result =
           await (widget.loader ?? RustBridge.instance.getMusicComments)(
             widget.track,
-            refresh ? 1 : _page,
+            refresh ? null : _cursor,
           );
       if (!mounted) return;
       setState(() {
         if (refresh) {
           _items.clear();
           _ids.clear();
-          _page = 1;
+          _cursor = null;
         }
         for (final item in result.items) {
           if (item.id.isEmpty || _ids.add(item.id)) _items.add(item);
         }
-        _page++;
+        _cursor = result.nextCursor;
         _end = result.isEnd;
       });
     } catch (error) {

@@ -30,6 +30,8 @@ import '../data/model/models.dart';
 import '../data/model/music_video.dart';
 import '../data/model/music_comment.dart';
 import 'native_library.dart';
+import '../plugins/plugin_contract.dart' as contract;
+import '../plugins/plugin_identity_migration.dart';
 
 Future<String?> _pluginStorageRoot() async {
   try {
@@ -111,17 +113,29 @@ class _BakaFfi {
     List<Map<String, String>> plugins, {
     bool reorderOnly = false,
     Map<String, Object?> activation = const {},
+    List<Map<String, Object?>> bindings = const [],
     Map<String, dynamic>? workspacePermit,
   }) {
     final pluginsPtr = _toNative(
       jsonEncode(
         reorderOnly
             ? {
-                'ids': plugins.map((p) => p['platform']).toList(),
+                'ids': plugins.map((p) => p['id']).toList(),
                 'workspacePermit': ?workspacePermit,
               }
             : {
-                'plugins': plugins,
+                'plugins': plugins
+                    .map(
+                      (row) => {
+                        ...(Map<String, String>.from(row)..remove('kind')),
+                        'enabled': row['enabled'] != 'false',
+                        'variables': jsonDecode(row['variables'] ?? '{}'),
+                        if (row['metadata'] case final raw?)
+                          'metadata': jsonDecode(raw),
+                      },
+                    )
+                    .toList(),
+                'bindings': bindings,
                 'activation': activation,
                 'workspacePermit': ?workspacePermit,
               },
@@ -211,12 +225,6 @@ typedef LastErrorNative = Pointer<Utf8> Function();
 typedef LastErrorDart = Pointer<Utf8> Function();
 
 /// Worker result; the notifier-owning facade stays on the UI isolate.
-class _WarmedEngine {
-  const _WarmedEngine(this.address, this.registryJson);
-  final int address;
-  // Null means bulk restore failed; success includes registry and catalog.
-  final String? registryJson;
-}
 
 /// 插件引擎的 Dart 侧门面。在主 isolate 持有引擎地址，所有调用下沉到
 /// worker isolate。
@@ -224,16 +232,16 @@ class RustBridge {
   RustBridge._(this._engineAddress);
 
   final int _engineAddress;
-  String _lxProxyUrl = '';
-  bool _lxProbeMedia = false;
-  bool _lxConfiguring = false;
-  String get lxProxyUrl => _lxProxyUrl;
-  bool get lxProbeMedia => _lxProbeMedia;
+  String _pluginProxyUrl = '';
+  bool _pluginProbeMedia = false;
+  bool _pluginNetworkConfiguring = false;
+  String get pluginProxyUrl => _pluginProxyUrl;
+  bool get pluginProbeMedia => _pluginProbeMedia;
 
-  static Map<String, Object?> _savedLxNetwork(SharedPreferences prefs) {
+  static Map<String, Object?> _savedPluginNetwork(SharedPreferences prefs) {
     var network = <String, Object?>{'proxyUrl': '', 'probeMedia': false};
     try {
-      final saved = jsonDecode(prefs.getString('lx.network.v1') ?? '{}');
+      final saved = jsonDecode(prefs.getString('plugins.network.v2') ?? '{}');
       if (saved is Map) {
         network = {
           'proxyUrl': saved['proxyUrl'] is String ? saved['proxyUrl'] : '',
@@ -257,42 +265,49 @@ class RustBridge {
 
   /// Restore only after explicit online entry, using its original permit.
   /// Does not rewrite damaged preferences or create a transport client.
-  Future<void> restoreLxNetwork({
+  Future<void> restorePluginNetwork({
     required Map<String, dynamic> workspacePermit,
   }) async {
     final permit = Map<String, dynamic>.unmodifiable(workspacePermit);
     _requirePluginPermit(permit);
     final prefs = await SharedPreferences.getInstance();
     _requirePluginPermit(permit);
-    final network = _savedLxNetwork(prefs);
-    await callEntry('', '__lxNetwork', [
+    await PluginIdentityMigration.migrateNetworkPreferences(
+      prefs,
+      checkCurrent: () => _requirePluginPermit(permit),
+    );
+    final network = _savedPluginNetwork(prefs);
+    await callEntry('', '__pluginNetwork', [
       {...network, 'workspacePermit': permit},
     ]);
     _requirePluginPermit(permit);
-    _lxProxyUrl = network['proxyUrl'] as String;
-    _lxProbeMedia = network['probeMedia'] == true;
+    _pluginProxyUrl = network['proxyUrl'] as String;
+    _pluginProbeMedia = network['probeMedia'] == true;
   }
 
-  Future<void> configureLxNetwork({
+  Future<void> configurePluginNetwork({
     required String proxyUrl,
     required bool probeMedia,
   }) async {
-    if (_lxConfiguring) throw StateError(tr('插件操作正在进行'));
-    _lxConfiguring = true;
-    final previous = {'proxyUrl': _lxProxyUrl, 'probeMedia': _lxProbeMedia};
+    if (_pluginNetworkConfiguring) throw StateError(tr('插件操作正在进行'));
+    _pluginNetworkConfiguring = true;
+    final previous = {
+      'proxyUrl': _pluginProxyUrl,
+      'probeMedia': _pluginProbeMedia,
+    };
     Map<String, dynamic>? permit;
     final next = {'proxyUrl': proxyUrl.trim(), 'probeMedia': probeMedia};
     try {
       permit = await _capturePluginPermit();
       _requirePluginPermit(permit);
-      await callEntry('', '__lxNetwork', [
+      await callEntry('', '__pluginNetwork', [
         {...next, 'workspacePermit': ?permit},
       ]);
       _requirePluginPermit(permit);
       final prefs = await SharedPreferences.getInstance();
       _requirePluginPermit(permit);
       try {
-        if (!await prefs.setString('lx.network.v1', jsonEncode(next))) {
+        if (!await prefs.setString('plugins.network.v2', jsonEncode(next))) {
           throw StateError(tr('插件保存失败'));
         }
       } catch (_) {
@@ -300,143 +315,18 @@ class RustBridge {
         rethrow;
       }
       _requirePluginPermit(permit);
-      _lxProxyUrl = proxyUrl.trim();
-      _lxProbeMedia = probeMedia;
+      _pluginProxyUrl = proxyUrl.trim();
+      _pluginProbeMedia = probeMedia;
     } catch (error) {
       if (!_workspacePluginError(error)) {
         _requirePluginPermit(permit);
-        await callEntry('', '__lxNetwork', [
+        await callEntry('', '__pluginNetwork', [
           {...previous, 'workspacePermit': ?permit},
         ]);
       }
       rethrow;
     } finally {
-      _lxConfiguring = false;
-    }
-  }
-
-  Timer? _lxUpdateTimer;
-  bool _checkingLxUpdates = false;
-  bool _lxUpdatesStopped = false;
-  int _lxUpdateGeneration = 0;
-  final List<Map<String, dynamic>> _pendingLxUpdates = [];
-  final ValueNotifier<String?> lxUpdateError = ValueNotifier(null);
-
-  Future<bool> Function()? _lxUpdateAdmission;
-  Map<String, dynamic>? _lxUpdatePermit;
-
-  /// Production lifecycle hook; tests can call processLxUpdates explicitly.
-  void startLxUpdates({
-    Future<bool> Function()? admission,
-    Map<String, dynamic>? workspacePermit,
-  }) {
-    _lxUpdateGeneration++;
-    _pendingLxUpdates.clear();
-    _lxUpdatePermit = workspacePermit == null
-        ? null
-        : Map<String, dynamic>.unmodifiable(workspacePermit);
-    _lxUpdateAdmission = admission;
-    _lxUpdatesStopped = false;
-    _lxUpdateTimer ??= Timer.periodic(const Duration(seconds: 5), (_) {
-      unawaited(processLxUpdates());
-    });
-  }
-
-  void stopLxUpdates() {
-    _lxUpdatesStopped = true;
-    _lxUpdateAdmission = null;
-    _lxUpdatePermit = null;
-    _lxUpdateGeneration++;
-    _pendingLxUpdates.clear();
-    _lxUpdateTimer?.cancel();
-    _lxUpdateTimer = null;
-  }
-
-  Future<void> processLxUpdates() async {
-    if (_lxUpdatesStopped || _checkingLxUpdates || _mutating) return;
-    final admission = _lxUpdateAdmission;
-    final generation = _lxUpdateGeneration;
-    final updatePermit = _lxUpdatePermit;
-    bool isCurrent() => !_lxUpdatesStopped && generation == _lxUpdateGeneration;
-    _checkingLxUpdates = true;
-    try {
-      if (admission != null && !await admission()) return;
-      if (!isCurrent()) return;
-      final pluginPermit = await _capturePluginPermit();
-      if (!isCurrent()) return;
-      _requireWorkspacePermit(updatePermit, 'update');
-      final events = await callEntry('', '__lxUpdates', [
-        {'permit': ?updatePermit},
-      ]);
-      _requireWorkspacePermit(updatePermit, 'update');
-      if (!isCurrent()) return;
-      if (admission != null && !await admission()) return;
-      if (!isCurrent()) return;
-      _pendingLxUpdates.addAll(
-        (events as List).cast<Map<String, dynamic>>().map(
-          (event) => {
-            ...event,
-            '_pluginPermit': pluginPermit,
-            '_updatePermit': updatePermit,
-          },
-        ),
-      );
-      while (isCurrent() && _pendingLxUpdates.isNotEmpty && !_mutating) {
-        if (admission != null && !await admission()) return;
-        if (!isCurrent()) return;
-        final event = _pendingLxUpdates.removeAt(0);
-        _requireWorkspacePermit(
-          event['_updatePermit'] as Map<String, dynamic>?,
-          'update',
-        );
-        final id = event['id'] as String;
-        final current = _installed
-            .where((p) => p['platform'] == id)
-            .firstOrNull;
-        if (current == null || current['lazySnapshot'] != event['snapshot']) {
-          continue;
-        }
-        if (event['error'] != null) {
-          lxUpdateError.value = '${current['name']}: ${event['error']}';
-          continue;
-        }
-        if (event['source'] == null) continue;
-        final replacement = <String, String>{
-          ...current,
-          'source': event['source'] as String,
-          'srcUrl': event['srcUrl'] as String,
-          'kind': 'lx',
-          'error': '',
-        }..remove('lazySnapshot');
-        try {
-          await _commit(
-            [
-              for (final plugin in _installed)
-                if (plugin['platform'] == id) replacement else plugin,
-            ],
-            activation: {
-              'import': {
-                'id': id,
-                'isNew': false,
-                'expectedLxName': event['expectedName'],
-              },
-            },
-            workspacePermit: event['_pluginPermit'] as Map<String, dynamic>?,
-            acquirePermit: false,
-          );
-          if (isCurrent()) {
-            lxUpdateError.value = null;
-          }
-        } catch (error) {
-          if (!isCurrent() || _workspacePluginError(error)) return;
-          lxUpdateError.value = '${current['name']}: $error';
-        }
-      }
-    } catch (error) {
-      if (!isCurrent() || _workspacePluginError(error)) return;
-      lxUpdateError.value = '$error';
-    } finally {
-      _checkingLxUpdates = false;
+      _pluginNetworkConfiguring = false;
     }
   }
 
@@ -456,9 +346,29 @@ class RustBridge {
   List<Map<String, String>> get installedPlugins =>
       _installed.map((p) => Map<String, String>.unmodifiable(p)).toList();
 
-  /// Enabled LX is the playback source; there is no separate selection state.
-  String? get selectedLxId =>
-      pluginCatalog.where((plugin) => plugin.kind == 'lx').firstOrNull?.id;
+  List<contract.ResolverBinding> _bindings = const [];
+  List<contract.ResolverBinding> get resolverBindings =>
+      List.unmodifiable(_bindings);
+  PluginCatalogItem? resolverFor(String providerId) {
+    final binding = _bindings
+        .where((b) => b.providerId == providerId)
+        .firstOrNull;
+    return binding == null ? null : pluginFor(binding.resolverId);
+  }
+
+  Future<void> bindResolver(String providerId, String? resolverId) => _commit(
+    _installed,
+    bindings: [
+      for (final binding in _bindings)
+        if (binding.providerId != providerId) binding,
+      if (resolverId != null)
+        contract.ResolverBinding.fromJson({
+          'providerId': providerId,
+          'resolverId': resolverId,
+        }),
+    ],
+  );
+
   String? startupPluginError;
 
   Future<Map<String, dynamic>> Function()? libraryPermitProvider;
@@ -599,67 +509,38 @@ class RustBridge {
     final permit = workspacePermit ?? await _capturePluginPermit();
     final prefs = await SharedPreferences.getInstance();
     _requirePluginPermit(permit);
-    final raw = prefs.getString('plugins.sources.v1');
-    if (raw == null) return;
+    final raw = prefs.getString('plugins.registry.v2');
+    if (raw == null) {
+      if (prefs.containsKey('plugins.sources.v1'))
+        startupPluginError = tr('请更新已安装的插件；原有收藏和歌单已保留。');
+      return;
+    }
     try {
-      final list = _decodeInstalled(raw);
-      try {
-        final restored = await _activate(
-          list,
-          activation: _legacyLxActivation(prefs),
-          workspacePermit: permit,
-          acquirePermit: false,
-        );
-        await _persistRestoredSnapshots(prefs, restored);
-        startupPluginError = null;
-        return;
-      } catch (error) {
-        if (_workspacePluginError(error)) rethrow;
-        /* Identify individual failures below. */
-      }
-      _installed = list;
-      _restorePluginMetadata(list);
-      await _identifyBrokenPlugins(list, prefs, workspacePermit: permit);
-    } catch (e) {
-      if (_workspacePluginError(e)) rethrow;
-      startupPluginError = e.toString();
+      final registry = jsonDecode(raw) as Map;
+      if (registry['version'] != 2)
+        throw const FormatException('Invalid plugin registry version');
+      final list = _decodeInstalled(jsonEncode(registry['plugins']));
+      final bindings = (registry['bindings'] as List)
+          .map(
+            (value) => contract.ResolverBinding.fromJson(
+              Map<String, Object?>.from(value as Map),
+            ),
+          )
+          .toList();
+      final restored = await _activate(
+        list,
+        bindings: bindings,
+        workspacePermit: permit,
+        acquirePermit: false,
+      );
+      _installed = _withPluginMetadata(restored);
+      await _saveRegistry(prefs, _installed);
+      startupPluginError = null;
+      await migratePluginIdentities();
+    } catch (error) {
+      if (_workspacePluginError(error)) rethrow;
+      startupPluginError = error.toString();
     }
-  }
-
-  /// 整批加载失败后，按索引序逐个并入以定位坏插件。
-  ///
-  /// 一个坏插件不应该挡住插件管理页：坏的那个标记为 `enabled=false` 并记下
-  /// `error`，其余照常生效。合并后的清单写回 prefs，`startupPluginError`
-  /// 汇总成一行。
-  Future<void> _identifyBrokenPlugins(
-    List<Map<String, String>> list,
-    SharedPreferences prefs, {
-    Map<String, dynamic>? workspacePermit,
-  }) async {
-    var accepted = <Map<String, String>>[];
-    final errors = <String>[];
-    for (final plugin in list) {
-      try {
-        accepted = await _activate(
-          [...accepted, plugin],
-          activation: _legacyLxActivation(prefs),
-          workspacePermit: workspacePermit,
-          acquirePermit: false,
-        );
-      } catch (e) {
-        if (_workspacePluginError(e)) rethrow;
-        plugin['enabled'] = 'false';
-        plugin['error'] = e.toString();
-        accepted.add(plugin);
-        errors.add('${plugin['name']}: $e');
-      }
-    }
-    _requirePluginPermit(workspacePermit);
-    _installed = _withPluginMetadata(accepted);
-    if (await prefs.setString('plugins.sources.v1', jsonEncode(_installed))) {
-      await prefs.remove('plugins.selectedLx');
-    }
-    startupPluginError = errors.isEmpty ? null : errors.join('\n');
   }
 
   Future<List<Map<String, String>>> _activate(
@@ -667,6 +548,7 @@ class RustBridge {
     bool reorderOnly = false,
     bool notify = true,
     Map<String, Object?> activation = const {},
+    List<contract.ResolverBinding>? bindings,
     Map<String, dynamic>? workspacePermit,
     bool acquirePermit = true,
   }) async {
@@ -685,12 +567,16 @@ class RustBridge {
             )
             .toList();
     final engine = _engineAddress;
+    final bindingPayload = (bindings ?? _bindings)
+        .map((b) => b.toJson())
+        .toList();
     final catalogJson = await Isolate.run(
       () => _BakaFfi.instance.reloadPlugins(
         engine,
         payload,
         reorderOnly: reorderOnly,
         activation: activation,
+        bindings: bindingPayload,
         workspacePermit: permit,
       ),
     );
@@ -705,6 +591,7 @@ class RustBridge {
     List<Map<String, String>> plugins, {
     bool reorderOnly = false,
     Map<String, Object?> activation = const {},
+    List<contract.ResolverBinding>? bindings,
     Map<String, dynamic>? workspacePermit,
     bool acquirePermit = true,
   }) async {
@@ -712,6 +599,7 @@ class RustBridge {
     _mutating = true;
     _pluginContextRevision++;
     final previous = _installed;
+    final previousBindings = _bindings;
     Map<String, dynamic>? permit;
     try {
       permit =
@@ -722,6 +610,7 @@ class RustBridge {
         reorderOnly: reorderOnly,
         notify: false,
         activation: activation,
+        bindings: bindings,
         workspacePermit: permit,
         acquirePermit: false,
       );
@@ -735,6 +624,7 @@ class RustBridge {
       if (!_workspacePluginError(error)) {
         await _activate(
           previous,
+          bindings: previousBindings,
           reorderOnly: reorderOnly,
           notify: false,
           workspacePermit: permit,
@@ -752,7 +642,14 @@ class RustBridge {
     List<Map<String, String>> plugins,
   ) async {
     try {
-      if (!await prefs.setString('plugins.sources.v1', jsonEncode(plugins))) {
+      if (!await prefs.setString(
+        'plugins.registry.v2',
+        jsonEncode({
+          'version': 2,
+          'plugins': plugins,
+          'bindings': _bindings.map((b) => b.toJson()).toList(),
+        }),
+      )) {
         throw StateError(tr("插件保存失败"));
       }
     } catch (_) {
@@ -767,160 +664,75 @@ class RustBridge {
     String name,
     String source, {
     String srcUrl = '',
-    String kind = 'auto',
     Map<String, dynamic>? workspacePermit,
     bool acquirePermit = true,
+    String? expectedId,
   }) async {
-    if (source.trim().isEmpty || utf8.encode(source).length > 5 * 1024 * 1024) {
-      throw FormatException(tr("插件为空或超过 5 MB"));
-    }
-    if (!const ['auto', 'native', 'lx'].contains(kind)) {
-      throw ArgumentError.value(kind, 'kind');
-    }
-    final locator = srcUrl.isEmpty ? name : srcUrl;
-    String identityId(String candidateKind) => base64Url
-        .encode(utf8.encode('$candidateKind:$locator'))
-        .replaceAll('=', '');
-    final candidateIds = kind == 'auto'
-        ? ['auto', 'native', 'lx'].map(identityId).toSet()
-        : {identityId(kind)};
-    // Reuse IDs created by the former Dart-side detector when an existing
-    // import is updated in automatic mode.
-    var old = _installed.where((plugin) {
-      if (candidateIds.contains(plugin['platform'])) return true;
-      // Stable V2 IDs survive an import from a renamed file or new URL. Match
-      // the latest locator too, so its next update retains identity checks.
-      if (installedPluginInfo(plugin['platform']!)?.apiVersion != 2) {
-        return false;
-      }
-      return (kind == 'auto' || kind == plugin['kind']) &&
-          (srcUrl.isNotEmpty
-              ? plugin['srcUrl'] == srcUrl
-              : (plugin['srcUrl'] ?? '').isEmpty && plugin['name'] == name);
-    }).firstOrNull;
-    final lxName = _lxPluginName(source, name, kind);
-    old ??= lxName == null
-        ? null
-        : _installed.where((plugin) {
-            final metadata = installedPluginInfo(plugin['platform']!);
-            return metadata?.kind == 'lx' && metadata?.platform == lxName;
-          }).firstOrNull;
-
-    Future<void> commitReplacing(Map<String, String>? existing) {
-      final id = existing?['platform'] ?? identityId(kind);
-      final previousInfo = existing == null ? null : installedPluginInfo(id);
-      final plugin = <String, String>{
-        ...?existing,
-        'platform': id,
-        'name': name,
+    if (source.trim().isEmpty || utf8.encode(source).length > 5 * 1024 * 1024)
+      throw const FormatException('Plugin is empty or larger than 5 MB');
+    final permit =
+        workspacePermit ??
+        (acquirePermit ? await _capturePluginPermit() : null);
+    _requirePluginPermit(permit);
+    final inspected = await callEntry('', '__pluginInspect', [
+      {
         'source': source,
-        'srcUrl': srcUrl,
-        'kind': kind,
-        'enabled': existing?['enabled'] ?? 'true',
-        'error': '',
-      };
-      // Explicit re-import/update validates a fresh runtime even when the
-      // downloaded bytes match. Other plugins retain their lazy snapshots.
-      plugin.remove('lazySnapshot');
-      return _commit(
-        [
-          for (final p in _installed)
-            if (p['platform'] == id) plugin else p,
-          if (existing == null) plugin,
-        ],
-        workspacePermit: workspacePermit,
-        acquirePermit: acquirePermit,
-        activation: {
-          'import': {
-            'id': id,
-            'isNew': existing == null,
-            if (previousInfo?.kind == 'lx')
-              'expectedLxName': previousInfo!.platform,
-            if (previousInfo?.apiVersion == 2)
-              'expectedProviderId': previousInfo!.providerId,
-          },
-        },
-      );
-    }
-
-    try {
-      await commitReplacing(old);
-    } on RustBridgeException catch (error) {
-      final duplicatePlatform = _duplicateNativePlatform(error.message);
-      final existing = duplicatePlatform == null
-          ? null
-          : _installed.where((plugin) {
-              final metadata = installedPluginInfo(plugin['platform']!);
-              return metadata?.kind != 'lx' &&
-                  metadata?.platform == duplicatePlatform;
-            }).firstOrNull;
-      if (existing != null && existing['platform'] != old?['platform']) {
-        await commitReplacing(existing);
-        return;
-      }
-      if (kind == 'auto' && error.message.contains('[plugin-kind:auto]')) {
-        throw PluginKindDetectionException(error.message);
-      }
-      rethrow;
-    }
+        'variables': <String, Object?>{},
+        'workspacePermit': ?permit,
+      },
+    ]);
+    final manifest = contract.PluginManifest.fromJson(
+      Map<String, Object?>.from(inspected as Map),
+    );
+    final id = manifest.id;
+    if (expectedId != null && id != expectedId)
+      throw const FormatException('Plugin update identity mismatch');
+    final existing = _installed.where((row) => row['id'] == id).firstOrNull;
+    final plugin = <String, String>{
+      ...?(existing),
+      'id': id,
+      'name': name,
+      'source': source,
+      'srcUrl': srcUrl,
+      'kind': manifest.kind.name,
+      'enabled': existing?['enabled'] ?? 'true',
+      'variables': existing?['variables'] ?? '{}',
+      'error': '',
+    }..remove('lazySnapshot');
+    await _commit(
+      [
+        for (final row in _installed)
+          if (row['id'] == id) plugin else row,
+        if (existing == null) plugin,
+      ],
+      activation: {
+        'import': {'id': id, 'isNew': existing == null},
+      },
+      workspacePermit: permit,
+      acquirePermit: false,
+    );
+    await migratePluginIdentities();
   }
 
-  static String? _duplicateNativePlatform(String message) {
-    const marker = 'Duplicate native plugin platform: ';
-    final start = message.indexOf(marker);
-    if (start < 0) return null;
-    final encoded = message.substring(start + marker.length).trim();
-    try {
-      final value = jsonDecode(encoded);
-      return value is String && value.trim().isNotEmpty ? value : null;
-    } catch (_) {
-      return encoded.isEmpty ? null : encoded.replaceAll('"', '');
-    }
-  }
-
-  static String? _lxPluginName(
-    String source,
-    String fallbackName,
-    String kind,
-  ) {
-    final looksLikeLx =
-        kind == 'lx' ||
-        (kind == 'auto' &&
-            const [
-              'lx.',
-              'window.lx',
-              'globalThis.lx',
-              'EVENT_NAMES',
-              'currentScriptInfo',
-            ].any(source.contains));
-    if (!looksLikeLx) return null;
-    final header = RegExp(r'^\uFEFF?\s*/\*[\s\S]*?\*/')
-        .firstMatch(source)
-        ?.group(0);
-    final declared = header == null
-        ? null
-        : RegExp(
-            r'^\s*\*?\s*@name\s+(.+?)\s*$',
-            caseSensitive: false,
-            multiLine: true,
-          ).firstMatch(header)?.group(1)?.trim();
-    final value = (declared?.isNotEmpty ?? false)
-        ? declared!
-        : fallbackName.trim();
-    return value.isEmpty
-        ? 'LX Source'
-        : value.substring(0, value.length.clamp(0, 128));
+  Future<void> migratePluginIdentities() async {
+    final permit = await _captureLibraryPermit();
+    await PluginIdentityMigration.run(
+      pluginCatalog
+          .where((item) => item.kind == 'provider')
+          .map((item) => item.contractManifest),
+      checkCurrent: () => _requireWorkspacePermit(permit, 'cloudLibrary'),
+    );
   }
 
   Future<void> setPluginVariables(String id, Map<String, String> values) =>
       _commit([
         for (final p in _installed)
-          p['platform'] == id ? {...p, 'variables': jsonEncode(values)} : p,
+          p['id'] == id ? {...p, 'variables': jsonEncode(values)} : p,
       ]);
 
   /// IDs include disabled plugins, preserving their place when re-enabled.
   Future<void> reorderPlugins(List<String> ids) async {
-    final byId = {for (final p in _installed) p['platform']!: p};
+    final byId = {for (final p in _installed) p['id']!: p};
     if (ids.length != byId.length ||
         ids.toSet().length != ids.length ||
         ids.any((id) => !byId.containsKey(id))) {
@@ -943,8 +755,8 @@ class RustBridge {
         if (catalogById.containsKey(id)) catalogById[id]!,
     ];
     platforms = pluginCatalog
-        .where((p) => p.kind != 'lx' && p.methods.contains('search'))
-        .map((p) => p.platform)
+        .where((p) => p.kind == 'provider' && p.capabilities.contains('search'))
+        .map((p) => p.id)
         .toList();
     catalogRevision.value++;
     Map<String, dynamic>? permit;
@@ -986,6 +798,11 @@ class RustBridge {
 
   Future<void> setPluginEnabled(String id, bool enabled) => _commit(
     _installed,
+    bindings: enabled
+        ? _bindings
+        : _bindings
+              .where((b) => b.providerId != id && b.resolverId != id)
+              .toList(),
     activation: {
       'toggle': {'id': id, 'enabled': enabled},
     },
@@ -999,7 +816,14 @@ class RustBridge {
     final selected = ids.toSet();
     if (selected.isEmpty) return;
     await _commit(
-      _installed.where((p) => !selected.contains(p['platform'])).toList(),
+      _installed.where((p) => !selected.contains(p['id'])).toList(),
+      bindings: _bindings
+          .where(
+            (b) =>
+                !selected.contains(b.providerId) &&
+                !selected.contains(b.resolverId),
+          )
+          .toList(),
     );
     for (final id in selected) {
       _pluginMetadata.remove(id);
@@ -1007,35 +831,20 @@ class RustBridge {
     }
   }
 
-  /// Installation identity wins over provider names and compatibility aliases.
-  /// A shared old name cannot safely identify one of several active providers.
-  PluginCatalogItem? pluginFor(String id) {
-    final matches = _pluginMatches(id);
-    return matches.length == 1 ? matches.single : null;
-  }
-
-  List<PluginCatalogItem> _pluginMatches(String id) {
-    if (id.isEmpty) return const [];
-    final exact = pluginCatalog.where((plugin) => plugin.id == id).toList();
-    if (exact.isNotEmpty) return exact;
-    return pluginCatalog.where((plugin) {
-      return plugin.platform == id ||
-          plugin.providerId == id ||
-          (plugin.apiVersion == 2 &&
-              (plugin.displayName == id ||
-                  plugin.legacyPlatforms.contains(id)));
-    }).toList();
-  }
+  PluginCatalogItem? pluginFor(String id) =>
+      pluginCatalog.where((plugin) => plugin.id == id).firstOrNull;
 
   /// Display metadata for an installed plugin, including disabled plugins.
   /// Runtime routing must keep using [pluginFor], which only sees active hosts.
   PluginCatalogItem? installedPluginInfo(String id) =>
-      pluginFor(id) ?? _pluginMetadata[id];
+      _installed.any((row) => row['id'] == id)
+      ? (pluginFor(id) ?? _pluginMetadata[id])
+      : null;
 
   void _restorePluginMetadata(List<Map<String, String>> plugins) {
     for (final plugin in plugins) {
       if (plugin['lazySnapshot'] case final snapshot?) {
-        _lazySnapshots[plugin['platform']!] = snapshot;
+        _lazySnapshots[plugin['id']!] = snapshot;
       }
       final raw = plugin['metadata'];
       if (raw == null || raw.isEmpty) continue;
@@ -1054,124 +863,55 @@ class RustBridge {
     List<Map<String, String>> plugins,
   ) => [
     for (final plugin in plugins)
-      if (_pluginMetadata[plugin['platform']] case final metadata?)
+      if (_pluginMetadata[plugin['id']] case final metadata?)
         {
           ...plugin,
           'kind': metadata.kind,
           'metadata': jsonEncode(metadata.toJson()),
-          'lazySnapshot': ?_lazySnapshots[plugin['platform']],
+          'lazySnapshot': ?_lazySnapshots[plugin['id']],
         }
       else
         {...plugin},
   ];
 
-  String? lxSourceFor(Track track) {
-    final matches = _pluginMatches(track.platform);
-    if (matches.length > 1) return null;
-    final plugin = matches.firstOrNull;
-    if (plugin?.kind == 'lx') return null;
-    // Stable provider identity remains valid after a display-name change.
-    if (plugin?.apiVersion == 2) {
-      final source = const {
-        'org.lyramesh.qq.l1': 'tx',
-        'org.lyramesh.qq.l2': 'tx',
-        'org.lyramesh.wy': 'wy',
-        'org.lyramesh.kg': 'kg',
-        'org.lyramesh.kw': 'kw',
-      }[plugin!.providerId];
-      if (source != null) return source;
-    }
-    const names = {
-      'qq音乐': 'tx',
-      'qq音乐[t]': 'tx',
-      'qq音乐[h]': 'tx',
-      '网易云音乐': 'wy',
-      '网易云音乐[t]': 'wy',
-      '酷狗音乐': 'kg',
-      '酷狗音乐[t]': 'kg',
-      '酷我音乐': 'kw',
-      '酷我音乐[t]': 'kw',
-      '咪咕音乐': 'mg',
-    };
-    final labels = plugin == null
-        ? [track.platform]
-        : [
-            plugin.platform,
-            if (plugin.apiVersion == 2) ...[
-              plugin.displayName,
-              ...plugin.legacyPlatforms,
-            ],
-          ];
-    final sources = labels
-        .map((name) => names[name.trim().toLowerCase()])
-        .whereType<String>()
-        .toSet();
-    return sources.length == 1 ? sources.single : null;
-  }
-
-  List<String> qualitiesFor(Track track) {
-    final lx = pluginFor(selectedLxId ?? '');
-    final source = lxSourceFor(track);
-    final declared = _declaredQualitiesFor(track);
-    if (lx?.kind == 'lx' && source != null && lx!.sources[source] is Map) {
-      final supported = ((lx.sources[source] as Map)['qualities'] as List)
-          .cast<String>()
-          .toSet();
-      return declared.where(supported.contains).toList();
-    }
-    if (declared.isNotEmpty) return declared;
-    return pluginFor(track.platform)?.supportedQualities ?? const [];
-  }
-
-  List<String> _declaredQualitiesFor(Track track) {
-    final declared = track.raw['qualities'] ?? track.raw['qualitys'];
-    if (declared is Map && declared.isNotEmpty) {
-      return declared.entries
-          .where((entry) => entry.value != null)
-          .map((entry) => entry.key.toString())
-          .toList();
-    }
-    final sourceQualities = track.raw['source'];
-    if (sourceQualities is! Map) return const [];
-    return sourceQualities.entries
-        .where(
-          (entry) =>
-              entry.value is Map &&
-              ((entry.value as Map)['url'] != null ||
-                  (entry.value as Map)['size'] != null),
-        )
-        .map((entry) => entry.key.toString())
-        .toList();
-  }
+  List<String> supportedQualitiesFor(Track track) =>
+      resolverFor(track.platform)?.supportedQualities ??
+      pluginFor(track.platform)?.supportedQualities ??
+      const [];
 
   bool canPlayMusicVideo(Track track) =>
       hasMusicVideo(track) &&
-      (pluginFor(track.platform)?.methods.contains('getMvSource') ?? false);
+      ((resolverFor(track.platform) ?? pluginFor(track.platform))?.capabilities
+              .contains('media.video') ??
+          false);
 
   bool canGetMusicComments(Track track) =>
-      pluginFor(track.platform)?.methods.contains('getMusicComments') ?? false;
+      pluginFor(track.platform)?.capabilities.contains('comments.list') ??
+      false;
 
-  Future<MusicCommentPage> getMusicComments(Track track, int page) async {
-    final result = await callEntry(track.platform, 'getMusicComments', [
-      track.toPluginJson(),
-      page,
-    ]).timeout(const Duration(seconds: 30));
+  Future<MusicCommentPage> getMusicComments(Track track, String? cursor) async {
+    final result = await callProviderCapability(
+      track.platform,
+      'comments.list',
+      {'entity': track.toPluginJson(), 'cursor': cursor, 'limit': 30},
+    ).timeout(const Duration(seconds: 30));
     final json = result as Map;
     return MusicCommentPage(
       (json['items'] as List)
           .map(
-            (v) => MusicComment.fromJson(Map<String, dynamic>.from(v as Map)),
+            (value) =>
+                MusicComment.fromJson(Map<String, dynamic>.from(value as Map)),
           )
           .toList(),
-      json['isEnd'] as bool,
+      json['nextCursor'] as String?,
     );
   }
 
   Future<VideoSource> getMvSource(Track track, {String? quality}) async {
-    final result = await callEntry(track.platform, 'getMvSource', [
-      track.toPluginJson(),
-      quality,
-    ]).timeout(const Duration(seconds: 30));
+    final result = await callProviderCapability(track.platform, 'media.video', {
+      'entity': track.toPluginJson(),
+      'quality': quality,
+    }).timeout(const Duration(seconds: 30));
     return VideoSource.fromJson(Map<String, dynamic>.from(result as Map));
   }
 
@@ -1184,7 +924,7 @@ class RustBridge {
       final result = await callEntry('', '__downloadSource', [
         {
           'taskLease': taskLease,
-          'platform': pluginFor(track.platform)?.id ?? track.platform,
+          'platform': track.platform,
           'kind': 'video',
           'args': [track.toPluginJson(), quality],
         },
@@ -1226,16 +966,11 @@ class RustBridge {
   Future<(Track, List<TrackQualityChoice>)> qualityChoicesFor(
     Track track,
   ) async {
-    final lx = pluginFor(selectedLxId ?? '');
-    final source = lxSourceFor(track);
-    final allowed =
-        lx?.kind == 'lx' && source != null && lx!.sources[source] is Map
-        ? ((lx.sources[source] as Map)['qualities'] as List).cast<String>()
-        : pluginFor(track.platform)?.supportedQualities ?? const <String>[];
+    final allowed = supportedQualitiesFor(track);
     final result = await callEntry(track.platform, '__qualityChoices', [
       track.toPluginJson(),
       allowed,
-      lx?.kind == 'lx' && source != null && lx!.sources[source] is Map,
+      resolverFor(track.platform) != null,
     ]).timeout(const Duration(seconds: 15));
     final json = result as Map<String, dynamic>;
     return (
@@ -1321,76 +1056,16 @@ class RustBridge {
   }
 
   static Future<RustBridge> _initialize(Map<String, String> sources) async {
-    final prefs = await SharedPreferences.getInstance();
-    final network = _savedLxNetwork(prefs);
-    final restoredNetwork = network;
-    final activation = _legacyLxActivation(prefs);
-    final raw = prefs.getString('plugins.sources.v1');
-
-    // prefs 里的注册表可能损坏。原 restorePlugins 把它记进 startupPluginError
-    // 而不是让启动失败，这里保持同一语义：解析不了就当作没有插件，
-    // 引擎照常建起来，插件管理页仍可打开。
-    List<Map<String, String>> installed = const [];
-    String? decodeError;
-    if (raw != null) {
-      try {
-        installed = _decodeInstalled(raw);
-      } catch (error) {
-        decodeError = error.toString();
-      }
-    }
-    final storageRoot = installed.isEmpty ? null : await _pluginStorageRoot();
-    final payload = storageRoot == null
-        ? installed
-        : installed
-              .map((plugin) => {...plugin, 'storageRoot': storageRoot})
-              .toList();
-
-    final warmed = await Isolate.run(() {
-      final address = _BakaFfi.instance.engineNew(sources);
-      try {
-        _BakaFfi.instance.call(address, '', '__lxNetwork', [restoredNetwork]);
-        return _WarmedEngine(
-          address,
-          raw == null || decodeError != null
-              ? jsonEncode({
-                  'plugins': const [],
-                  'catalog': jsonDecode(
-                    _BakaFfi.instance.pluginCatalog(address),
-                  ),
-                })
-              : _BakaFfi.instance.reloadPlugins(
-                  address,
-                  payload,
-                  activation: activation,
-                ),
-        );
-      } catch (error) {
-        if (raw == null || decodeError != null) {
-          _BakaFfi.instance.engineFree(address);
-          rethrow;
-        }
-        // 首次加载失败时只报上引擎地址，由调用方走逐个重试的既有路径
-        // （restorePlugins 的 accepted/errors 循环），保持原错误语义。
-        return _WarmedEngine(address, null);
-      }
-    });
-
-    final bridge = RustBridge._(warmed.address);
-    bridge._lxProxyUrl = restoredNetwork['proxyUrl'] as String;
-    bridge._lxProbeMedia = restoredNetwork['probeMedia'] as bool;
+    if (sources.isNotEmpty)
+      throw ArgumentError('Install manifest packages through importPlugin');
+    final address = await Isolate.run(() => _BakaFfi.instance.engineNew({}));
+    final bridge = RustBridge._(address);
     try {
-      if (decodeError != null) {
-        bridge.startupPluginError = decodeError;
-        bridge._adoptRegistry(warmed.registryJson!);
-      } else {
-        await bridge._adoptWarmed(installed, warmed);
-      }
+      await bridge.restorePlugins();
       _instance = bridge;
       return bridge;
     } catch (_) {
-      // A failed bootstrap must not leak a native engine or publish a facade.
-      await Isolate.run(() => _BakaFfi.instance.engineFree(warmed.address));
+      await Isolate.run(() => _BakaFfi.instance.engineFree(address));
       rethrow;
     }
   }
@@ -1398,79 +1073,58 @@ class RustBridge {
   static List<Map<String, String>> _decodeInstalled(String raw) =>
       (jsonDecode(raw) as List)
           .map(
-            (e) =>
-                (e as Map).map((k, v) => MapEntry(k.toString(), v.toString())),
+            (value) => Map<String, String>.fromEntries(
+              (value as Map).entries.map(
+                (entry) => MapEntry(
+                  entry.key as String,
+                  entry.value is Map || entry.value is List
+                      ? jsonEncode(entry.value)
+                      : entry.value.toString(),
+                ),
+              ),
+            ),
           )
           .toList();
 
-  /// 接手 [ensure] 在 isolate 内已完成的首次加载结果。
-  ///
-  /// 语义与 [restorePlugins] 的首轮一致：先尝试整批生效，失败则逐个
-  /// 重试并记录坏插件，`startupPluginError` 汇总。
-  Future<void> _adoptWarmed(
-    List<Map<String, String>> installed,
-    _WarmedEngine warmed,
-  ) async {
-    _installed = installed;
-    _restorePluginMetadata(installed);
-    if (warmed.registryJson != null) {
-      final restored = _adoptRegistry(warmed.registryJson!);
-      await _persistRestoredSnapshots(
-        await SharedPreferences.getInstance(),
-        restored,
-      );
-      startupPluginError = null;
-      return;
-    }
-    // 首次整批加载失败：复用与 restorePlugins 相同的逐个甄别路径。
-    final prefs = await SharedPreferences.getInstance();
-    await _identifyBrokenPlugins(installed, prefs);
-  }
-
-  // Persist upgraded snapshots once, serialized with bootstrap/user mutations.
-  Future<void> _persistRestoredSnapshots(
-    SharedPreferences prefs,
-    List<Map<String, String>> plugins,
-  ) async {
-    final next = _withPluginMetadata(plugins);
-    final saved =
-        jsonEncode(next) == jsonEncode(_installed) ||
-        await prefs.setString('plugins.sources.v1', jsonEncode(next));
-    _installed = next;
-    if (saved && prefs.containsKey('plugins.selectedLx')) {
-      await prefs.remove('plugins.selectedLx');
-    }
-  }
-
-  static Map<String, Object?> _legacyLxActivation(SharedPreferences prefs) => {
-    if (prefs.containsKey('plugins.selectedLx'))
-      'legacySelectedLx': prefs.getString('plugins.selectedLx'),
-  };
-
-  List<Map<String, String>> _adoptRegistry(String registryJson) {
-    final result = jsonDecode(registryJson) as Map<String, dynamic>;
+  List<Map<String, String>> _adoptRegistry(String raw) {
+    final result = jsonDecode(raw) as Map;
     final plugins = _decodeInstalled(jsonEncode(result['plugins']));
+    final bindings = (result['bindings'] as List)
+        .map(
+          (value) => contract.ResolverBinding.fromJson(
+            Map<String, Object?>.from(value as Map),
+          ),
+        )
+        .toList();
     _restorePluginMetadata(plugins);
     _adoptCatalog(jsonEncode(result['catalog']));
+    _bindings = List.unmodifiable(bindings);
     return plugins;
   }
 
-  /// 用已解析好的目录 JSON 更新本实例的目录视图。
-  void _adoptCatalog(String catalogJson) {
-    for (final item in jsonDecode(catalogJson) as List) {
-      if (item is Map &&
-          item['id'] is String &&
-          item['_lazySnapshot'] is String) {
-        _lazySnapshots[item['id'] as String] = item['_lazySnapshot'] as String;
-      }
+  void _adoptCatalog(String raw) {
+    final values = jsonDecode(raw) as List;
+    for (final value in values.whereType<Map>()) {
+      if (value['_lazySnapshot'] is String)
+        _lazySnapshots[value['id'] as String] =
+            value['_lazySnapshot'] as String;
     }
-    pluginCatalog = _parsePluginCatalog(catalogJson);
-    for (final plugin in pluginCatalog) {
-      _pluginMetadata[plugin.id] = plugin;
+    pluginCatalog = values
+        .map(
+          (value) => PluginCatalogItem.fromJson(
+            Map<String, dynamic>.from(value as Map),
+          ),
+        )
+        .toList();
+    for (final item in pluginCatalog) {
+      _pluginMetadata[item.id] = item;
     }
     platforms = pluginCatalog
-        .where((p) => p.kind != 'lx' && p.methods.contains('search'))
-        .map((p) => p.platform)
+        .where(
+          (item) =>
+              item.kind == 'provider' && item.capabilities.contains('search'),
+        )
+        .map((item) => item.id)
         .toList();
   }
 
@@ -1484,50 +1138,37 @@ class RustBridge {
     );
   }
 
-  /// 搜索。返回 (曲目列表, 是否已到底)。
-  Future<(List<Track>, bool)> search(
-    String platform,
+  /// Direct cursor search. The caller owns pagination scope and continuation.
+  Future<(List<Track>, String?)> search(
+    String providerId,
     String query,
-    int page, {
+    String? cursor, {
     Map<String, dynamic>? workspacePermit,
   }) async {
-    final permit = workspacePermit == null
-        ? await _capturePluginPermit()
-        : Map<String, dynamic>.unmodifiable(workspacePermit);
-    _requirePluginPermit(permit);
-    final route = pluginFor(platform)?.id ?? platform;
-    final result = await _searchWorker(
-      _engineAddress,
-      route,
-      platform,
-      query,
-      page,
-      permit,
+    final value = await callProviderCapability(providerId, 'search', {
+      'query': query,
+      'kind': 'music',
+      'cursor': cursor,
+      'limit': 30,
+    }, workspacePermit: workspacePermit);
+    final result = Map<String, dynamic>.from(value as Map);
+    return (
+      (result['items'] as List)
+          .map(
+            (item) => Track.fromJson(
+              Map<String, dynamic>.from(item as Map),
+              platform: providerId,
+            ),
+          )
+          .toList(),
+      result['nextCursor'] as String?,
     );
-    _requirePluginPermit(permit);
-    return result;
   }
-
-  static Future<(List<Track>, bool)> _searchWorker(
-    int engine,
-    String route,
-    String platform,
-    String query,
-    int page,
-    Map<String, dynamic>? permit,
-  ) => Isolate.run(() {
-    final raw = _BakaFfi.instance.call(engine, route, 'search', [
-      query,
-      page,
-      'music',
-    ], workspacePermit: permit);
-    return _parseSearch(jsonDecode(raw) as Map<String, dynamic>, platform);
-  });
 
   Future<Track> getMusicInfo(Track track, {int? playbackToken}) async {
     if (track.isLocal) return track;
     final plugin = pluginFor(track.platform);
-    if (plugin == null || !plugin.methods.contains('getMusicInfo')) {
+    if (plugin == null || !plugin.capabilities.contains('entities.get')) {
       return track;
     }
     try {
@@ -1623,7 +1264,6 @@ class RustBridge {
           'playing': playing,
           'softwareFlac': softwareFlac,
           'preferred': preferred,
-          'lx': selectedLxId,
         },
       ]),
     );
@@ -1646,7 +1286,6 @@ class RustBridge {
     'platform': track.platform,
     'track': track.toPluginJson(),
     'preferred': preferred,
-    'lx': selectedLxId,
     'token': ?token,
     'fresh': fresh,
     'fallback': fallback,
@@ -1666,19 +1305,13 @@ class RustBridge {
     }
     final permit = await _capturePluginPermit();
     _requirePluginPermit(permit);
-    final lx = pluginFor(selectedLxId ?? '');
-    final source = lxSourceFor(track);
-    final useLx =
-        lx?.kind == 'lx' && source != null && lx!.sources.containsKey(source);
-    final platform = useLx
-        ? lx.id
-        : (pluginFor(track.platform)?.id ?? track.platform);
-    final trackJson = track.toPluginJson();
-    final raw = await _pluginRaw(_engineAddress, platform, 'getMediaSource', [
-      trackJson,
-      quality,
-      if (useLx) source,
-    ], permit);
+    final result = await callProviderCapability(
+      track.platform,
+      'media.resolve',
+      {'entity': track.toPluginJson(), 'quality': quality},
+      workspacePermit: permit,
+    );
+    final raw = jsonEncode(result);
     _requirePluginPermit(permit);
     final json = jsonDecode(raw);
     if (json is Map<String, dynamic> &&
@@ -1690,7 +1323,7 @@ class RustBridge {
       return MediaSource.fromJson(json);
     }
     throw RustBridgeException(
-      'plugin returned no url (platform: $platform, quality: $quality)',
+      'plugin returned no url (provider: ${track.platform}, quality: $quality)',
     );
   }
 
@@ -1703,19 +1336,12 @@ class RustBridge {
     if (track.isLocal) {
       throw StateError('local_download_requires_original_source');
     }
-    final lx = pluginFor(selectedLxId ?? '');
-    final source = lxSourceFor(track);
-    final useLx =
-        lx?.kind == 'lx' && source != null && lx!.sources.containsKey(source);
-    final platform = useLx
-        ? lx.id
-        : (pluginFor(track.platform)?.id ?? track.platform);
     final result = await callEntry('', '__downloadSource', [
       {
         'taskLease': taskLease,
-        'platform': platform,
+        'platform': track.platform,
         'kind': 'audio',
-        'args': [track.toPluginJson(), quality, if (useLx) source],
+        'args': [track.toPluginJson(), quality],
       },
     ]);
     final json = Map<String, dynamic>.from(result as Map);
@@ -1756,7 +1382,7 @@ class RustBridge {
     final result = await callEntry('', '__downloadSource', [
       {
         'taskLease': taskLease,
-        'platform': pluginFor(track.platform)?.id ?? track.platform,
+        'platform': track.platform,
         'kind': 'lyric',
         'args': [track.toPluginJson()],
       },
@@ -1792,7 +1418,7 @@ class RustBridge {
     _requirePluginPermit(permit);
     if (useAssociatedSource) track = _associatedLyricTrack(track);
     final engine = _engineAddress;
-    final platform = pluginFor(track.platform)?.id ?? track.platform;
+    final platform = track.platform;
     final trackJson = track.toPluginJson();
     final result = await _fetchLyric(
       engine,
@@ -1859,30 +1485,39 @@ class RustBridge {
     Map<String, Object?> request, {
     Map<String, dynamic>? workspacePermit,
   }) {
+    if (_mutating) throw StateError('provider_context_changed');
     final provider = pluginFor(platform);
-    if (provider?.apiVersion != 2 ||
-        !provider!.capabilities.contains(capability)) {
+    final resolver = resolverFor(platform);
+    final boundMedia =
+        capability.startsWith('media.') &&
+        capability != 'media.prepare' &&
+        (resolver?.capabilities.contains(capability) ?? false);
+    if (provider == null ||
+        (!provider.capabilities.contains(capability) && !boundMedia))
       throw UnsupportedError('Provider does not declare $capability');
-    }
-    return callEntry(platform, 'v2:$capability', [
+    return callEntry(platform, capability, [
       request,
     ], workspacePermit: workspacePermit);
   }
 
-  /// Positional compatibility entry; V2 callers use [callProviderCapability].
+  /// Application operations and canonical capability envelopes share transport.
   Future<Object?> callEntry(
     String platform,
     String entry,
     List<Object?> args, {
     Map<String, dynamic>? workspacePermit,
   }) async {
-    final permit = platform.isEmpty
+    final permit = platform.isEmpty || entry == '__musicIdentity'
         ? null
         : workspacePermit == null
         ? await _capturePluginPermit()
         : Map<String, dynamic>.unmodifiable(workspacePermit);
     _requirePluginPermit(permit);
-    final route = pluginFor(platform)?.id ?? platform;
+    if (platform.isNotEmpty &&
+        pluginFor(platform) == null &&
+        !const {'__musicShare', '__musicIdentity'}.contains(entry))
+      throw StateError('provider_unavailable:$platform');
+    final route = platform;
     final result = await _pluginResult(
       _engineAddress,
       route,
@@ -1891,6 +1526,23 @@ class RustBridge {
       permit,
     );
     _requirePluginPermit(permit);
+    if (const {'auth.login', 'auth.callback', 'auth.logout'}.contains(entry)) {
+      final state = result is Map ? result : const <String, Object?>{};
+      final accepted =
+          result == true ||
+          state['ok'] == true ||
+          state['success'] == true ||
+          (entry == 'auth.logout'
+              ? result == null || state['authenticated'] == false
+              : state['authenticated'] == true);
+      if (accepted &&
+          state['error'] == null &&
+          state['ok'] != false &&
+          state['success'] != false) {
+        _pluginContextRevision++;
+        catalogRevision.value++;
+      }
+    }
     return result;
   }
 
@@ -1936,7 +1588,6 @@ class RustBridge {
   /// 建立新 QuickJS context，全部加载成功后才换入运行 catalog。
   Future<PluginReloadResult> reloadPluginsFromUrls(
     Iterable<String> srcUrls, {
-    String kind = 'auto',
     Map<String, dynamic>? workspacePermit,
     bool acquirePermit = true,
   }) async {
@@ -1989,7 +1640,9 @@ class RustBridge {
                 Uri.parse(childUrl).pathSegments.last,
                 script.payload!['source']!,
                 srcUrl: childUrl,
-                kind: kind,
+                expectedId: _installed
+                    .where((row) => row['srcUrl'] == childUrl)
+                    .firstOrNull?['id'],
                 workspacePermit: permit,
                 acquirePermit: false,
               );
@@ -2002,7 +1655,9 @@ class RustBridge {
           uri.pathSegments.isEmpty ? 'plugin.js' : uri.pathSegments.last,
           source,
           srcUrl: url,
-          kind: kind,
+          expectedId: _installed
+              .where((row) => row['srcUrl'] == url)
+              .firstOrNull?['id'],
           workspacePermit: permit,
           acquirePermit: false,
         );
@@ -2036,28 +1691,6 @@ class RustBridge {
       return _PluginDownload(error: '$srcUrl：$error');
     }
   }
-
-  static (List<Track>, bool) _parseSearch(
-    Map<String, dynamic> json,
-    String platform,
-  ) {
-    final items = <Track>[];
-    final data = json['data'];
-    if (data is List) {
-      for (final item in data) {
-        if (item is Map<String, dynamic>) {
-          items.add(Track.fromJson(item, platform: platform));
-        }
-      }
-    }
-    return (items, json['isEnd'] == true);
-  }
-
-  static List<PluginCatalogItem> _parsePluginCatalog(String raw) =>
-      (jsonDecode(raw) as List)
-          .whereType<Map<String, dynamic>>()
-          .map(PluginCatalogItem.fromJson)
-          .toList(growable: false);
 }
 
 /// 首次启动不捆绑音源；用户插件通过持久化注册表加载。
@@ -2069,15 +1702,6 @@ class RustBridgeException implements Exception {
 
   @override
   String toString() => 'RustBridgeException: $message';
-}
-
-class PluginKindDetectionException implements Exception {
-  PluginKindDetectionException(this.details);
-
-  final String details;
-
-  @override
-  String toString() => tr("插件类型自动识别失败，请选择普通插件或 LX 音源后重新导入。");
 }
 
 /// 歌词原始文本（插件契约形状）。
@@ -2104,114 +1728,72 @@ class LyricText {
 }
 
 class PluginCatalogItem {
-  const PluginCatalogItem({
-    required this.id,
-    required this.platform,
-    required this.version,
-    required this.srcUrl,
-    this.kind = 'native',
-    this.author = '',
-    this.description = '',
-    this.hints = const {},
-    this.sources = const {},
-    this.methods = const [],
-    this.supportedQualities = const [],
-    this.userVariables = const [],
-    this.supportedSearchTypes = const [],
-    this.searchTypesDeclared = false,
-    this.apiVersion = 1,
-    String? providerId,
-    String? displayName,
-    this.capabilities = const [],
-    this.manifest = const {},
-  }) : _providerId = providerId ?? platform,
-       _displayName = displayName ?? platform;
-
-  final String id;
-  final String platform;
-  final int apiVersion;
-  final String _providerId, _displayName;
-  final List<String> capabilities;
-  final Map<String, dynamic> manifest;
-  String get providerId => _providerId;
-  String get displayName => _displayName;
-
-  /// Explicit V2 aliases only; tolerate malformed optional manifest metadata.
-  List<String> get legacyPlatforms {
-    final aliases = manifest['legacyPlatforms'];
-    if (apiVersion != 2 || aliases is! List) return const [];
-    return aliases
-        .whereType<String>()
-        .where((alias) => alias.trim().isNotEmpty)
-        .toSet()
-        .toList(growable: false);
-  }
-
-  final String version;
+  PluginCatalogItem._(this.contractManifest, this.srcUrl);
+  final contract.PluginManifest contractManifest;
   final String srcUrl;
-  final String kind, author, description;
-  final Map<String, List<String>> hints;
-  final Map<String, dynamic> sources;
-  final List<String> methods, supportedQualities;
-  final List<String> supportedSearchTypes;
-  final bool searchTypesDeclared;
-  final List<Map<String, dynamic>> userVariables;
-
-  factory PluginCatalogItem.fromJson(
-    Map<String, dynamic> json,
-  ) => PluginCatalogItem(
-    id: json['id'].toString(),
-    platform: json['platform'].toString(),
-    apiVersion: json['apiVersion'] is int ? json['apiVersion'] as int : 1,
-    providerId: json['providerId'] as String?,
-    displayName: json['displayName'] as String?,
-    capabilities: (json['capabilities'] as List?)?.cast<String>() ?? const [],
-    manifest: (json['manifest'] as Map?)?.cast<String, dynamic>() ?? const {},
-    version: json['version'].toString(),
-    srcUrl: json['srcUrl']?.toString() ?? '',
-    kind: json['kind']?.toString() ?? 'native',
-    author: json['author']?.toString() ?? '',
-    description: json['description']?.toString() ?? '',
-    hints:
-        (json['hints'] as Map?)?.map(
-          (key, value) =>
-              MapEntry(key.toString(), (value as List).cast<String>()),
-        ) ??
-        const {},
-    sources: (json['sources'] as Map?)?.cast<String, dynamic>() ?? {},
-    methods: (json['methods'] as List?)?.cast<String>() ?? [],
-    supportedSearchTypes:
-        (json['supportedSearchType'] as List?)?.cast<String>() ?? const [],
-    searchTypesDeclared: json['supportedSearchType'] is List,
-    userVariables:
-        (json['userVariables'] as List?)
-            ?.whereType<Map>()
-            .map((v) => v.cast<String, dynamic>())
-            .toList() ??
-        [],
-    supportedQualities:
-        (json['supportedQualities'] as List?)?.cast<String>() ?? [],
-  );
-
+  String get id => contractManifest.id;
+  String get displayName => contractManifest.name;
+  String get kind => contractManifest.kind.name;
+  int get apiVersion => 2;
+  String get author => contractManifest.author;
+  String get version => contractManifest.version;
+  String? get sourceId => contractManifest.sourceId;
+  List<String> get sources => contractManifest.sources;
+  List<String> get capabilities => contractManifest.capabilities;
+  Map<String, dynamic> get manifest =>
+      Map<String, dynamic>.from(contractManifest.toJson());
+  String get description => manifest['description'] is String
+      ? manifest['description'] as String
+      : '';
+  Map<String, List<String>> get hints =>
+      (manifest['hints'] is Map ? manifest['hints'] as Map : const {}).map(
+        (key, value) => MapEntry(
+          key as String,
+          (value is List
+                  ? value.whereType<String>()
+                  : [if (value is String) value])
+              .map((hint) => hint.trim())
+              .where((hint) => hint.isNotEmpty)
+              .toSet()
+              .toList(),
+        ),
+      );
+  List<String> get supportedQualities =>
+      (manifest['supportedQualities'] is List
+              ? manifest['supportedQualities'] as List
+              : const [])
+          .whereType<String>()
+          .toList();
+  List<String> get supportedSearchTypes =>
+      (manifest['supportedSearchType'] is List
+              ? manifest['supportedSearchType'] as List
+              : const [])
+          .whereType<String>()
+          .toList();
+  bool get searchTypesDeclared => manifest['supportedSearchType'] is List;
+  List<Map<String, dynamic>> get userVariables =>
+      (manifest['userVariables'] is List
+              ? manifest['userVariables'] as List
+              : const [])
+          .whereType<Map>()
+          .map((value) => Map<String, dynamic>.from(value))
+          .toList();
+  factory PluginCatalogItem.fromJson(Map<String, dynamic> json) {
+    final manifest = contract.PluginManifest.fromJson(
+      Map<String, Object?>.from(json['manifest'] as Map),
+    );
+    if (json['id'] != manifest.id || json['kind'] != manifest.kind.name)
+      throw const FormatException('Plugin catalog identity mismatch');
+    return PluginCatalogItem._(manifest, json['srcUrl'] as String? ?? '');
+  }
   Map<String, dynamic> toJson() => {
     'id': id,
-    'platform': platform,
-    'apiVersion': apiVersion,
-    'providerId': providerId,
-    'displayName': displayName,
-    'capabilities': capabilities,
-    'manifest': manifest,
-    'version': version,
-    'srcUrl': srcUrl,
     'kind': kind,
-    'author': author,
-    'description': description,
-    'hints': hints,
-    'sources': sources,
-    'methods': methods,
-    'supportedSearchType': searchTypesDeclared ? supportedSearchTypes : null,
-    'supportedQualities': supportedQualities,
-    'userVariables': userVariables,
+    'displayName': displayName,
+    'manifest': manifest,
+    'apiVersion': 2,
+    'capabilities': capabilities,
+    'srcUrl': srcUrl,
   };
 }
 

@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -33,10 +35,16 @@ void main() {
     await policy.switchMode(WorkspaceMode.online);
     await bridge.importPlugin(
       'lease.js',
-      "let count=0;module.exports={platform:'Lease',search:async()=>++count}",
+      v2Fixture(
+        id: 'fixture.lease',
+        name: 'Lease',
+        capabilities: ['search'],
+        prelude: 'let count=0;',
+        handlers: 'search:async()=>({items:[{id: ++count}],nextCursor:null})',
+      ),
     );
     final prefs = await SharedPreferences.getInstance();
-    final original = prefs.getString('plugins.sources.v1')!;
+    final original = prefs.getString('plugins.registry.v2')!;
     final installed = bridge.installedPlugins;
     final permit = await policy.acquire(WorkspaceNetworkCapability.plugin);
     await binding.restore(permit);
@@ -47,10 +55,14 @@ void main() {
       bridge.restorePlugins(workspacePermit: permit.toNativeToken()),
       throwsStateError,
     );
-    expect(prefs.getString('plugins.sources.v1'), original);
+    expect(prefs.getString('plugins.registry.v2'), original);
     expect(bridge.installedPlugins, installed);
     expect(bridge.startupPluginError, isNull);
-    expect(await bridge.callEntry('Lease', 'search', []), 1);
+    expect(
+      (await bridge.callEntry('fixture.lease', 'search', [{}])
+          as Map)['items'][0]['id'],
+      1,
+    );
 
     final provider = bridge.pluginPermitProvider!;
     final captured = Completer<Map<String, dynamic>>();
@@ -70,16 +82,25 @@ void main() {
     release.complete();
     await failed;
     bridge.pluginPermitProvider = provider;
-    expect(prefs.getString('plugins.sources.v1'), original);
+    expect(prefs.getString('plugins.registry.v2'), original);
     expect(
-      jsonDecode(prefs.getString('plugins.sources.v1')!) as List,
+      (jsonDecode(prefs.getString('plugins.registry.v2')!) as Map)['plugins']
+          as List,
       everyElement(containsPair('enabled', 'true')),
     );
     expect(bridge.startupPluginError, isNull);
-    expect(await bridge.callEntry('Lease', 'search', []), 1);
+    expect(
+      (await bridge.callEntry('fixture.lease', 'search', [{}])
+          as Map)['items'][0]['id'],
+      1,
+    );
     final fresh = await policy.acquire(WorkspaceNetworkCapability.plugin);
     await binding.restore(fresh);
-    expect(await bridge.callEntry('Lease', 'search', []), 1);
+    expect(
+      (await bridge.callEntry('fixture.lease', 'search', [{}])
+          as Map)['items'][0]['id'],
+      1,
+    );
     expect(binding.dispose, throwsStateError);
     final runtime = WorkspaceRuntime(
       policy: policy,
@@ -91,9 +112,13 @@ void main() {
         await runtime.switchMode(WorkspaceMode.online);
         final profile =
             await bridge.callEntry('', '__startupProfile', []) as Map;
-        final id = bridge.pluginFor('Lease')!.id;
+        final id = bridge.pluginFor('fixture.lease')!.id;
         expect(profile['runtimeStates'][id]['state'], 'pending');
-        expect(await bridge.callEntry('Lease', 'search', []), 1);
+        expect(
+          (await bridge.callEntry('fixture.lease', 'search', [{}])
+              as Map)['items'][0]['id'],
+          1,
+        );
         await runtime.switchMode(WorkspaceMode.local);
         expect(runtime.mode, WorkspaceMode.local);
         expect(runtime.hasPendingCleanup, false);

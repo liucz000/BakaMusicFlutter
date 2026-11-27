@@ -8,7 +8,7 @@ use std::{
 struct Engine(*mut BakaEngine);
 impl Engine {
     fn new(script: &str) -> Self {
-        let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+        let sources = CString::new(json!({"test.fixture":script}).to_string()).unwrap();
         let ptr = unsafe { baka_engine_new(sources.as_ptr()) };
         assert!(!ptr.is_null());
         decode(unsafe { baka_plugin_catalog(ptr) }).unwrap();
@@ -27,7 +27,7 @@ impl Engine {
     }
     fn waiters(&self, expected: usize) {
         let engine = unsafe { &*self.0 };
-        let slot = engine.hosts.lock().unwrap()["test"].clone();
+        let slot = engine.hosts.lock().unwrap()["test.fixture"].clone();
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             let count: usize = slot
@@ -51,7 +51,7 @@ impl Engine {
     }
     fn wait_calls(&self, expected: usize) {
         let deadline = Instant::now() + Duration::from_secs(3);
-        while self.call("count", json!([])).unwrap() != expected {
+        while self.call("auth.status", json!([])).unwrap() != expected {
             assert!(Instant::now() < deadline, "metadata entry did not start");
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -59,7 +59,7 @@ impl Engine {
     fn workspace(&self, command: Value) -> Value {
         let engine = unsafe { &*self.0 };
         engine
-            .lx_network
+            .plugin_network
             .workspace
             .command_observe(json!({"version":1,"command":command}), |guard| {
                 engine.apply_plugin_policy(guard)
@@ -91,18 +91,19 @@ fn decode(ptr: *mut c_char) -> Result<Value, String> {
 }
 fn call(address: usize, entry: &str, args: Value) -> Result<Value, String> {
     let permit = unsafe { &*(address as *mut BakaEngine) }
-        .lx_network
+        .plugin_network
         .workspace
         .admit(baka_core::workspace::NetworkCapability::Plugin)
         .ok()
         .map(|request| request.guard().cache_scope())
         .filter(Value::is_object);
+    let args = if !entry.starts_with("__") && args.as_array().is_some_and(Vec::is_empty) { json!([{}]) } else { args };
     let args = if args.is_array() && permit.is_some() {
         json!({"args":args,"workspacePermit":permit})
     } else {
         args
     };
-    let platform = CString::new("test").unwrap();
+    let platform = CString::new("test.fixture").unwrap();
     let entry = CString::new(entry).unwrap();
     let args = CString::new(args.to_string()).unwrap();
     decode(unsafe {
@@ -115,10 +116,8 @@ fn call(address: usize, entry: &str, args: Value) -> Result<Value, String> {
     })
 }
 
-const SCRIPT: &str = r#"let calls=0, releases=[]; module.exports={platform:'Test',supportedQualities:['128k'],
-    getMusicInfo:async t=>{calls++;await new Promise(r=>releases.push(r));if(t.fail)throw Error('fixture failure');return {title:'updated',id:t.id}},
-    count:()=>calls, release:()=>{releases.splice(0).forEach(r=>r());return true},
-    getMediaSource:async()=>{await new Promise(r=>setTimeout(r,50));return {url:'https://example.test/audio.mp3'}}};"#;
+const SCRIPT: &str = r#"// @baka-provider 2
+let calls=0, releases=[]; module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["entities.get", "auth.status", "auth.logout", "media.resolve"]},handlers:{entities:{get:async ({entity:t}) =>{calls++;await new Promise(r=>releases.push(r));if(t.fail)throw Error('fixture failure');return {title:'updated',id:t.id}}},auth:{status:()=>calls,logout:()=>{releases.splice(0).forEach(r=>r());return true}},media:{resolve:async()=>{await new Promise(r=>setTimeout(r,50));return {url:'https://example.test/audio.mp3'}}}}};"#;
 
 #[test]
 fn metadata_selection_cancellation_keeps_detail_consumer_and_does_not_cache_completion() {
@@ -129,63 +128,63 @@ fn metadata_selection_cancellation_keeps_detail_consumer_and_does_not_cache_comp
         json!([{"token":token,"track":{"id":1}}]),
     );
     engine.waiters(1);
-    let detail = engine.spawn("getMusicInfo", json!([{"id":1}]));
+    let detail = engine.spawn("__musicInfo", json!([{"id":1}]));
     engine.waiters(2);
     engine.wait_calls(1);
-    assert_eq!(engine.call("count", json!([])).unwrap(), 1);
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 1);
     engine.call("__playbackBegin", json!([])).unwrap();
     assert!(playback.join().unwrap().unwrap_err().contains("superseded"));
     engine.waiters(1);
-    engine.call("release", json!([])).unwrap();
+    engine.call("auth.logout", json!([])).unwrap();
     assert_eq!(detail.join().unwrap().unwrap()["title"], "updated");
     // Completed values are not retained as a stale token or an error cache.
-    let again = engine.spawn("getMusicInfo", json!([{"id":1}]));
+    let again = engine.spawn("__musicInfo", json!([{"id":1}]));
     engine.waiters(1);
     engine.wait_calls(2);
-    engine.call("release", json!([])).unwrap();
+    engine.call("auth.logout", json!([])).unwrap();
     assert!(again.join().unwrap().is_ok());
-    assert_eq!(engine.call("count", json!([])).unwrap(), 2);
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 2);
 }
 
 #[test]
 fn metadata_shares_resolver_and_presentation_without_delaying_playable_source() {
     let engine = Engine::new(SCRIPT);
-    let display = engine.spawn("getMusicInfo", json!([{"id":1}]));
+    let display = engine.spawn("__musicInfo", json!([{"id":1}]));
     engine.waiters(1);
     engine.wait_calls(1);
     let resolved = engine
         .call(
             "__playbackResolve",
             json!([{
-                "platform":"test","track":{"id":1},"preferred":"128k","fallback":false
+                "platform":"test.fixture","track":{"id":1},"preferred":"128k","fallback":false
             }]),
         )
         .unwrap();
     assert!(resolved["source"]["url"].is_string());
-    assert_eq!(engine.call("count", json!([])).unwrap(), 1);
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 1);
     engine.waiters(1);
-    engine.call("release", json!([])).unwrap();
+    engine.call("auth.logout", json!([])).unwrap();
     assert!(display.join().unwrap().is_ok());
 }
 
 #[test]
 fn metadata_does_not_share_different_full_inputs_and_retries_failures() {
     let engine = Engine::new(SCRIPT);
-    let a = engine.spawn("getMusicInfo", json!([{"id":1,"token":"a","fail":true}]));
+    let a = engine.spawn("__musicInfo", json!([{"id":1,"token":"a","fail":true}]));
     engine.waiters(1);
-    let b = engine.spawn("getMusicInfo", json!([{"id":1,"token":"b"}]));
+    let b = engine.spawn("__musicInfo", json!([{"id":1,"token":"b"}]));
     engine.waiters(2);
     engine.wait_calls(2);
-    assert_eq!(engine.call("count", json!([])).unwrap(), 2);
-    engine.call("release", json!([])).unwrap();
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 2);
+    engine.call("auth.logout", json!([])).unwrap();
     assert!(a.join().unwrap().unwrap_err().contains("fixture failure"));
     assert!(b.join().unwrap().is_ok());
-    let retry = engine.spawn("getMusicInfo", json!([{"id":1,"token":"a","fail":true}]));
+    let retry = engine.spawn("__musicInfo", json!([{"id":1,"token":"a","fail":true}]));
     engine.waiters(1);
     engine.wait_calls(3);
-    engine.call("release", json!([])).unwrap();
+    engine.call("auth.logout", json!([])).unwrap();
     assert!(retry.join().unwrap().is_err());
-    assert_eq!(engine.call("count", json!([])).unwrap(), 3);
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 3);
 }
 
 #[test]
@@ -202,7 +201,7 @@ fn metadata_rejects_old_selection_before_dispatch() {
             .unwrap_err()
             .contains("superseded")
     );
-    assert_eq!(engine.call("count", json!([])).unwrap(), 0);
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 0);
 }
 
 #[test]
@@ -224,10 +223,10 @@ fn metadata_shares_managed_stream_and_plugin_consumers_but_never_reuses_old_epoc
     engine.waiters(1);
     engine.wait_calls(1);
     let resolved = engine.call("__playbackResolve", json!([{
-        "platform":"test","track":{"id":1},"preferred":"128k","fallback":false,"permit":stream
+        "platform":"test.fixture","track":{"id":1},"preferred":"128k","fallback":false,"permit":stream
     }])).unwrap();
     assert!(resolved["source"]["url"].is_string());
-    assert_eq!(engine.call("count", json!([])).unwrap(), 1);
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 1);
     engine.transition("local");
     // Workspace revocation and host shutdown race to stop this entry; either
     // error must prevent publication, without prescribing which wins.
@@ -236,17 +235,17 @@ fn metadata_shares_managed_stream_and_plugin_consumers_but_never_reuses_old_epoc
     assert!(
         engine
             .call(
-                "getMusicInfo",
+                "__musicInfo",
                 json!({"args":[{"id":1}],"workspacePermit":old_permit})
             )
             .unwrap_err()
             .contains("workspace_request_expired")
     );
-    assert_eq!(engine.call("count", json!([])).unwrap(), 0);
-    let current = engine.spawn("getMusicInfo", json!([{"id":1}]));
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 0);
+    let current = engine.spawn("__musicInfo", json!([{"id":1}]));
     engine.waiters(1);
     engine.wait_calls(1);
-    engine.call("release", json!([])).unwrap();
+    engine.call("auth.logout", json!([])).unwrap();
     assert_eq!(current.join().unwrap().unwrap()["title"], "updated");
 }
 
@@ -300,8 +299,8 @@ fn metadata_last_waiter_closes_http_on_selection_and_native_deadline() {
             }
         });
         let engine = Engine::new(
-            r#"const axios=require('axios');module.exports={platform:'Test',
-            getMusicInfo:async t=>(await axios.get(t.url,{timeout:30000})).data};"#,
+            r#"// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["entities.get"]},handlers:{entities:{get:async ({entity:t},sdk) =>(await sdk.http.request({url:t.url,timeoutMs:30000})).body}}};"#,
         );
         let token = engine.call("__playbackBegin", json!([])).unwrap();
         let pending = engine.spawn(

@@ -25,7 +25,7 @@ void main() {
   testWidgets(
     'pagination retries same page, deduplicates and refreshes after end',
     (tester) async {
-      final calls = <int>[];
+      final calls = <String?>[];
       var failPage = true;
       var failRefresh = false;
       await tester.pumpWidget(
@@ -34,20 +34,20 @@ void main() {
             track: track,
             loader: (_, page) async {
               calls.add(page);
-              if (page == 2 && failPage) {
+              if (page == 'second' && failPage) {
                 failPage = false;
                 throw StateError('offline');
               }
-              if (page == 1 && failRefresh) {
+              if (page == null && failRefresh) {
                 failRefresh = false;
                 throw StateError('offline');
               }
-              return page == 1
-                  ? MusicCommentPage([comment('1', 'First')], false)
+              return page == null
+                  ? MusicCommentPage([comment('1', 'First')], 'second')
                   : MusicCommentPage([
                       comment('1', 'First'),
                       comment('2', 'Second'),
-                    ], true);
+                    ], null);
             },
           ),
         ),
@@ -61,7 +61,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('重试'));
       await tester.pumpAndSettle();
-      expect(calls, [1, 2, 2]);
+      expect(calls, [null, 'second', 'second']);
       expect(find.text('First'), findsOneWidget);
       expect(find.text('Second'), findsOneWidget);
       failRefresh = true;
@@ -71,7 +71,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('重试'));
       await tester.pumpAndSettle();
-      expect(calls, [1, 2, 2, 1, 1]);
+      expect(calls, [null, 'second', 'second', null, null]);
       expect(find.text('Second'), findsNothing);
       expect(tester.takeException(), isNull);
     },
@@ -82,7 +82,7 @@ void main() {
       MaterialApp(
         home: MusicCommentsPage(
           track: track,
-          loader: (_, _) async => const MusicCommentPage([], true),
+          loader: (_, _) async => const MusicCommentPage([], null),
         ),
       ),
     );
@@ -128,7 +128,7 @@ void main() {
                 },
               ],
             ),
-          ], true),
+          ], null),
         ),
       ),
     );
@@ -146,7 +146,7 @@ void main() {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
-        final calls = <int>[];
+        final calls = <String?>[];
         await tester.pumpWidget(
           MaterialApp(
             builder: (context, child) => MediaQuery(
@@ -166,7 +166,7 @@ void main() {
               ),
               loader: (_, page) async {
                 calls.add(page);
-                return page == 1
+                return page == null
                     ? MusicCommentPage([
                         comment(
                           'landscape-1',
@@ -184,10 +184,10 @@ void main() {
                             },
                           ],
                         ),
-                      ], false)
+                      ], 'second')
                     : MusicCommentPage([
                         comment('landscape-2', 'Last comment'),
-                      ], true);
+                      ], null);
               },
             ),
           ),
@@ -213,7 +213,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.state(find.byType(MusicCommentsPage)), same(state));
         expect(find.text('Retained reply'), findsOneWidget);
-        expect(calls, [1]);
+        expect(calls, [null]);
         tester.view.physicalSize = size;
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
@@ -231,7 +231,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('没有更多评论了').hitTestable(), findsOneWidget);
-        expect(calls, [1, 2]);
+        expect(calls, [null, 'second']);
         expect(tester.takeException(), isNull);
       },
     );

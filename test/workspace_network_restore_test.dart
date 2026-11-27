@@ -29,45 +29,48 @@ void main() {
       runtime.dispose();
       policy.dispose();
     });
-    expect(bridge.lxProxyUrl, '');
-    expect(bridge.lxProbeMedia, false);
+    expect(bridge.pluginProxyUrl, '');
+    expect(bridge.pluginProbeMedia, false);
     await expectLater(
-      bridge.configureLxNetwork(proxyUrl: '', probeMedia: false),
+      bridge.configurePluginNetwork(proxyUrl: '', probeMedia: false),
       throwsA(isA<RustBridgeException>()),
     );
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('lx.network.v1'), saved);
+    expect(prefs.containsKey('plugins.network.v2'), isFalse);
     await policy.unlock(confirmed: true);
     await runtime.switchMode(WorkspaceMode.online);
-    expect(bridge.lxProxyUrl, 'http://127.0.0.1:9');
-    expect(bridge.lxProbeMedia, true);
+    expect(bridge.pluginProxyUrl, 'http://127.0.0.1:9');
+    expect(bridge.pluginProbeMedia, true);
+    expect(prefs.getString('plugins.network.v2'), saved);
+    expect(prefs.getString('lx.network.v1'), saved);
     final original = await policy.acquire(WorkspaceNetworkCapability.plugin);
     await runtime.switchMode(WorkspaceMode.local);
     await prefs.setString(
-      'lx.network.v1',
+      'plugins.network.v2',
       jsonEncode({'proxyUrl': 'file:///invalid', 'probeMedia': true}),
     );
     await runtime.switchMode(WorkspaceMode.online);
-    expect(bridge.lxProxyUrl, '');
-    expect(bridge.lxProbeMedia, true);
-    final damaged = prefs.getString('lx.network.v1');
+    expect(bridge.pluginProxyUrl, '');
+    expect(bridge.pluginProbeMedia, true);
+    final damaged = prefs.getString('plugins.network.v2');
     await expectLater(
-      bridge.restoreLxNetwork(workspacePermit: original.toNativeToken()),
+      bridge.restorePluginNetwork(workspacePermit: original.toNativeToken()),
       throwsStateError,
     );
-    expect(prefs.getString('lx.network.v1'), damaged);
-    expect(bridge.lxProxyUrl, '');
-    await bridge.configureLxNetwork(proxyUrl: '', probeMedia: false);
-    expect(bridge.lxProbeMedia, false);
-    expect(jsonDecode(prefs.getString('lx.network.v1')!), {
+    expect(prefs.getString('plugins.network.v2'), damaged);
+    expect(bridge.pluginProxyUrl, '');
+    await bridge.configurePluginNetwork(proxyUrl: '', probeMedia: false);
+    expect(bridge.pluginProbeMedia, false);
+    expect(jsonDecode(prefs.getString('plugins.network.v2')!), {
       'proxyUrl': '',
       'probeMedia': false,
     });
     await runtime.switchMode(WorkspaceMode.local);
-    await prefs.setString('lx.network.v1', '{damaged');
+    await prefs.setString('plugins.network.v2', '{damaged');
     await runtime.switchMode(WorkspaceMode.online);
-    expect(bridge.lxProxyUrl, '');
-    expect(bridge.lxProbeMedia, false);
-    expect(prefs.getString('lx.network.v1'), '{damaged');
+    expect(bridge.pluginProxyUrl, '');
+    expect(bridge.pluginProbeMedia, false);
+    expect(prefs.getString('plugins.network.v2'), '{damaged');
   });
 }

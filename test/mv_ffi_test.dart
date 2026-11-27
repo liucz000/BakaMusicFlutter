@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:io';
 
 import 'package:baka_music/data/model/models.dart';
@@ -81,15 +83,21 @@ void main() {
       });
       addTearDown(() => server.close(force: true));
       final bridge = await RustBridge.ensure({});
-      await bridge.importPlugin('mv-fixture.js', '''
-module.exports={platform:'MVFixture',version:'1',supportedVideoQualities:['1080p','720p'],
-getMvSource:async(t,q)=>{
- if(typeof t.id!=='number'||t.mvHash!=='private')throw Error('lost identity');
- return {url:'http://127.0.0.1:${server.port}/'+t.path,videoQuality:q,
- headers:{Referer:'https://mv.test/'},userAgent:'MVFixture',
- availableVideoQualities:[{key:'1080p',size:'10485760'},{key:'720p'}]};
-}};
-''');
+      await bridge.importPlugin(
+        'mv-fixture.js',
+        v2Fixture(
+          id: 'fixture.mv',
+          capabilities: ['media.video'],
+          metadata: {
+            'supportedVideoQualities': ['1080p', '720p'],
+          },
+          handlers:
+              """media:{video:async({entity:t,quality:q})=>{
+          if(typeof t.id!=='number'||t.mvHash!=='private')throw Error('lost identity');
+          return {url:'http://127.0.0.1:${server.port}/'+t.path,videoQuality:q,headers:{Referer:'https://mv.test/'},userAgent:'MVFixture',availableVideoQualities:[{key:'1080p',size:'10485760'},{key:'720p'}]};
+        }}""",
+        ),
+      );
       final id = bridge.pluginCatalog.single.id;
       addTearDown(() => bridge.removePlugin(id));
       Track track(String path) => Track(
@@ -168,7 +176,11 @@ getMvSource:async(t,q)=>{
     await tester.runAsync(
       () => bridge.importPlugin(
         'mv-badge.js',
-        "module.exports={platform:'Badge',version:'1',getMvSource:async()=>null}",
+        v2Fixture(
+          id: 'fixture.badge',
+          capabilities: ['media.video'],
+          handlers: 'media:{video:async()=>null}',
+        ),
       ),
     );
     final id = bridge.pluginCatalog.single.id;

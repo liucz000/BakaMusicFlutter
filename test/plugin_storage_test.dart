@@ -30,31 +30,47 @@ void main() {
       final plugins = [
         for (final name in ['StorageA', 'StorageB'])
           {
-            'platform': name,
+            'id': 'test.${name.toLowerCase()}',
             'name': '$name.js',
-            'kind': 'native',
+            'enabled': true,
+            'variables': {},
             'source':
                 '''
-const storage=require('baka/storage');
-module.exports={platform:'$name',read:async key=>storage.getItem(key),write:async(key,value)=>storage.setItem(key,value)};
+// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.${name.toLowerCase()}',name:'$name',author:'Tests',sourceId:'fixture.v1',version:'1.0.0',capabilities:['auth.status']},handlers:{auth:{status:async(r,sdk)=>r.value===undefined?sdk.storage.get(r.key):sdk.storage.set(r.key,r.value)}}};
 ''',
           },
       ];
       SharedPreferences.setMockInitialValues({
-        'plugins.sources.v1': jsonEncode(plugins),
+        'plugins.registry.v2': jsonEncode({
+          'version': 2,
+          'plugins': plugins,
+          'bindings': [],
+        }),
       });
       final bridge = await RustBridge.ensure({});
-      await bridge.callEntry('StorageA', 'write', [
-        'user-a',
-        'registered-device',
+      await bridge.callEntry('test.storagea', 'auth.status', [
+        {'key': 'user-a', 'value': 'registered-device'},
       ]);
-      expect(await bridge.callEntry('StorageB', 'read', ['user-a']), isNull);
+      expect(
+        await bridge.callEntry('test.storageb', 'auth.status', [
+          {'key': 'user-a'},
+        ]),
+        isNull,
+      );
       await bridge.restorePlugins();
       expect(
-        await bridge.callEntry('StorageA', 'read', ['user-a']),
+        await bridge.callEntry('test.storagea', 'auth.status', [
+          {'key': 'user-a'},
+        ]),
         'registered-device',
       );
-      expect(await bridge.callEntry('StorageA', 'read', ['user-b']), isNull);
+      expect(
+        await bridge.callEntry('test.storagea', 'auth.status', [
+          {'key': 'user-b'},
+        ]),
+        isNull,
+      );
     },
   );
 }

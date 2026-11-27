@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'support/v2_fixture.dart';
+
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,14 +56,19 @@ void main() {
     'playback lyrics close HTTP on selection and retry without poisoning cache',
     () async {
       SharedPreferences.setMockInitialValues({});
-      final bridge = await RustBridge.ensure({
-        'fixture': r'''
-        const axios=require('axios');let calls=0;
-        module.exports={platform:'Lyric Lifetime',
-          getLyric:async t=>{calls++;await axios.get(t.api,{timeout:30000});return {rawLrc:'[00:01.00]line'}},
-          count:()=>calls};
-      ''',
-      });
+      final bridge = await RustBridge.ensure({});
+      await bridge.importPlugin(
+        'lyric-lifetime.js',
+        v2Fixture(
+          id: 'test.lyric-lifetime',
+          capabilities: ['lyrics.get', 'auth.status'],
+          prelude: 'let calls=0;',
+          handlers: r"""
+        lyrics:{get:async({entity:t},sdk)=>{calls++;await sdk.http.request({url:t.api,timeoutMs:30000});return {rawLrc:'[00:01.00]line'}}},
+        auth:{status:()=>calls}
+      """,
+        ),
+      );
       final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       final arrivals = StreamController<_Connection>();
       final connections = <_Connection>[];
@@ -91,7 +98,7 @@ void main() {
         await server.close();
       });
       final track = Track(
-        platform: 'Lyric Lifetime',
+        platform: 'test.lyric-lifetime',
         id: 1,
         title: 'Line',
         raw: {'api': 'http://127.0.0.1:${server.port}/lyric'},
@@ -111,7 +118,14 @@ void main() {
       expect(error, isA<RustBridgeException>());
       expect(error.toString(), contains('superseded'));
       await waitFor(first.closed.future, 'cancelled HTTP socket closure');
-      expect(await bridge.callEntry('Lyric Lifetime', 'count', []), 1);
+      expect(
+        await bridge.callProviderCapability(
+          'test.lyric-lifetime',
+          'auth.status',
+          {},
+        ),
+        1,
+      );
 
       final retry = bridge.getLyric(track, playbackToken: current);
       final second = await next('retry HTTP request headers');
@@ -122,12 +136,26 @@ void main() {
         (await bridge.getLyric(track, playbackToken: current)).parsedLines,
         isNotEmpty,
       );
-      expect(await bridge.callEntry('Lyric Lifetime', 'count', []), 2);
+      expect(
+        await bridge.callProviderCapability(
+          'test.lyric-lifetime',
+          'auth.status',
+          {},
+        ),
+        2,
+      );
       await expectLater(
         bridge.getLyric(track, playbackToken: token),
         throwsA(isA<RustBridgeException>()),
       ); // Cached values still check tokens.
-      expect(await bridge.callEntry('Lyric Lifetime', 'count', []), 2);
+      expect(
+        await bridge.callProviderCapability(
+          'test.lyric-lifetime',
+          'auth.status',
+          {},
+        ),
+        2,
+      );
     },
   );
 }

@@ -9,7 +9,8 @@ use std::{
 struct Engine(*mut BakaEngine);
 impl Engine {
     fn new() -> Self {
-        let source = CString::new(json!({"fixture":"module.exports={platform:'Fixture',importMusicSheet:async()=>({musicList:[]})}"}).to_string()).unwrap();
+        let script="// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:['search']},handlers:{search:()=>({items:[],nextCursor:null})}}";
+        let source=CString::new(json!({"test.fixture":script}).to_string()).unwrap();
         let engine = Self(unsafe { baka_engine_new(source.as_ptr()) });
         assert!(!engine.0.is_null());
         let catalog = unsafe { baka_plugin_catalog(engine.0) };
@@ -22,7 +23,7 @@ impl Engine {
     }
     fn command(&self, value: Value) -> Value {
         self.native()
-            .lx_network
+            .plugin_network
             .workspace
             .command_observe(json!({"version":1,"command":value}), |guard| {
                 self.native().apply_plugin_policy(guard)
@@ -68,7 +69,7 @@ fn invoke(engine: *mut BakaEngine, entry: &str, args: Value) -> Result<Value, St
     serde_json::from_str(text.to_str().unwrap()).map_err(|e| e.to_string())
 }
 fn source() -> Value {
-    json!({"pluginHash":"fixture","platform":"fixture","input":"https://fixture/list"})
+    json!({"providerId":"test.fixture","input":"https://fixture/list"})
 }
 struct Database {
     _dir: tempfile::TempDir,
@@ -84,18 +85,18 @@ impl Database {
             .unwrap()
             .to_owned();
         let db = Connection::open(&path).unwrap();
-        db.execute_batch("PRAGMA user_version=5; CREATE TABLE playlists(id TEXT PRIMARY KEY, metadata_json TEXT); CREATE TABLE playlist_tracks(rowid_index INTEGER PRIMARY KEY AUTOINCREMENT,playlist_id TEXT,platform TEXT,track_key TEXT,track_json TEXT,position INTEGER,manual INTEGER,source_keys TEXT,UNIQUE(playlist_id,platform,track_key));").unwrap();
+        db.execute_batch("PRAGMA user_version=6; CREATE TABLE playlists(id TEXT PRIMARY KEY, metadata_json TEXT); CREATE TABLE playlist_tracks(rowid_index INTEGER PRIMARY KEY AUTOINCREMENT,playlist_id TEXT,platform TEXT,track_key TEXT,track_json TEXT,position INTEGER,manual INTEGER,source_keys TEXT,UNIQUE(playlist_id,platform,track_key));").unwrap();
         db.execute(
             "INSERT INTO playlists VALUES ('playlist',?1)",
             [json!({"importSources":[source()]}).to_string()],
         )
         .unwrap();
-        db.execute("INSERT INTO playlist_tracks(playlist_id,platform,track_key,track_json,position,manual,source_keys) VALUES ('playlist','fixture','1',?1,0,0,?2)",params!["{\"id\":1,\"title\":\"Original\"}",json!([json!(["fixture","https://fixture/list"]).to_string()]).to_string()]).unwrap();
-        db.execute("INSERT INTO playlist_tracks(playlist_id,platform,track_key,track_json,position,manual,source_keys) VALUES ('playlist','fixture','manual',?1,1,1,'[]')",["{\"id\":\"manual\",\"title\":\"Pinned\"}"]).unwrap();
+        db.execute("INSERT INTO playlist_tracks(playlist_id,platform,track_key,track_json,position,manual,source_keys) VALUES ('playlist','test.fixture','[\"music\",1]',?1,0,0,?2)",params!["{\"id\":1,\"title\":\"Original\"}",json!([json!(["test.fixture","https://fixture/list"]).to_string()]).to_string()]).unwrap();
+        db.execute("INSERT INTO playlist_tracks(playlist_id,platform,track_key,track_json,position,manual,source_keys) VALUES ('playlist','test.fixture','[\"music\",\"manual\"]',?1,1,1,'[]')",["{\"id\":\"manual\",\"title\":\"Pinned\"}"]).unwrap();
         Self { _dir: dir, path }
     }
     fn input(&self, session: &str) -> Value {
-        json!({"version":1,"session":session,"database":self.path,"playlist":"playlist","sources":[source()],"snapshots":[{"source":source(),"musicList":[{"platform":"fixture","id":2,"title":"Updated"}]}]})
+        json!({"version":1,"session":session,"database":self.path,"playlist":"playlist","sources":[source()],"snapshots":[{"source":source(),"musicList":[{"platform":"test.fixture","id":2,"title":"Updated"}]}]})
     }
     fn rows(&self) -> Vec<(i64, String, String, i64)> {
         let db = Connection::open(&self.path).unwrap();
@@ -126,7 +127,7 @@ fn playlist_sync_begin_rejects_wrong_missing_and_old_permits_without_initializin
     assert!(invoke(engine.0, "__playlistSyncBegin", json!([old])).is_err());
     let session = engine.begin();
     assert_eq!(
-        engine.native().hosts.lock().unwrap()["fixture"].state()["state"],
+        engine.native().hosts.lock().unwrap()["test.fixture"].state()["state"],
         "pending"
     );
     assert_eq!(
@@ -165,8 +166,8 @@ fn playlist_sync_native_commit_retains_pins_rows_and_noop_bytes() {
     assert_eq!(plan["removed"], 1);
     let after = db.rows();
     assert_eq!(after.len(), 2);
-    assert_eq!(after.iter().find(|r| r.1 == "manual").unwrap(), &before[1]);
-    assert!(after.iter().any(|r| r.1 == "2"));
+    assert_eq!(after.iter().find(|r| r.1 == json!(["music","manual"]).to_string()).unwrap(), &before[1]);
+    assert!(after.iter().any(|r| r.1 == json!(["music",2]).to_string()));
     assert!(invoke(engine.0, "__playlistSyncCommit", json!([db.input(&id)])).is_err());
     let input = db.input(&engine.begin());
     let plan = invoke(engine.0, "__playlistSyncCommit", json!([input])).unwrap();
@@ -196,7 +197,7 @@ fn playlist_sync_revocation_after_sql_staging_rolls_back_entire_transaction() {
     let result = playlist_sync_store::commit(&input, |tx| {
         assert_eq!(
             tx.query_row(
-                "SELECT count(*) FROM playlist_tracks WHERE track_key='2'",
+                "SELECT count(*) FROM playlist_tracks WHERE track_key='[\"music\",2]'",
                 [],
                 |row| row.get::<_, i64>(0)
             )
@@ -261,8 +262,8 @@ fn playlist_sync_replaced_registry_and_changed_sources_cannot_write() {
     let id = engine.begin();
     let lease = engine.native().plugin_lifecycle.capture().unwrap();
     let mut hosts = engine.native().hosts.lock().unwrap();
-    let old = hosts["fixture"].clone();
-    hosts.insert("fixture".into(), old.deferred_for(lease));
+    let old = hosts["test.fixture"].clone();
+    hosts.insert("test.fixture".into(), old.deferred_for(lease));
     drop(hosts);
     assert_eq!(
         invoke(engine.0, "__playlistSyncCommit", json!([db.input(&id)])).unwrap_err(),
@@ -297,8 +298,8 @@ fn playlist_sync_source_cache_scope_is_stable_only_for_one_registry_epoch() {
     assert_ne!(a["session"], b["session"]);
     let lease = engine.native().plugin_lifecycle.capture().unwrap();
     let mut hosts = engine.native().hosts.lock().unwrap();
-    let old = hosts["fixture"].clone();
-    hosts.insert("fixture".into(), old.deferred_for(lease));
+    let old = hosts["test.fixture"].clone();
+    hosts.insert("test.fixture".into(), old.deferred_for(lease));
     drop(hosts);
     let c = begin();
     assert_ne!(c["context"], a["context"]);

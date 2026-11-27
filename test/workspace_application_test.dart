@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'package:baka_music/player/artwork_network.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/workspace_application.dart';
@@ -121,9 +123,17 @@ void main() {
     expect(bridge.startupPluginError, isNotNull);
     await bridge.importPlugin(
       'application.js',
-      "let n=0;module.exports={platform:'Application',search:async()=>++n}",
+      v2Fixture(
+        id: 'fixture.application',
+        capabilities: ['auth.status'],
+        prelude: 'let n=0;',
+        handlers: 'auth:{status:async()=>++n}',
+      ),
     );
-    expect(await bridge.callEntry('Application', 'search', []), 1);
+    expect(
+      await bridge.callEntry('fixture.application', 'auth.status', [{}]),
+      1,
+    );
     await application.runtime.switchMode(WorkspaceMode.local);
     expect(stops, 1);
     expect(artworkWorkspaceManaged, true);
@@ -131,12 +141,15 @@ void main() {
     expect(bridge.pluginPermitProvider, same(pluginProvider));
     expect(artworkCacheKey('file:///Music/art.png'), localCover);
     await application.runtime.switchMode(WorkspaceMode.online);
-    final id = bridge.pluginFor('Application')!.id;
+    final id = bridge.pluginFor('fixture.application')!.id;
     expect(
       (await bridge.startupProfile())['runtimeStates'][id]['state'],
       'pending',
     );
-    expect(await bridge.callEntry('Application', 'search', []), 1);
+    expect(
+      await bridge.callEntry('fixture.application', 'auth.status', [{}]),
+      1,
+    );
     await application.runtime.switchMode(WorkspaceMode.local);
     failStart = true;
     await expectLater(

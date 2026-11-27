@@ -153,11 +153,11 @@ val verifyPluginRuntime by tasks.registering {
         check(!libraries.isEmpty) { "Build Rust Android libraries before packaging." }
         libraries.forEach { library ->
             val symbols = library.readBytes().toString(Charsets.ISO_8859_1)
-            check(symbols.contains("[plugin-kind:auto]") && symbols.contains("baka_restore_plugins")) {
+            check(symbols.contains("[plugin-runtime:v2-only]") && symbols.contains("baka_restore_plugins")) {
                 "Stale plugin runtime: $library. Run scripts/build-plugin-android.ps1 before packaging."
             }
-            check(symbols.contains("[plugin-buffer:node-6.0.3]")) {
-                "Node Buffer support missing from $library. Rebuild Rust Android libraries before packaging."
+            check(!symbols.contains("[plugin-kind:auto]") && !symbols.contains("[plugin-buffer:node-6.0.3]")) {
+                "Legacy plugin runtime remains in $library. Rebuild Rust Android libraries before packaging."
             }
             check(listOf("nativeCreate", "nativeDecode", "nativeChannelMask", "nativeRelease").all { method ->
                 symbols.contains("Java_com_ryanheise_just_1audio_BakaAc4Decoder_$method")

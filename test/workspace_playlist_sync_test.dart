@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -51,14 +53,21 @@ void main() {
     );
     await policy.unlock(confirmed: true);
     await policy.switchMode(WorkspaceMode.online);
-    await bridge.importPlugin('workspace-sync.js', """
-let calls=0,hold=false,lag=0;
-module.exports={platform:'Workspace sync',calls:async()=>calls,hold:async v=>{hold=v;},delay:async v=>{lag=v;},
- importMusicSheet:async input=>{calls++;console.log('entered '+input);
- if(hold)await new Promise(r=>setTimeout(r,3600000));
- if(lag)await new Promise(r=>setTimeout(r,lag));
- return {id:'shared',title:'Shared remote',musicList:[{id:input==='second'?2:1,title:input}]};}};
-""");
+    await bridge.importPlugin(
+      'workspace-sync.js',
+      v2Fixture(
+        id: 'fixture.workspacesync',
+        capabilities: ['auth.status', 'links.resolve', 'collections.members'],
+        prelude: 'let calls=0,hold=false,lag=0;',
+        handlers: """auth:{status:async r=>{if(r.operation==='hold'){hold=r.value;return null;}if(r.operation==='delay'){lag=r.value;return null;}return calls;}},
+      links:{resolve:async({url})=>({id:'shared',type:'sheet',input:url,title:'Shared remote'})},
+      collections:{members:async({entity})=>{calls++;console.log('entered '+entity.input);
+        if(hold)await new Promise(r=>setTimeout(r,3600000));
+        if(lag)await new Promise(r=>setTimeout(r,lag));
+        return {items:[{id:entity.input==='second'?2:1,title:entity.input}],nextCursor:null,entity:{id:'shared',title:'Shared remote'}};
+      }}""",
+      ),
+    );
     final plugin = bridge.pluginCatalog.single.id;
     Future<Map<String, dynamic>> sheet(String input) async =>
         Map<String, dynamic>.from(
@@ -119,32 +128,39 @@ module.exports={platform:'Workspace sync',calls:async()=>calls,hold:async v=>{ho
     await fresh;
     bridge.libraryPermitProvider = provider;
     expect(library.isSyncingPlaylist(id), false);
-    expect(await bridge.callEntry(plugin, 'calls', []), 1);
+    expect(await bridge.callEntry(plugin, 'auth.status', [{}]), 1);
     expect(await rows(), original);
 
     final anotherSheet = Map<String, dynamic>.from(firstSheet)
       ..['id'] = 'another';
     final anotherId = await library.saveImportedPlaylist(anotherSheet);
-    await bridge.callEntry(plugin, 'delay', [300]);
-    final beforeShared = await bridge.callEntry(plugin, 'calls', []) as int;
+    await bridge.callEntry(plugin, 'auth.status', [
+      {'operation': 'delay', 'value': 300},
+    ]);
+    final beforeShared =
+        await bridge.callEntry(plugin, 'auth.status', [{}]) as int;
     await Future.wait([
       library.syncImportedPlaylist(id),
       library.syncImportedPlaylist(anotherId),
     ]);
     expect(
-      await bridge.callEntry(plugin, 'calls', []),
+      await bridge.callEntry(plugin, 'auth.status', [{}]),
       beforeShared + 1,
       reason:
           'two playlists sharing a source/context consult the provider once',
     );
-    await bridge.callEntry(plugin, 'delay', [0]);
+    await bridge.callEntry(plugin, 'auth.status', [
+      {'operation': 'delay', 'value': 0},
+    ]);
     await library.deletePlaylist(anotherId);
 
     // A second source is queued behind an actual busy native plugin request.
     final secondSheet = await sheet('second');
     await library.saveImportedPlaylist(secondSheet);
     final beforeQueue = await rows();
-    await bridge.callEntry(plugin, 'hold', [true]);
+    await bridge.callEntry(plugin, 'auth.status', [
+      {'operation': 'hold', 'value': true},
+    ]);
     final logCount =
         (await bridge.callEntry(plugin, '__hostLogs', []) as List).length;
     final queued = library.syncImportedPlaylist(id);
@@ -175,7 +191,7 @@ module.exports={platform:'Workspace sync',calls:async()=>calls,hold:async v=>{ho
     expect(await rows(), beforeQueue);
     await library.syncImportedPlaylist(id);
     expect(
-      await bridge.callEntry(plugin, 'calls', []),
+      await bridge.callEntry(plugin, 'auth.status', [{}]),
       2,
       reason: 'only two fresh sources execute',
     );

@@ -109,7 +109,11 @@ pub(super) fn merge_metadata(track: &mut Value, mut info: Value) {
         return;
     }
     for (key, value) in info.as_object().unwrap().clone() {
-        if key == "id" || key == "platform" || value.is_null() {
+        if matches!(
+            key.as_str(),
+            "id" | "platform" | "providerId" | "kind" | "sourceId"
+        ) || value.is_null()
+        {
             continue;
         }
         if (key == "qualities" || key == "source") && value.is_object() && track[&key].is_object() {
@@ -151,7 +155,7 @@ pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String>
     }
     if let Ok(Ok(Value::Object(info))) = tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        host.call_entry("getMusicInfo", &[track.clone()]),
+        host.call_entry("entities.get", &[json!({"entity":track})]),
     )
     .await
     {
@@ -172,8 +176,8 @@ mod tests {
     use super::*;
     #[tokio::test]
     async fn enriches_alias_sizes_without_losing_identity_or_hash() {
-        let host = PluginHost::new("quality-fixture").await.unwrap();
-        host.load_script("module.exports={getMusicInfo:async()=>({id:'wrong',platform:'wrong',qualitys:{flac:{fileSize:'20971520'},master:{size_bytes:41943040}}})}").await.unwrap();
+        let host = PluginHost::new("test.fixture").await.unwrap();
+        host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"entities.get\"]},handlers:{entities:{get:async()=>({id:'wrong',platform:'wrong',qualitys:{flac:{fileSize:'20971520'},master:{size_bytes:41943040}}})}}}").await.unwrap();
         let result = resolve(
             &host,
             &[
@@ -190,7 +194,8 @@ mod tests {
             result["choices"],
             json!([{"value":"master","sizeText":"40.00 MB"},{"value":"flac","sizeText":"20.00 MB"}])
         );
-        host.load_script("module.exports={getMusicInfo:async()=>{throw Error('offline')}}")
+        let host = PluginHost::new("test.fixture").await.unwrap();
+        host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"entities.get\"]},handlers:{entities:{get:async()=>{throw Error('offline')}}}}")
             .await
             .unwrap();
         let result = resolve(
@@ -206,8 +211,8 @@ mod tests {
     }
     #[tokio::test]
     async fn lx_menu_intersects_capabilities_with_track_metadata() {
-        let host = PluginHost::new("lx-menu").await.unwrap();
-        host.load_script("module.exports={getMusicInfo:()=>new Promise(()=>{})}")
+        let host = PluginHost::new("test.fixture").await.unwrap();
+        host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"entities.get\"]},handlers:{entities:{get:()=>new Promise(()=>{})}}}")
             .await
             .unwrap();
         let result = tokio::time::timeout(

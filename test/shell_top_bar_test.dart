@@ -13,6 +13,7 @@ import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/services/quality_resolver.dart';
 import 'package:baka_music/ui/shell/app_shell.dart';
 import 'package:baka_music/ui/shell/workspace_top_app_bar.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -46,8 +47,8 @@ void main() {
     await LibraryService.open();
     final bridge = await RustBridge.ensure({});
     await bridge.importPlugin('header-fixture.js', '''
-module.exports={platform:'Header fixture',supportedSearchType:['music'],
-search:async(q)=>({isEnd:true,data:[{id:q,title:'Result '+q}]})};
+// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.header',name:'Header fixture',author:'Tests',sourceId:'fixture.v1',version:'1.0.0',capabilities:['search'],supportedSearchType:['music']},handlers:{search:async({query:q})=>({nextCursor:null,items:[{id:q,title:'Result '+q}]})}};
 ''');
     audio = ControlledAudioPlayer()
       ..loaded.complete(const Duration(minutes: 3));

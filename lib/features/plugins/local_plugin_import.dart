@@ -1,18 +1,12 @@
 import 'package:flutter/services.dart';
 
 import '../../l10n/strings.dart';
-import '../../rust/bridge.dart';
 
 class LocalPluginImportException implements Exception {
-  LocalPluginImportException(
-    this.imported,
-    this.failures,
-    this.kindDetectionFailed,
-  );
+  LocalPluginImportException(this.imported, this.failures);
 
   final int imported;
   final List<String> failures;
-  final bool kindDetectionFailed;
 
   @override
   String toString() =>
@@ -28,7 +22,6 @@ Future<void> importLocalPlugins({
   final result = await channel.invokeListMethod<dynamic>('pickPlugin');
   if (result == null) return;
   var imported = 0;
-  var kindDetectionFailed = false;
   final failures = <String>[];
   for (final entry in result) {
     final file = Map<String, dynamic>.from(entry as Map);
@@ -39,10 +32,9 @@ Future<void> importLocalPlugins({
       imported++;
     } catch (error) {
       failures.add('$name: $error');
-      kindDetectionFailed |= error is PluginKindDetectionException;
     }
   }
   if (failures.isNotEmpty) {
-    throw LocalPluginImportException(imported, failures, kindDetectionFailed);
+    throw LocalPluginImportException(imported, failures);
   }
 }

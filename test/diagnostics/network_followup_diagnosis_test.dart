@@ -1,3 +1,5 @@
+import '../support/v2_fixture.dart';
+
 // Opt-in offline observations, not assertions preserving known defects.
 // flutter test --dart-define=BAKA_DIAGNOSE_NETWORK=true \
 //   test/diagnostics/network_followup_diagnosis_test.dart
@@ -17,28 +19,20 @@ void main() {
     'observe partial metadata and independent lyric network lifetime',
     () async {
       SharedPreferences.setMockInitialValues({});
-      final bridge = await RustBridge.ensure({
-        'fixture': r'''
-          const axios = require('axios');
-          module.exports = {
-            platform: 'Followup', supportedQualities: ['flac'],
-            getMusicInfo: async () => ({title: 'Updated', token: null,
-              qualities: {flac: {size: 42, hash: null}},
-              source: {flac: {size: 84, url: null}}}),
-            getMediaSource: async t => {
-              if (t.token !== 'keep' || t.qualities.flac.hash !== 'HASH'
-                  || t.source.flac.url !== 'https://example.test/original') {
-                throw Error('missing original source fields');
-              }
-              return {url: 'https://example.test/audio.flac'};
-            },
-            getLyric: async t => {
-              await axios.get(t.api, {timeout: 10000});
-              return {rawLrc: '[00:01.00]offline lyric'};
-            }
-          };
-        ''',
-      });
+      final bridge = await RustBridge.ensure({});
+      await bridge.importPlugin(
+        'followup.js',
+        v2Fixture(
+          id: 'fixture.followup',
+          capabilities: ['entities.get', 'media.resolve', 'lyrics.get'],
+          metadata: {
+            'supportedQualities': ['flac'],
+          },
+          handlers: r"""entities:{get:async()=>({title:'Updated',token:null,qualities:{flac:{size:42,hash:null}},source:{flac:{size:84,url:null}}})},
+        media:{resolve:async({entity:t})=>{if(t.token!=='keep'||t.qualities.flac.hash!=='HASH'||t.source.flac.url!=='https://example.test/original')throw Error('missing original source fields');return {url:'https://example.test/audio.flac'};}},
+        lyrics:{get:async({entity:t},sdk)=>{await sdk.http.request({url:t.api,timeoutMs:10000});return {rawLrc:'[00:01.00]offline lyric'};}}""",
+        ),
+      );
       final original = Track.fromJson({
         'id': 42,
         'title': 'Original',
@@ -49,7 +43,7 @@ void main() {
         'source': {
           'flac': {'url': 'https://example.test/original'},
         },
-      }, platform: 'Followup');
+      }, platform: 'fixture.followup');
       Future<bool> playable(Track track) async {
         try {
           await bridge.getMediaSource(track, quality: 'flac');
@@ -104,7 +98,7 @@ void main() {
       final lyric = bridge
           .getLyric(
             Track(
-              platform: 'Followup',
+              platform: 'fixture.followup',
               id: 'lyric',
               title: 'Lyric',
               raw: {'api': 'http://127.0.0.1:${server.port}/lyric'},

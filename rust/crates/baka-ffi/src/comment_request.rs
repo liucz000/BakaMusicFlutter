@@ -64,43 +64,50 @@ fn normalize_item(raw: &Value, depth: usize) -> Option<Value> {
     }))
 }
 
-fn normalize_page(raw: Value) -> Result<Value, String> {
-    if raw["isEnd"] == true && field(&raw, &["data", "comments", "items"]).is_null() {
-        return Ok(json!({"items": [], "isEnd": true}));
-    }
-    let list = raw
+fn normalize_page(mut raw: Value) -> Result<Value, String> {
+    let list = raw["items"]
         .as_array()
-        .or_else(|| field(&raw, &["data", "comments", "items"]).as_array())
         .ok_or("Invalid plugin comment response")?;
-    let items: Vec<_> = list.iter().filter_map(|v| normalize_item(v, 0)).collect();
-    let is_end = list.is_empty()
-        || raw["isEnd"]
-            .as_bool()
-            .or_else(|| raw["hasMore"].as_bool().map(|v| !v))
-            .unwrap_or(true);
-    Ok(json!({"items": items, "isEnd": is_end}))
-}
-
-pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String> {
-    let mut track = args
-        .first()
-        .filter(|v| v.is_object())
-        .cloned()
-        .ok_or("Missing comment track")?;
-    let page = args
-        .get(1)
-        .and_then(Value::as_u64)
-        .filter(|p| *p > 0)
-        .ok_or("Invalid comment page")?;
-    if let Ok(Value::Object(info)) = host.call_entry("getMusicInfo", &[track.clone()]).await {
-        for (key, value) in info {
-            if key != "id" && key != "platform" && !value.is_null() {
-                track[&key] = value;
-            }
-        }
+    if !matches!(
+        raw.get("nextCursor"),
+        Some(Value::Null) | Some(Value::String(_))
+    ) {
+        return Err("Invalid comment cursor".into());
     }
+    let items: Vec<_> = list.iter().filter_map(|v| normalize_item(v, 0)).collect();
+    raw["items"] = json!(items);
+    Ok(raw)
+}
+pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String> {
+    if args.len() != 1 {
+        return Err("comments require one named request".into());
+    }
+    let mut request = args[0].clone();
+    let mut track = request["entity"]
+        .as_object()
+        .cloned()
+        .map(Value::Object)
+        .ok_or("Missing comment entity")?;
+    if !matches!(
+        request.get("cursor"),
+        None | Some(Value::Null) | Some(Value::String(_))
+    ) {
+        return Err("Invalid comment cursor".into());
+    }
+    let limit = request.get("limit").and_then(Value::as_u64).unwrap_or(30);
+    if !(1..=100).contains(&limit) {
+        return Err("Invalid comment limit".into());
+    }
+    request["limit"] = json!(limit);
+    if let Ok(info) = host
+        .call_entry("entities.get", &[json!({"entity":track})])
+        .await
+    {
+        super::quality_request::merge_metadata(&mut track, info);
+    }
+    request["entity"] = track;
     let result = host
-        .call_entry("getMusicComments", &[track, json!(page)])
+        .call_entry("comments.list", &[request])
         .await
         .map_err(|e| e.to_string())?;
     normalize_page(result)
@@ -112,19 +119,19 @@ mod tests {
 
     #[test]
     fn aliases_replies_and_pagination() {
-        let page = normalize_page(json!({"data": [{"commentId": 42, "content": "Hello", "time": 1700000000, "likeCount": "12", "replyList": [{"text": "Reply"}]}, null], "isEnd": false})).unwrap();
+        let page = normalize_page(json!({"items": [{"commentId": 42, "content": "Hello", "time": 1700000000, "likeCount": "12", "replyList": [{"text": "Reply"}]}, null], "nextCursor": "more"})).unwrap();
         assert_eq!(page["items"][0]["id"], "42");
         assert_eq!(page["items"][0]["createAt"], 1700000000000_i64);
         assert_eq!(page["items"][0]["like"], 12);
         assert_eq!(page["items"][0]["replies"][0]["comment"], "Reply");
-        assert_eq!(page["isEnd"], false);
+        assert_eq!(page["nextCursor"], "more");
         assert_eq!(
-            normalize_page(json!({"data": [], "isEnd": false})).unwrap()["isEnd"],
-            true
+            normalize_page(json!({"items": [], "nextCursor": "more"})).unwrap()["nextCursor"],
+            "more"
         );
         assert!(normalize_page(json!({"error": "offline"})).is_err());
         assert_eq!(
-            normalize_page(json!({"isEnd": true})).unwrap()["items"],
+            normalize_page(json!({"items":[],"nextCursor":null})).unwrap()["items"],
             json!([])
         );
     }
@@ -132,11 +139,11 @@ mod tests {
     #[test]
     fn plugin_receives_original_identity_and_page() {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
-            let host = PluginHost::new("comments").await.unwrap();
-            host.load_script("module.exports={getMusicInfo:async()=>({id:'wrong',platform:'wrong',songmid:'MID',token:null}),getMusicComments:async(t,p)=>({data:[{comment:JSON.stringify([t,p])}],isEnd:true})}").await.unwrap();
-            let result = resolve(&host, &[json!({"id":42,"platform":"original","token":"private"}), json!(2)]).await.unwrap();
+            let host = PluginHost::new("test.fixture").await.unwrap();
+            host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"entities.get\", \"comments.list\"]},handlers:{entities:{get:async()=>({id:'wrong',platform:'wrong',songmid:'MID',token:null})},comments:{list:async({entity:t,cursor:p}) =>({items:[{comment:JSON.stringify([t,p])}],nextCursor:null})}}}").await.unwrap();
+            let result = resolve(&host, &[json!({"entity":{"id":42,"platform":"original","token":"private"},"cursor":"second","limit":30})]).await.unwrap();
             let received: Value = serde_json::from_str(result["items"][0]["comment"].as_str().unwrap()).unwrap();
-            assert_eq!(received, json!([{"id":42,"platform":"original","token":"private","songmid":"MID"},2]));
+            assert_eq!(received, json!([{"id":42,"platform":"original","token":"private","songmid":"MID","qualities":null,"source":null},"second"]));
         });
     }
 }

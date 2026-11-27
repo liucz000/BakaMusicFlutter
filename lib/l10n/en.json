@@ -1304,5 +1304,20 @@
   "辅助歌词": "Extra lyrics",
   "音译": "Romanization",
   "当前歌曲暂无翻译": "No translation for this song",
-  "当前歌曲暂无音译": "No romanization for this song"
+  "当前歌曲暂无音译": "No romanization for this song",
+  "请仅安装信任的插件，插件可以访问网络。": "Install only plugins you trust. Plugins can access the network.",
+  "使用插件自身音源": "Use provider audio source",
+  "选择解析器": "Choose resolver",
+  "解析器": "Resolver",
+  "音乐插件": "Music provider",
+  "插件网络设置": "Plugin network settings",
+  "为每个音乐插件选择兼容的解析器，或使用插件自身音源。": "Choose a compatible resolver for each music provider, or use its own audio source.",
+  "音乐插件 {0}": "Music providers {0}",
+  "解析器 {0}": "Resolvers {0}",
+  "还没有 解析器": "No resolvers installed",
+  "还没有音乐插件": "No music providers installed",
+  "请更新已安装的插件；原有收藏和歌单已保留。": "Update your installed plugins. Your favorites and playlists have been preserved.",
+  "应用于插件的网络请求和媒体链接探测": "Applies to plugin network requests and media link checks",
+  "使用插件自带来源": "Use the provider source",
+  "导入你信任的插件，扩展音乐来源。": "Import plugins you trust to add music sources."
 }

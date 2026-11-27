@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -15,7 +16,7 @@ void main() {
     for (final name in ['First', 'Second']) {
       await bridge.importPlugin(
         '$name.js',
-        "module.exports={platform:'$name',search:async()=>({data:[]})}",
+        "// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.${name.toLowerCase()}',name:'$name',author:'Tests',sourceId:'fixture.v1',version:'1.0.0',capabilities:['search']},handlers:{search:()=>({items:[],nextCursor:null})}}",
       );
     }
   });
@@ -60,7 +61,7 @@ void main() {
     }
     expect(
       bridge.platforms,
-      ['Second', 'First'],
+      ['test.second', 'test.first'],
       reason: tester
           .widgetList<Text>(find.byType(Text))
           .map((t) => t.data)

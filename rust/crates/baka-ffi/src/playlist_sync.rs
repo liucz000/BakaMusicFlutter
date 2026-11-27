@@ -38,11 +38,11 @@ pub(super) fn begin(engine: &BakaEngine, value: Value) -> Result<Value, String> 
         return Err("playlist_sync_invalid_begin".into());
     }
     let plugin = engine
-        .lx_network
+        .plugin_network
         .workspace
         .admit_platform(NetworkCapability::Plugin, input.plugin_permit.as_ref())?;
     let request = engine
-        .lx_network
+        .plugin_network
         .workspace
         .admit_platform(NetworkCapability::CloudLibrary, input.permit.as_ref())?;
     let guard = request.guard();
@@ -121,7 +121,7 @@ pub(super) fn commit(engine: &BakaEngine, value: Value) -> Result<Value, String>
     let sources = baka_core::playlist_sync::sources(input.sources.clone())?;
     if sources
         .iter()
-        .any(|source| !session.hosts.contains_key(&source.plugin_hash))
+        .any(|source| !session.hosts.contains_key(&source.provider_id))
     {
         return Err("playlist_sync_source_plugin_missing".into());
     }

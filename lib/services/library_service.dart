@@ -14,6 +14,7 @@ import 'package:sqflite/sqflite.dart'
     show ConflictAlgorithm, Database, Transaction;
 
 import '../rust/bridge.dart';
+import '../plugins/plugin_contract.dart' show normalizeEntityId;
 import 'playlist_sync_fetcher.dart';
 import '../data/backup/backup_v3.dart';
 import '../data/db/library_db.dart';
@@ -30,7 +31,7 @@ List<Map<String, Object?>> _encodeImportedPlaylistRows(
   for (final item in (sheet['musicList'] as List).cast<Map>())
     {
       'platform': sheet['platform'] as String,
-      'track_key': item['id'].toString(),
+      'track_key': jsonEncode(['music', normalizeEntityId(item['id'])]),
       'track_json': jsonEncode(item),
     },
 ];
@@ -39,7 +40,7 @@ List<Map<String, Object?>> _encodePlaylistTrackRows(List<Track> tracks) => [
   for (final track in tracks)
     {
       'platform': track.platform,
-      'track_key': track.id.toString(),
+      'track_key': jsonEncode(['music', normalizeEntityId(track.id)]),
       'track_json': jsonEncode(track.toPluginJson()),
     },
 ];
@@ -178,9 +179,23 @@ class LibraryService {
         }
         final assetId = json is Map ? json['assetId'] : null;
         if (assetId is! String) continue;
+        Object? trackId = json is Map ? json['id'] : null;
+        if (trackId == null) {
+          // Early local favorites stored only assetId in their payload. The
+          // versioned index now wraps their original string identity.
+          try {
+            final key = jsonDecode(cursor);
+            if (key is List && key.length == 2 && key[0] == 'music') {
+              trackId = key[1];
+            }
+          } on FormatException {
+            trackId = cursor;
+          }
+        }
+        if (trackId is! String || trackId.isEmpty) continue;
         try {
           await library.setFavorite(
-            trackId: cursor,
+            trackId: trackId,
             assetId: assetId,
             favorite: true,
           );
@@ -232,7 +247,7 @@ class LibraryService {
     platform: platform,
   );
 
-  String _trackKey(Track t) => t.id.toString();
+  String _trackKey(Track t) => jsonEncode(['music', normalizeEntityId(t.id)]);
 
   // ---- 收藏 ----
 
@@ -287,7 +302,7 @@ class LibraryService {
       await txn.insert('favorites', {
         'platform': track.platform,
         'track_key': key,
-        'track_json': jsonEncode(track.raw),
+        'track_json': jsonEncode(track.toPluginJson()),
         'added_at': now > previous ? now : previous + 1,
       });
     });
@@ -381,13 +396,13 @@ class LibraryService {
         SET track_json = ?, play_count = play_count + 1, last_played_at = ?
         WHERE platform = ? AND track_key = ?
       ''',
-        [jsonEncode(track.raw), now, track.platform, key],
+        [jsonEncode(track.toPluginJson()), now, track.platform, key],
       );
       if (changed == 0) {
         await txn.insert('listening_stats', {
           'platform': track.platform,
           'track_key': key,
-          'track_json': jsonEncode(track.raw),
+          'track_json': jsonEncode(track.toPluginJson()),
           'play_count': 1,
           'listened_ms': 0,
           'last_played_at': now,
@@ -409,13 +424,19 @@ class LibraryService {
         SET track_json = ?, listened_ms = listened_ms + ?, last_played_at = ?
         WHERE platform = ? AND track_key = ?
       ''',
-        [jsonEncode(track.raw), milliseconds, now, track.platform, key],
+        [
+          jsonEncode(track.toPluginJson()),
+          milliseconds,
+          now,
+          track.platform,
+          key,
+        ],
       );
       if (changed == 0) {
         await txn.insert('listening_stats', {
           'platform': track.platform,
           'track_key': key,
-          'track_json': jsonEncode(track.raw),
+          'track_json': jsonEncode(track.toPluginJson()),
           'play_count': 0,
           'listened_ms': milliseconds,
           'last_played_at': now,
@@ -506,7 +527,7 @@ class LibraryService {
             ...(previous['importSources'] as List? ?? []),
             ...incoming,
           ])
-            jsonEncode([source['platform'], source['input']]): source,
+            jsonEncode([source['providerId'], source['input']]): source,
         }.values.toList();
         await _applySyncPlan(
           txn,
@@ -579,10 +600,10 @@ class LibraryService {
       checkContext();
       final snapshots = await Future.wait(
         sources.map((source) async {
-          final plugin = source['pluginHash'] as String;
+          final plugin = source['providerId'] as String;
           // Exact plugin identity only: silently routing to another provider risks loss.
           if (!bridge.pluginCatalog.any(
-            (p) => p.id == plugin && p.methods.contains('importMusicSheet'),
+            (p) => p.id == plugin && p.capabilities.contains('links.resolve'),
           )) {
             throw StateError(tr("导入插件未安装或已停用"));
           }
@@ -792,7 +813,7 @@ class LibraryService {
         {
           'platform': track.platform,
           'track_key': _trackKey(track),
-          'track_json': jsonEncode(track.raw),
+          'track_json': jsonEncode(track.toPluginJson()),
         },
       ]);
       return added > 0;
@@ -967,13 +988,13 @@ class LibraryService {
           'importOwnership': [
             for (final row in await _database.query(
               'playlist_tracks',
-              columns: ['platform', 'track_key', 'manual', 'source_keys'],
+              columns: ['platform', 'track_json', 'manual', 'source_keys'],
               where: 'playlist_id = ?',
               whereArgs: [id],
             ))
               {
                 'platform': row['platform'],
-                'id': row['track_key'],
+                'id': (jsonDecode(row['track_json'] as String) as Map)['id'],
                 'manual': row['manual'] == 1,
                 'sourceKeys': jsonDecode(row['source_keys'] as String),
               },
@@ -1069,7 +1090,7 @@ class LibraryService {
             batch.insert('favorites', {
               'platform': track.platform,
               'track_key': _trackKey(track),
-              'track_json': jsonEncode(track.raw),
+              'track_json': jsonEncode(track.toPluginJson()),
               'added_at': base + musicList.length - i - 1,
             }, conflictAlgorithm: ConflictAlgorithm.ignore);
           }

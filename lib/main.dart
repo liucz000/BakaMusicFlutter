@@ -216,7 +216,6 @@ Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
         : null,
   );
   HpxSettings.instance.onApplied = PlayerService.instance.reloadAudioEffects;
-  if (!_localStartup) readyBridge.startLxUpdates();
 
   // Restore required state concurrently; desktop lyrics start afterwards so
   // their first snapshot sees the restored queue, without delaying the app.

@@ -1,6 +1,6 @@
 [package]
 name = "baka-plugin-host"
-description = "QuickJS host that runs existing LX / MusicFree plugin scripts."
+description = "Strict V2 QuickJS package host with generic native SDK services."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,18 +18,18 @@ xml-rs = "1.0"
 base64 = "0.23.1"
 
 # One Runtime + one Context per plugin. The `futures` feature is not optional
-# here: every LX entry point is async (they all await HTTP), so the host has to
+# here: plugin entry points is async (they all await HTTP), so the host has to
 # be able to drive the QuickJS job queue.
 rquickjs = { version = "0.14.0", features = ["futures", "parallel"] }
 
 # ---- shims (added together with the code that uses them, see shim/mod.rs) ----
-# axios backend
+# Generic HTTP transport
 reqwest = { workspace = true, features = ["gzip", "multipart"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 url = "2"
-# crypto-js backend (md5/sha1/sha256/hmac + AES-ECB/CBC with Pkcs7)
+# Native hash/cipher primitives (md5/sha1/sha256/hmac + AES-ECB/CBC with Pkcs7)
 md-5 = "0.11"
 sha1 = "0.11"
 sha2 = "0.11"
@@ -38,9 +38,9 @@ aes = "0.9"
 cbc = "0.2"
 hex = "0.4"
 getrandom = "0.4.3"
-# pako backend (zlib inflate for KRC lyrics)
+# Generic zlib compression
 flate2 = "1"
-# he backend
+# HTML entity decoding
 html-escape = "0.2"
 # TextDecoder backend -- gb18030 is the whole point (kw lyrics); native support
 # is why the QuickJS route beats Hermes (MusicFree bug #4).
@@ -59,8 +59,3 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 # target/SDK flags as the QuickJS C build; never reuse Android/macOS layouts.
 [target.'cfg(target_os = "ios")'.dependencies]
 rquickjs = { version = "0.14.0", features = ["bindgen"] }
-
-# Shim dependencies are added one at a time, as each shim is actually
-# implemented against the six harvested scripts (see PLAN.md M0). The intended
-# mapping is recorded in src/shim/mod.rs; do not pre-add crates here for shims
-# that have no code yet.

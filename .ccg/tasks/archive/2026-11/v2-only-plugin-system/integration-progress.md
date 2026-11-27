@@ -1,0 +1,12 @@
+# V2-only integration verification (2026-11-27)
+
+- Primary providers: baka-plugins 49cf879, seven real providers rewritten. npm 104 passed/22 optional skips; canonical authoring and actual lean host 7/7. No push/deploy.
+- Rust core+host+FFI: 582 passed, 23 ignored across 17 suites. Real Windows DLL rebuilt. Binding routes preserve typed ownership for playback, prefetch, MV, license, companion audio, qualities and download source lookup. Generic media probe retries once on the same selected resolver; no cross-provider fallback.
+- Flutter full final regression: 2423 passed, 12 skipped, zero failures. Includes navigation guard suites, plugin registry/update/rollback/variable/storage/binding tests, workspace leases, library migration, 500 chart pages and 6000-track import/UI coverage. Earlier failed runs are diagnostic history, superseded by full-flutter-final.log.
+- dart analyze lib test: no ERROR/WARNING diagnostics; existing material deprecation hints remain.
+- Android: native aarch64 build and flutter build apk --release --target-platform android-arm64 --split-per-abi succeeded. app-arm64-v8a-release.apk is 25,543,517 bytes; ZIP has only arm64-v8a (5 native libraries including libbaka_ffi.so).
+- Corrected integration defects found by tests: isolated reload capture, native descriptor shape, cursor/tag metadata grouping and cache context, immutable request entity versus page display metadata, typed numeric IDs, preservation of old malformed rows, and adoption of early local favorites after schema migration. Windows image I/O cleanup fixtures now drain their originating widget zone before deleting files.
+- One-time historical data conversion preserves original preferences/rows, uses explicit unambiguous mappings and does not participate in runtime routing. Old plugin execution and aliases are removed.
+- Local review covered registry publication and rollback, ID typing, migration transactions, workspace/cancellation boundaries, bound resolver failure, authors/full metadata, cursor progression and artifact freshness. External Claude calls were not run (machine instruction).
+- LyraMesh secondary pilot source alignment is tracked in its own strict-v2-provider-alignment task. No production changes or push. No new live-service or physical-device proof.
+- Standalone download admission/generation/scheduler P0 remains deferred by user. Stable provider IDs do not prove task IDs are bounded. Recognition/account product integration remains separately pending as documented in SPEC.md.

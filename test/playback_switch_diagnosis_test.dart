@@ -2,6 +2,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'support/v2_fixture.dart';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/data/model/models.dart';
@@ -134,25 +136,20 @@ void main() {
       final db = await LibraryDb.open();
       // Registry locators can exceed the native download task ID limit. Music
       // selected by ID must keep the same platform name as list selections.
-      final pluginId = 'registry-${List.filled(160, 'x').join()}';
-      final bridge = await RustBridge.ensure({
-        pluginId: r"""
-          let release; let started = false; const finished = new Set();
-          module.exports = {
-            platform: 'test',
-            getMusicInfo: async t => {
-              if (String(t.id).startsWith('slow-') && !finished.has(t.id)) {
-                started = true;
-                await new Promise(r => { release = r; });
-                finished.add(t.id);
-              }
-              return t;
-            },
-            infoStarted: async () => started,
-            releaseInfo: async () => { started = false; release(); return true; }
-          };
-        """,
-      });
+      const pluginId = 'test.switch-diagnosis';
+      final bridge = await RustBridge.ensure({});
+      await bridge.importPlugin(
+        pluginId,
+        v2Fixture(
+          id: 'test.switch-diagnosis',
+          capabilities: ['entities.get', 'auth.status', 'auth.logout'],
+          prelude: 'let release;let started=false;const finished=new Set();',
+          handlers: r"""
+        entities:{get:async({entity:t})=>{if(String(t.id).startsWith('slow-')&&!finished.has(t.id)){started=true;await new Promise(r=>{release=r;});finished.add(t.id);}return t;}},
+        auth:{status:()=>started,logout:()=>{started=false;release();return true}}
+      """,
+        ),
+      );
       final audio = _Audio();
       final handler = BakaAudioHandler(audioPlayer: audio);
       final resolver = _Resolver(bridge);
@@ -169,7 +166,7 @@ void main() {
       });
       final tracks = [
         for (var id = 1; id <= 3; id++)
-          Track(platform: 'test', id: id, title: 'Song $id'),
+          Track(platform: 'test.switch-diagnosis', id: id, title: 'Song $id'),
       ];
       final initial = service.playQueue(tracks);
       (await resolver.request(0)).succeed();
@@ -286,7 +283,12 @@ void main() {
 
       Future<void> waitForId() async {
         await (() async {
-          while (await bridge.callEntry('test', 'infoStarted', []) != true) {
+          while (await bridge.callProviderCapability(
+                'test.switch-diagnosis',
+                'auth.status',
+                {},
+              ) !=
+              true) {
             await Future<void>.delayed(const Duration(milliseconds: 1));
           }
         })().timeout(const Duration(seconds: 3));
@@ -299,7 +301,11 @@ void main() {
       final newer = service.playAt(1);
       (await resolver.request(11)).succeed();
       await newer;
-      await bridge.callEntry('test', 'releaseInfo', []);
+      await bridge.callProviderCapability(
+        'test.switch-diagnosis',
+        'auth.logout',
+        {},
+      );
       await slowId;
       expect(service.currentTrack.value?.id, 2);
       expect(service.queueLength, 3);
@@ -308,7 +314,11 @@ void main() {
       final slowStop = service.playById(pluginId, 'slow-stop');
       await waitForId();
       await handler.stop(); // System stop must invalidate the request too.
-      await bridge.callEntry('test', 'releaseInfo', []);
+      await bridge.callProviderCapability(
+        'test.switch-diagnosis',
+        'auth.logout',
+        {},
+      );
       await slowStop;
       expect(audio.audible, isFalse);
       expect(service.queueLength, 3);
@@ -318,12 +328,19 @@ void main() {
       final pausedId = service.playById(pluginId, 'slow-paused');
       await waitForId();
       await handler.pause();
-      await bridge.callEntry('test', 'releaseInfo', []);
+      await bridge.callProviderCapability(
+        'test.switch-diagnosis',
+        'auth.logout',
+        {},
+      );
       (await resolver.request(12)).succeed();
       await pausedId;
       expect(service.currentTrack.value?.id, 'slow-paused');
-      expect(service.currentTrack.value?.platform, 'test');
-      expect(service.currentTrack.value?.toPluginJson()['platform'], 'test');
+      expect(service.currentTrack.value?.platform, 'test.switch-diagnosis');
+      expect(
+        service.currentTrack.value?.toPluginJson()['platform'],
+        'test.switch-diagnosis',
+      );
       expect(service.queueLength, 4);
       expect(audio.audible, isFalse);
       expect(service.isPlaying, isFalse);

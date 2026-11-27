@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -33,12 +35,19 @@ void main() {
         });
         await bridge.importPlugin(
           'task-cover-postprocess.js',
-          r'''const axios=require('axios');
-module.exports={platform:'Task Cover',getMediaSource:async(t,q)=>({url:t.api,quality:q}),
-getLyric:async t=>{try{return (await axios.get(t.lyric)).data;}
-catch(e){await axios.get(t.backup);throw e;}}};
-''',
-          kind: 'native',
+          v2Fixture(
+            id: 'fixture.taskcover',
+            name: 'Task Cover',
+            capabilities: ['media.resolve', 'lyrics.get'],
+            metadata: {
+              'supportedQualities': ['128k', '320k', 'flac'],
+            },
+            handlers: """media: {resolve: async ({entity, quality}) => ({url: entity.api, quality})},
+      lyrics: {get: async ({entity}, sdk) => {
+        try {return (await sdk.http.request({url: entity.lyric, responseType: 'json'})).body;}
+        catch(e) {await sdk.http.request({url: entity.backup}); throw e;}
+      }}""",
+          ),
         );
         final directory = await Directory.systemTemp.createTemp(
           'baka-task-source-',
@@ -142,7 +151,7 @@ catch(e){await axios.get(t.backup);throw e;}}};
         expect(
           service.enqueue(
             Track(
-              platform: 'Task Cover',
+              platform: 'fixture.taskcover',
               id: 1,
               title: 'Song',
               artwork: '$base/cover',

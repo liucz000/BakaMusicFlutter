@@ -50,7 +50,7 @@ pub(super) async fn get(
             request
                 .run(async {
                     let host = slot.get(rt).await?;
-                    host.call_entry("getMusicInfo", &args)
+                    host.call_entry("entities.get", &[json!({"entity":args[0]})])
                         .await
                         .map_err(|e| e.to_string())
                 })

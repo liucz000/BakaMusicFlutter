@@ -1,14 +1,14 @@
 //! QuickJS host for externally installed BakaMusic plugins.
 //!
-//! Each plugin has an isolated runtime and context. Compatibility modules
-//! provide HTTP, text, crypto and DOM helpers; native tests use controlled
-//! fixtures and local servers rather than provider availability gates.
+//! Each package has an isolated runtime and context. Only canonical V2 manifests
+//! and declared named capabilities are executable. Generic HTTP, storage, crypto
+//! and byte primitives support independently updatable provider protocols.
 
 mod call_scope;
 mod host;
 mod http_client;
 mod lifecycle;
-pub mod lx_network;
+pub mod plugin_network;
 pub mod shim;
 mod v2;
 pub mod workspace_transport;

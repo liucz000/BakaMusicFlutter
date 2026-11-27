@@ -6,12 +6,11 @@ use std::{ffi::CString, time::Duration};
 struct Fixture(*mut BakaEngine);
 impl Fixture {
     fn new() -> Self {
-        let script = r#"let calls=0,releases=[];module.exports={platform:'Test',
-            getLyric:async t=>{calls++;if(t.wait)await new Promise(r=>releases.push(r));
+        let script = r#"// @baka-provider 2
+let calls=0,releases=[];module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["lyrics.get", "auth.status", "auth.logout"]},handlers:{lyrics:{get:async ({entity:t}) =>{calls++;if(t.wait)await new Promise(r=>releases.push(r));
                 if(t.mode==='error')throw Error('fixture error');
-                return {rawLrc:t.mode==='empty'?'':'[00:01.00]'+t.id};},
-            count:()=>calls,release:()=>{releases.splice(0).forEach(r=>r());return true}};"#;
-        let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+                return {rawLrc:t.mode==='empty'?'':'[00:01.00]'+t.id};}},auth:{status:()=>calls,logout:()=>{releases.splice(0).forEach(r=>r());return true}}}};"#;
+        let sources = CString::new(json!({"test.fixture":script}).to_string()).unwrap();
         let ptr = unsafe { baka_engine_new(sources.as_ptr()) };
         assert!(!ptr.is_null());
         let catalog = unsafe { baka_plugin_catalog(ptr) };
@@ -23,11 +22,11 @@ impl Fixture {
         unsafe { &*self.0 }
     }
     fn slot(&self) -> Arc<crate::RegisteredPlugin> {
-        self.engine().hosts.lock().unwrap()["test"].clone()
+        self.engine().hosts.lock().unwrap()["test.fixture"].clone()
     }
     fn guard(&self) -> baka_plugin_host::workspace_transport::WorkspaceRequestGuard {
         self.engine()
-            .lx_network
+            .plugin_network
             .workspace
             .admit(baka_core::workspace::NetworkCapability::Plugin)
             .unwrap()
@@ -36,7 +35,7 @@ impl Fixture {
     fn command(&self, value: Value) -> Value {
         let engine = self.engine();
         engine
-            .lx_network
+            .plugin_network
             .workspace
             .command_observe(json!({"version":1,"command":value}), |guard| {
                 engine.apply_plugin_policy(guard)
@@ -77,8 +76,8 @@ fn shared_lyrics_keep_independent_consumer_and_reject_old_tokens_even_on_cache_h
         engine.playback.begin();
         assert!(playback.await.unwrap_err().contains("superseded"));
         let host = slot.get(engine.rt.clone()).await.unwrap();
-        assert_eq!(host.call_entry("count", &[]).await.unwrap(), 1);
-        host.call_entry("release", &[]).await.unwrap();
+        assert_eq!(host.call_entry("auth.status", &[json!({})]).await.unwrap(), 1);
+        host.call_entry("auth.logout", &[json!({})]).await.unwrap();
         let result = ordinary.await.unwrap();
         assert!(has_lyrics(&result));
         assert_eq!(
@@ -87,7 +86,7 @@ fn shared_lyrics_keep_independent_consumer_and_reject_old_tokens_even_on_cache_h
                 .unwrap(),
             result
         );
-        assert_eq!(host.call_entry("count", &[]).await.unwrap(), 1);
+        assert_eq!(host.call_entry("auth.status", &[json!({})]).await.unwrap(), 1);
         assert!(
             engine
                 .playback
@@ -130,8 +129,8 @@ fn last_lyric_consumer_deadline_drops_entry_and_allows_a_fresh_retry() {
         let mut retry = Box::pin(shared(&slot, engine.rt.clone(), &args, &guard));
         assert!(futures_util::poll!(retry.as_mut()).is_pending());
         let host = slot.get(engine.rt.clone()).await.unwrap();
-        assert_eq!(host.call_entry("count", &[]).await.unwrap(), 2);
-        host.call_entry("release", &[]).await.unwrap();
+        assert_eq!(host.call_entry("auth.status", &[json!({})]).await.unwrap(), 2);
+        host.call_entry("auth.logout", &[json!({})]).await.unwrap();
         assert!(has_lyrics(&retry.await.unwrap()));
     });
 }
@@ -188,7 +187,7 @@ fn lyric_cache_is_bounded_and_empty_errors_and_full_inputs_remain_retryable() {
         .await
         .unwrap();
         let host = slot.get(engine.rt.clone()).await.unwrap();
-        assert_eq!(host.call_entry("count", &[]).await.unwrap(), 38);
+        assert_eq!(host.call_entry("auth.status", &[json!({})]).await.unwrap(), 38);
     });
 }
 

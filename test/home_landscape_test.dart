@@ -3,6 +3,7 @@ import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/widgets/baka_menu.dart';
 import 'package:baka_music/widgets/track_artwork.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,22 +12,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late RustBridge bridge;
-  const first = 'Landscape discovery';
-  const second = 'Second discovery';
+  const first = 'test.landscape';
+  const second = 'test.second';
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     bridge = await RustBridge.ensure({});
     for (final platform in [first, second]) {
       await bridge.importPlugin('$platform.js', '''
+// @baka-provider 2
 let sheets=0,charts=0,failNext=false;
-module.exports={platform:'$platform',
-search:async(q)=>{if(q==='failNext')failNext=true;return {sheets,charts};},
-getRecommendSheetsByTag:async()=>{
-  sheets++;if(failNext){failNext=false;throw Error('fixture retry');}
-  return {data:Array.from({length:40},(_,i)=>({id:i,title:'Sheet '+i+' / 推荐歌单'}))};
-},
-getTopLists:async()=>{charts++;return Array.from({length:40},(_,i)=>({id:i,title:'Chart '+i,description:'Chart description / 热榜'}));}
-};
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'$platform',name:'$platform',author:'Tests',sourceId:'fixture.v1',version:'1.0.0',capabilities:['search','auth.status','discovery.playlists','discovery.charts']},handlers:{
+search:()=>({items:[],nextCursor:null}),auth:{status:r=>{if(r.query==='failNext')failNext=true;return {sheets,charts};}},
+discovery:{playlists:()=>{sheets++;if(failNext){failNext=false;throw Error('fixture retry');}return {items:Array.from({length:30},(_,i)=>({id:i,title:'Sheet '+i+' / 推荐歌单'})),nextCursor:null};},
+charts:()=>{charts++;return {items:Array.from({length:30},(_,i)=>({id:i,title:'Chart '+i,description:'Chart description / 热榜'})),nextCursor:null};}}}};
 ''');
     }
   });
@@ -47,10 +45,8 @@ getTopLists:async()=>{charts++;return Array.from({length:40},(_,i)=>({id:i,title
       tester.widget<BakaMenu<String>>(find.byType(BakaMenu<String>)).selected;
   Future<(int, int)> counts(WidgetTester tester, String platform) async =>
       (await tester.runAsync(() async {
-        final result = await bridge.callEntry(platform, 'search', [
-          'stats',
-          1,
-          'music',
+        final result = await bridge.callEntry(platform, 'auth.status', [
+          {'query': 'stats'},
         ]) as Map;
         return (
           (result['sheets'] as num).toInt(),
@@ -196,7 +192,9 @@ getTopLists:async()=>{charts++;return Array.from({length:40},(_,i)=>({id:i,title
   ) async {
     addTearDown(tester.view.reset);
     await tester.runAsync(
-      () => bridge.callEntry(first, 'search', ['failNext', 1, 'music']),
+      () => bridge.callEntry(first, 'auth.status', [
+        {'query': 'failNext'},
+      ]),
     );
     await mount(tester, const Size(568, 320), scale: 2);
     await tester.ensureVisible(find.text('重新加载'));

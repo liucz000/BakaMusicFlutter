@@ -64,6 +64,8 @@ class CollectionPage extends StatefulWidget {
 class _CollectionPageState extends State<CollectionPage> {
   static const _synchronousOrderLimit = 256;
   late MusicEntity _entity = widget.entity;
+  late final MusicEntity _requestEntity = widget.entity;
+  String? _cursor, _albumCursor;
   late final _scroll = AutoScrollController(
     suggestedRowHeight: 80,
     viewportBoundaryGetter: () => Rect.fromLTRB(
@@ -122,37 +124,38 @@ class _CollectionPageState extends State<CollectionPage> {
       _albumError = null;
       if (reset) {
         _albumPage = 0;
+        _albumCursor = null;
         _albumsEnd = false;
         _albums.clear();
         _albumKeys.clear();
       }
     });
     try {
-      final entity = _entity, page = _albumPage + 1;
+      final entity = _requestEntity, cursor = _albumCursor;
       final permit = await request?.permit();
       if (!mounted ||
           request?.current == false ||
           generation != _albumGeneration) {
         return;
       }
-      final (items, end, updated) = await PluginDiscovery(RustBridge.instance)
-          .artistAlbums(entity, page, workspacePermit: permit);
+      final (items, end, updated, nextCursor) = await PluginDiscovery(
+        RustBridge.instance,
+      ).artistAlbums(entity, cursor, workspacePermit: permit);
       if (!mounted ||
           request?.current == false ||
           generation != _albumGeneration) {
         return;
       }
-      var added = 0;
       for (final item in items) {
         if (item.id == null || _albumKeys.add(item.id)) {
           _albums.add(item);
-          added++;
         }
       }
       _albumPage++;
+      _albumCursor = nextCursor;
       if (updated.albumCount != null) _albumCount = updated.albumCount;
       _songCount ??= updated.artistSongCount;
-      _albumsEnd = end || added == 0;
+      _albumsEnd = end;
     } catch (e) {
       if (mounted &&
           request?.current != false &&
@@ -405,6 +408,7 @@ class _CollectionPageState extends State<CollectionPage> {
         _alphabeticRequest++;
         _ordering = false;
         _page = 0;
+        _cursor = null;
         _end = false;
         _tracks.clear();
         _customTracks = null;
@@ -419,7 +423,7 @@ class _CollectionPageState extends State<CollectionPage> {
         items = await widget.localLoader!();
         end = true;
       } else {
-        final entity = _entity, page = _page + 1;
+        final entity = _requestEntity, cursor = _cursor;
         final permit = await request?.permit();
         if (!mounted ||
             request?.current == false ||
@@ -427,7 +431,7 @@ class _CollectionPageState extends State<CollectionPage> {
           return;
         }
         final result = await PluginDiscovery(RustBridge.instance)
-            .collection(entity, page, workspacePermit: permit);
+            .collection(entity, cursor, workspacePermit: permit);
         if (!mounted ||
             request?.current == false ||
             generation != _generation) {
@@ -440,6 +444,7 @@ class _CollectionPageState extends State<CollectionPage> {
         }
         items = result.$2;
         end = result.$3;
+        _cursor = result.$4;
       }
       if (!mounted || request?.current == false || generation != _generation) {
         return;
@@ -452,7 +457,7 @@ class _CollectionPageState extends State<CollectionPage> {
         }
       }
       _page++;
-      _end = end || added == 0;
+      _end = end;
       if (added > 0) _customTracks = null;
       _reindex();
     } catch (e) {
@@ -543,23 +548,24 @@ class _CollectionPageState extends State<CollectionPage> {
     if (widget.localLoader != null) return widget.localLoader!();
     // Independent pagination: filtering, refresh and scrolling on the page do
     // not change the batch snapshot. Dismissal stops subsequent plugin calls.
-    var entity = _entity;
+    final entity = _requestEntity;
     final tracks = <Track>[];
     final keys = <(String, Object?)>{};
-    for (var page = 1; !cancelled(); page++) {
+    final cursors = <String>{};
+    String? cursor;
+    for (var page = 0; page < 10000 && !cancelled(); page++) {
       final result = await PluginDiscovery(RustBridge.instance)
-          .collection(entity, page);
+          .collection(entity, cursor);
       if (cancelled()) return [];
-      entity = result.$1;
-      var added = 0;
       for (final track in result.$2) {
-        if (keys.add((track.platform, track.id))) {
-          tracks.add(track);
-          added++;
-        }
+        if (keys.add((track.platform, track.id))) tracks.add(track);
       }
-      if (result.$3 || added == 0) return tracks;
+      cursor = result.$4;
+      if (cursor == null) return tracks;
+      if (!cursors.add(cursor))
+        throw const FormatException('Provider cursor cycle');
     }
+    if (!cancelled()) throw StateError('Collection exceeds import page limit');
     return [];
   }
 

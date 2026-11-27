@@ -4,29 +4,31 @@ import 'package:baka_music/rust/bridge.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('FFI: Cheerio document text used by Kugou album search', () async {
+  test('strict host rejects npm DOM and retains generic native HTML decoding', () async {
     SharedPreferences.setMockInitialValues({});
     final bridge = await RustBridge.ensure({});
-    await bridge.importPlugin('cheerio-album-regression.js', r'''
-const {load}=require('cheerio');
-module.exports={platform:'Album regression',search:async(q,page,type)=>({
-  isEnd:true,data:['<em>Jay</em> &amp; friends','plain title','','前<em>中文</em>后'].map((title,id)=>({id,title:load(title).text()}))
-}),selection:()=>{const $=load('<p>One</p><p>Two</p>');return [$.text($('p')),$('p').text()];}};
-''');
-    final result = await bridge.callEntry('Album regression', 'search', [
-      'Jay',
-      1,
-      'album',
-    ]) as Map;
-    expect((result['data'] as List).map((v) => v['title']), [
+    const manifest =
+        "{apiVersion:2,kind:'provider',id:'test.text',name:'Text',author:'Tests',sourceId:'fixture.v1',version:'1.0.0',capabilities:['search']}";
+    await expectLater(
+      bridge.importPlugin(
+        'legacy-dom.js',
+        "// @baka-provider 2\nconst {load}=require('cheerio');module.exports={manifest:$manifest,handlers:{search:()=>({items:[],nextCursor:null})}}",
+      ),
+      throwsA(isA<RustBridgeException>()),
+    );
+    expect(bridge.pluginCatalog, isEmpty);
+    await bridge.importPlugin(
+      'text.js',
+      "// @baka-provider 2\nmodule.exports={manifest:$manifest,handlers:{search:(r,sdk)=>({items:['Jay &amp; friends','plain title','','&#21069;&#20013;&#25991;&#21518;'].map((title,id)=>({id,title:sdk.text.decodeHtml(title)})),nextCursor:null})}}",
+    );
+    final (tracks, next) = await bridge.search('test.text', 'Jay', null);
+    expect(tracks.map((t) => t.title), [
       'Jay & friends',
       'plain title',
       '',
       '前中文后',
     ]);
-    expect(await bridge.callEntry('Album regression', 'selection', []), [
-      'OneTwo',
-      'OneTwo',
-    ]);
+    expect(next, isNull);
+    await bridge.removePlugin('test.text');
   });
 }

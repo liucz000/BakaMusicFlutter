@@ -1464,9 +1464,7 @@ class PlayerService {
                           for (final track in _queue)
                             {
                               ...track.toPluginJson(),
-                              'platform':
-                                  bridge.pluginFor(track.platform)?.platform ??
-                                  track.platform,
+                              'platform': track.platform,
                             },
                         ],
                       ])
@@ -1476,12 +1474,10 @@ class PlayerService {
       if (token != _playToken) return;
       final track = Track.fromJson(
         (result['track'] as Map).cast<String, dynamic>(),
-        platform: bridge.pluginFor(pluginId)?.platform ?? pluginId,
+        platform: pluginId,
       );
       final existing = _queue.indexWhere(
-        (t) =>
-            (bridge.pluginFor(t.platform)?.id ?? t.platform) == pluginId &&
-            t.id.toString() == track.id.toString(),
+        (t) => t.platform == pluginId && t.id == track.id,
       );
       if (workspaceQueues) {
         _queueCommand('selectTrack', {'track': _nativeTrack(track)});

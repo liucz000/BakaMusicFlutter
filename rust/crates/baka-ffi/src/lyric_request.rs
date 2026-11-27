@@ -82,7 +82,7 @@ mod lifetime_tests;
 
 pub async fn get_lyric(host: &PluginHost, args: &[Value]) -> Result<Value, String> {
     let original = host
-        .call_entry("getLyric", args)
+        .call_entry("lyrics.get", &[serde_json::json!({"entity":args[0]})])
         .await
         .map_err(|e| e.to_string());
     match &original {
@@ -109,15 +109,22 @@ pub async fn get_lyric(host: &PluginHost, args: &[Value]) -> Result<Value, Strin
         return original;
     };
     let can_enrich = host
-        .eval_json("typeof module.exports.getMusicInfo === 'function'")
+        .manifest()
         .await
         .ok()
-        .and_then(|v| v.as_bool())
+        .and_then(|m| {
+            m["capabilities"]
+                .as_array()
+                .map(|caps| caps.iter().any(|cap| cap == "entities.get"))
+        })
         .unwrap_or(false);
     if !can_enrich {
         return original;
     }
-    let Ok(Value::Object(info)) = host.call_entry("getMusicInfo", &args[..1]).await else {
+    let Ok(Value::Object(info)) = host
+        .call_entry("entities.get", &[serde_json::json!({"entity":args[0]})])
+        .await
+    else {
         return original;
     };
     let mut enriched = Value::Object(track.clone());
@@ -129,9 +136,12 @@ pub async fn get_lyric(host: &PluginHost, args: &[Value]) -> Result<Value, Strin
     }
     let mut enriched_args = args.to_vec();
     enriched_args[0] = enriched;
-    host.call_entry("getLyric", &enriched_args)
-        .await
-        .map_err(|e| e.to_string())
+    host.call_entry(
+        "lyrics.get",
+        &[serde_json::json!({"entity":enriched_args[0]})],
+    )
+    .await
+    .map_err(|e| e.to_string())
 }
 
 fn has_lyrics(value: &Value) -> bool {
@@ -155,19 +165,18 @@ mod tests {
     fn imported_tracks_retry_with_provider_metadata_and_preserve_identity() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let host = PluginHost::new("imported-lyrics").await.unwrap();
-            host.load_script(
-                r#"module.exports = {
-                getMusicInfo: async t => ({id: 'wrong', platform:'wrong', songmid: 'MID', token: null,
-                    qualities:{flac:{size:42,hash:null}},source:{flac:{size:84,url:null}}}),
-                getLyric: async t => {
+            let host = PluginHost::new("test.fixture").await.unwrap();
+            host.load_v2_script(
+                r#"// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["entities.get", "lyrics.get"]},handlers:{entities:{get:async ({entity:t}) => ({id: 'wrong', platform:'wrong', songmid: 'MID', token: null,
+                    qualities:{flac:{size:42,hash:null}},source:{flac:{size:84,url:null}}})},lyrics:{get:async ({entity:t}) => {
                     if (!t.songmid) throw Error('missing songmid');
                     if (t.id !== 42 || t.token !== 'keep') throw Error('lost identity');
                     if(t.platform!=='Test' || t.qualities.flac.hash!=='HASH'
                         || t.source.flac.url!=='https://example.test/original') throw Error('lost source fields');
                     return {rawLrc: '[00:01.00]imported lyrics'};
                 }
-            }"#,
+            }}}"#,
             )
             .await
             .unwrap();
@@ -185,13 +194,11 @@ mod tests {
     fn empty_lyrics_retry_but_success_skips_enrichment() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let host = PluginHost::new("empty-lyrics").await.unwrap();
-            host.load_script(
-                r#"let calls = 0; module.exports = {
-                getMusicInfo: async t => {calls++; return {hash: 'HASH'}},
-                getLyric: async t => ({rawLrc: t.hash ? '[00:01.00]ok' : ''}),
-                calls: () => calls
-            }"#,
+            let host = PluginHost::new("test.fixture").await.unwrap();
+            host.load_v2_script(
+                r#"// @baka-provider 2
+let calls = 0; module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["entities.get", "lyrics.get", "auth.status"]},handlers:{entities:{get:async ({entity:t}) => {calls++; return {hash: 'HASH'}}},lyrics:{get:async ({entity:t}) => ({rawLrc: t.hash ? '[00:01.00]ok' : ''})},auth:{status:() => calls
+            }}}"#,
             )
             .await
             .unwrap();
@@ -203,7 +210,7 @@ mod tests {
                     .await
                     .unwrap()
             ));
-            assert_eq!(host.call_entry("calls", &[]).await.unwrap(), 1);
+            assert_eq!(host.call_entry("auth.status", &[json!({})]).await.unwrap(), 1);
         });
     }
 
@@ -211,10 +218,11 @@ mod tests {
     fn unavailable_enrichment_preserves_original_result() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let host = PluginHost::new("no-enrichment").await.unwrap();
-            host.load_script("module.exports={getLyric:async()=>({rawLrc:''})}").await.unwrap();
+            let host = PluginHost::new("test.fixture").await.unwrap();
+            host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"lyrics.get\"]},handlers:{lyrics:{get:async()=>({rawLrc:''})}}}").await.unwrap();
             assert!(!has_lyrics(&get_lyric(&host, &[json!({"id":1})]).await.unwrap()));
-            host.load_script("module.exports={getLyric:async()=>{throw Error('lyric failed')},getMusicInfo:async()=>{throw Error('info failed')}}").await.unwrap();
+            let host = PluginHost::new("test.fixture").await.unwrap();
+            host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"lyrics.get\", \"entities.get\"]},handlers:{lyrics:{get:async()=>{throw Error('lyric failed')}},entities:{get:async()=>{throw Error('info failed')}}}}").await.unwrap();
             assert!(get_lyric(&host, &[json!({"id":1})]).await.unwrap_err().contains("lyric failed"));
         });
     }

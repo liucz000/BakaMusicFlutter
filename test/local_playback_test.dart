@@ -412,7 +412,7 @@ void main() {
       for (final row in [
         {
           'platform': Track.localPlatform,
-          'track_key': legacyFavorite.id.toString(),
+          'track_key': jsonEncode(['music', legacyFavorite.id]),
           'track_json': jsonEncode(legacyFavorite.raw),
           'added_at': 1,
         },
@@ -430,7 +430,7 @@ void main() {
         },
         {
           'platform': 'online-fixture',
-          'track_key': '7',
+          'track_key': jsonEncode(['music', 7]),
           'track_json': jsonEncode({'id': 7, 'title': 'Online'}),
           'added_at': 4,
         },

@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/quality_resolver.dart';
@@ -13,7 +15,7 @@ void main() {
   late WorkspaceService policy;
   late WorkspacePlaybackBinding binding;
   late WorkspacePluginBinding plugins;
-  const platform = 'Workspace Playback';
+  const platform = 'fixture.workspaceplayback';
   final track = Track(platform: platform, id: 1, title: 'One');
   final denied = throwsA(anyOf(isA<StateError>(), isA<RustBridgeException>()));
   Future<void> online() async {
@@ -28,12 +30,18 @@ void main() {
     await policy.restore();
     await online();
     plugins = WorkspacePluginBinding(policy: policy, bridge: bridge);
-    await bridge.importPlugin('workspace-playback.js', """
-let count = 0;
-module.exports={platform:'Workspace Playback',supportedQualities:['128k'],
-getMediaSource:async t=>{count++;return {url:'https://example.test/'+t.id+'.wav'}},
-count:async()=>count};
-""");
+    await bridge.importPlugin(
+      'workspace-playback.js',
+      v2Fixture(
+        id: platform,
+        capabilities: ['media.resolve', 'auth.status'],
+        metadata: {
+          'supportedQualities': ['128k'],
+        },
+        prelude: 'let count=0;',
+        handlers: """media:{resolve:async ({entity})=>{count++;return {url:'https://example.test/'+entity.id+'.wav'}}},auth:{status:async()=>count}""",
+      ),
+    );
     await policy.restoreLocalOnly();
   });
   setUp(() {
@@ -53,7 +61,7 @@ count:async()=>count};
     () async {
       await expectLater(QualityResolver(bridge).resolveDetailed(track), denied);
       await online();
-      expect(await bridge.callEntry(platform, 'count', []), 0);
+      expect(await bridge.callEntry(platform, 'auth.status', [{}]), 0);
     },
   );
 
@@ -124,7 +132,8 @@ count:async()=>count};
         ],
       });
       final token = bridge.beginPlaybackRequest();
-      final previous = await bridge.callEntry(platform, 'count', []) as int;
+      final previous =
+          await bridge.callEntry(platform, 'auth.status', [{}]) as int;
       await bridge.playbackProgress(
         token: token,
         positionMs: 45000,
@@ -135,7 +144,10 @@ count:async()=>count};
       final resolved = await QualityResolver(bridge)
           .resolveDetailed(next, preferred: '128k', fallback: true);
       expect(resolved.diagnostics['cacheHit'], true);
-      expect(await bridge.callEntry(platform, 'count', []), previous + 1);
+      expect(
+        await bridge.callEntry(platform, 'auth.status', [{}]),
+        previous + 1,
+      );
       await policy.switchMode(WorkspaceMode.local);
       await expectLater(QualityResolver(bridge).resolveDetailed(next), denied);
     },

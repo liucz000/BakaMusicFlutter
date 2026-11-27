@@ -1,4 +1,4 @@
-//! Native QQ custom DES. Ported from BakaMusic lyric-decrypt.ts (see shim/amll licenses).
+//! Native QQ custom DES. Ported from BakaMusic lyric-decrypt.ts (see licenses/lyrics).
 //! This is not standard DES: preserve the reference S-boxes and key schedule.
 use std::io::Read;
 use std::sync::LazyLock;

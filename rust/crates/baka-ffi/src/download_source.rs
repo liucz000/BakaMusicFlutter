@@ -35,10 +35,10 @@ impl AppleDownloadProvider {
 }
 impl baka_proxy::apple::KeyProvider for AppleDownloadProvider {
     fn key(&self, request: Value) -> BoxFuture<'_, Result<Value, String>> {
-        async move { self.call("getAppleMusicKey", &[request]).await }.boxed()
+        async move { self.call("media.license", &[request]).await }.boxed()
     }
     fn refresh(&self) -> BoxFuture<'_, Result<Value, String>> {
-        async move { self.call("getMediaSource", &self.args).await }.boxed()
+        async move { self.call("media.resolve", &self.args).await }.boxed()
     }
     fn check(&self) -> Result<(), String> {
         self.root.publish(|| Ok(()))?;
@@ -84,75 +84,124 @@ pub(super) fn command_with_budget(
     if !valid {
         return Err("workspace_download_invalid_source".into());
     }
-    let source = root.publish(|| {
+    let (source, resolver, bindings) = root.publish(|| {
         let hosts = engine.hosts.lock().unwrap_or_else(|p| p.into_inner());
-        Ok(hosts
+        let source = hosts
             .get(platform)
-            .ok_or("download platform is not loaded")?
-            .task_source())
+            .ok_or("download provider is not loaded")?
+            .task_source();
+        let bindings = engine
+            .bindings
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        let resolver = bindings
+            .iter()
+            .find(|b| b.provider_id() == platform)
+            .map(|b| {
+                hosts
+                    .get(b.resolver_id())
+                    .ok_or("download bound resolver is not loaded")
+                    .map(|s| s.task_source())
+            })
+            .transpose()?;
+        Ok((source, resolver, bindings))
     })?;
     let request = root.admit_followup()?;
     let result = engine.rt.block_on(request.run(async {
-        tokio::time::timeout(budget, execute(engine, source, kind, args, &root))
-            .await
-            .map_err(|_| "download source resolution timed out".to_owned())?
+        tokio::time::timeout(
+            budget,
+            execute(engine, source, resolver, bindings, kind, args, &root),
+        )
+        .await
+        .map_err(|_| "download source resolution timed out".to_owned())?
     }))?;
     root.publish(|| to_c_string(result.to_string()))
 }
 async fn execute(
     engine: &BakaEngine,
     source: PendingPlugin,
+    resolver: Option<PendingPlugin>,
+    bindings: Vec<baka_core::plugin_contract::ResolverBinding>,
     kind: &str,
     args: &[Value],
     root: &WorkspaceRequestGuard,
 ) -> Result<Value, String> {
     let scope = Arc::new(Scope(plugin_lifecycle::Owner::for_task(root.clone())));
-    let lease = scope.0.capture()?;
-    let network = engine.lx_network.for_download(root)?;
+    let provider_id = source.id.clone();
     let rt = engine.rt.clone();
-    let is_lx = source.requested_kind == "lx";
-    let host = tokio::task::spawn_blocking(move || {
-        lease.publish(|| Ok(()))?;
-        let (host, _) = load_host(
-            &rt,
-            &source.id,
-            &source.requested_kind,
-            &source.source,
-            &source.src_url,
-            &source.variables,
-            network,
-            &lease,
-        )?;
-        if let Some(root) = &source.storage_root {
-            rt.block_on(host.configure_storage(std::path::Path::new(root)))
-                .map_err(|e| e.to_string())?;
+    let network = engine.plugin_network.for_download(root)?;
+    let owner = scope.0.clone();
+    let slots = tokio::task::spawn_blocking(move || {
+        let mut slots = HashMap::new();
+        for mut source in std::iter::once(source).chain(resolver) {
+            let lease = owner.capture()?;
+            source.registry = owner.clone();
+            source.lease = Some(lease.clone());
+            source.network = network.clone();
+            let loaded = load_pending(&rt, &source, false)?;
+            slots.insert(loaded.id, loaded.host);
         }
-        host.stop_background_driver();
-        lease.publish(|| Ok(host))
+        Ok::<_, String>(slots)
     })
     .await
     .map_err(|_| "download resolver initialization failed")??;
-    let result = if kind == "lyric" {
-        // Preserve provider enrichment, native decryption and enhanced LRC.
-        lyric_request::get_lyric(&host, args).await?
-    } else if kind == "video" {
-        video_request::resolve_download(&host, args).await?
-    } else if is_lx {
-        host.resolve_lx_media(args)
-            .await
-            .map_err(|e| e.to_string())?
+    let slot = slots
+        .get(&provider_id)
+        .ok_or("download provider is unavailable")?
+        .clone();
+    let host = slot.get(engine.rt.clone()).await?;
+    let (mut result, media_slot, media_args) = if kind == "lyric" {
+        (
+            lyric_request::get_lyric(&host, args).await?,
+            slot.clone(),
+            Value::Null,
+        )
     } else {
-        host.call_entry("getMediaSource", args)
-            .await
-            .map_err(|e| e.to_string())?
+        let capability = if kind == "video" {
+            "media.video"
+        } else {
+            "media.resolve"
+        };
+        super::plugin_media::resolve(
+            engine,
+            &slots,
+            &bindings,
+            &provider_id,
+            capability,
+            &serde_json::json!({"entity":args[0],"quality":args[1]}),
+            std::time::Duration::from_secs(30),
+        )
+        .await?
     };
+    if kind == "video" {
+        let requested = args[1].as_str().unwrap_or("1080p");
+        result = video_request::normalize(result, requested, &[])?;
+        let separate = reqwest::Url::parse(result["url"].as_str().unwrap_or(""))
+            .ok()
+            .is_some_and(|u| u.path().to_ascii_lowercase().ends_with(".m4s"));
+        if separate && !result["audioSource"].is_object() {
+            let (audio, _, _) = super::plugin_media::resolve(
+                engine,
+                &slots,
+                &bindings,
+                &provider_id,
+                "media.resolve",
+                &serde_json::json!({"entity":args[0],"quality":"320k"}),
+                std::time::Duration::from_secs(15),
+            )
+            .await?;
+            result["audioSource"] = video_request::normalize(audio, "320k", &[])?;
+        }
+    }
+    let host = media_slot.get(engine.rt.clone()).await?;
     root.publish(|| Ok(()))?;
     if kind == "audio" && baka_proxy::apple::is_source(&result) {
         let provider = Arc::new(AppleDownloadProvider {
             host,
             scope,
             root: root.clone(),
-            args: args.to_vec(),
+            args: vec![media_args],
         });
         let proxy = engine
             .media_proxy

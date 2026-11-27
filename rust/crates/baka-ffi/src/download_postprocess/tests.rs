@@ -187,7 +187,7 @@ fn cover_release_cancels_body_and_redirects_strip_cross_origin_credentials() {
     started.recv_timeout(Duration::from_secs(5)).unwrap();
     release(&engine, &lease);
     assert!(worker.join().unwrap());
-    assert!(unsafe { &*engine.0 }.lx_network.workspace.allowed());
+    assert!(unsafe { &*engine.0 }.plugin_network.workspace.allowed());
     done.send(()).unwrap();
     rt.block_on(server).unwrap();
     // A second origin must receive neither cookies nor authorization.

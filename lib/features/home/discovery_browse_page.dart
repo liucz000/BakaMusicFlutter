@@ -43,7 +43,8 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
   late List<MusicEntity> _items;
   late List<DiscoveryGroup> _groups;
   RecommendationSession? _session;
-  int _generation = 0, _page = 1;
+  int _generation = 0;
+  String? _cursor;
   int? _group;
   bool _busy = false, _end = false, _retryReset = true;
   String? _error;
@@ -60,15 +61,16 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
       runtime: WorkspaceApplication.current?.runtime,
       onChanged: (active) {
         _generation++;
+        _session = null;
         if (!mounted) return;
         setState(() => _busy = false);
         if (active) unawaited(_load(reset: true));
       },
     );
     _bridge.catalogRevision.addListener(_catalogChanged);
-    if (widget.charts ? _groups.isEmpty : _items.isEmpty) {
-      unawaited(_load(reset: true));
-    }
+    // Preview cards are display data, not a pagination session. Start this
+    // route with its own cursor rather than guessing a continuation from count.
+    unawaited(_load(reset: true));
   }
 
   @override
@@ -79,14 +81,17 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
     super.dispose();
   }
 
-  void _catalogChanged() => unawaited(_load(reset: true));
+  void _catalogChanged() {
+    _session = null;
+    unawaited(_load(reset: true));
+  }
 
   Future<void> _load({bool reset = false}) async {
     if (_busy && !reset) return;
     final request = _requests.capture();
     if (request == null) return;
     final generation = ++_generation;
-    final page = reset ? 1 : _page + 1;
+    final cursor = reset ? null : _cursor;
     setState(() {
       _busy = true;
       _error = null;
@@ -103,13 +108,23 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
         throw StateError('discovery_platform_unavailable');
       }
       if (widget.charts) {
-        final groups = await _discovery
-            .chartGroups(widget.platform, workspacePermit: permit)
+        final page = await _discovery
+            .chartPage(widget.platform, cursor, workspacePermit: permit)
             .timeout(const Duration(seconds: 25));
         if (!mounted || !request.current || generation != _generation) return;
         setState(() {
-          _groups = groups;
-          _group = null;
+          final existing = reset
+              ? <Map<String, dynamic>>[]
+              : [for (final group in _groups) ...group.items];
+          final seen = existing.map((item) => item['id']).toSet();
+          _groups = _discovery.groupCharts([
+            ...existing,
+            for (final item in page.items)
+              if (seen.add(item['id'])) item,
+          ]);
+          _cursor = page.nextCursor;
+          _end = page.isEnd;
+          if (reset) _group = null;
         });
       } else {
         final session =
@@ -123,7 +138,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
             .recommendationPage(
               widget.platform,
               session.selected,
-              page,
+              cursor,
               workspacePermit: permit,
             )
             .timeout(const Duration(seconds: 25));
@@ -147,7 +162,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
               result.isEnd ||
               result.items.isEmpty ||
               (!reset && _items.length == previous.length);
-          _page = page;
+          _cursor = result.nextCursor;
         });
       }
     } catch (_) {
@@ -167,7 +182,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
       _session!.selected = tag;
       widget.onSessionChanged?.call(_session!);
       _items = [];
-      _page = 1;
+      _cursor = null;
       _end = false;
     });
     unawaited(_load(reset: true));
@@ -368,14 +383,15 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
                                     ? _groups.isEmpty
                                     : _items.isEmpty))
                               Text(tr('这里暂时没有内容，换个分类试试'))
-                            else if (!widget.charts && !_end && !_busy)
+                            else if (!_end && !_busy)
                               TextButton(
                                 onPressed: () => _load(),
                                 child: Text(tr('加载更多')),
                               )
-                            else if (!widget.charts &&
-                                _end &&
-                                _items.isNotEmpty)
+                            else if (_end &&
+                                (widget.charts
+                                    ? _groups.isNotEmpty
+                                    : _items.isNotEmpty))
                               Text(
                                 tr('已加载全部'),
                                 style: TextStyle(

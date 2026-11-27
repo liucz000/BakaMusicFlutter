@@ -66,9 +66,6 @@ mod download_source_tests;
 mod download_state;
 mod download_tags;
 mod hpx;
-#[cfg(test)]
-mod lx_update_workspace_tests;
-mod lx_updates;
 mod lyric_render;
 mod lyric_request;
 #[cfg(feature = "native-lyric-renderer")]
@@ -81,6 +78,7 @@ mod plugin_call;
 #[cfg(test)]
 mod plugin_call_tests;
 mod plugin_lifecycle;
+mod plugin_media;
 mod plugin_source_request;
 #[cfg(test)]
 mod plugin_v2_tests;
@@ -130,11 +128,12 @@ pub struct BakaEngine {
     download_tasks: Mutex<workspace_download_tasks::Owner>,
     plugin_lifecycle: Arc<plugin_lifecycle::Owner>,
     local_library: Mutex<local_library::Owner>,
-    lx_network: baka_plugin_host::lx_network::LxNetwork,
+    plugin_network: baka_plugin_host::plugin_network::PluginNetwork,
     queue: Mutex<workspace_queues::Queues>,
     listening: Mutex<playback_stats::Listening>,
     playback: playback::Playback,
     catalog: Mutex<Vec<serde_json::Value>>,
+    bindings: Mutex<Vec<baka_core::plugin_contract::ResolverBinding>>,
     media_proxy: tokio::sync::OnceCell<baka_proxy::MediaProxy>,
     rt: Arc<tokio::runtime::Runtime>,
     hosts: Mutex<HashMap<String, Arc<RegisteredPlugin>>>,
@@ -217,171 +216,32 @@ fn take_last_error() -> String {
     LAST_ERROR.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum PluginKind {
-    Native,
-    Lx,
-}
-
-fn source_looks_like_lx(source: &str) -> bool {
-    // This is only an ordering hint. Runtime validation below is authoritative,
-    // because minifiers can hide every readable reference to the LX global.
-    [
-        "lx.",
-        "window.lx",
-        "globalThis.lx",
-        "EVENT_NAMES",
-        "currentScriptInfo",
-    ]
-    .iter()
-    .any(|signal| source.contains(signal))
-}
-
-fn source_is_v2(source: &str) -> bool {
-    source.trim_start_matches('\u{feff}').lines().next() == Some("// @baka-provider 2")
-}
-
-fn load_host_as_kind(
+const PLUGIN_RUNTIME_MARKER: &str = "[plugin-runtime:v2-only]";
+fn load_host(
     rt: &tokio::runtime::Runtime,
     id: &str,
-    kind: PluginKind,
     source: &str,
-    update_url: &str,
+    _url: &str,
     variables: &str,
-    network: baka_plugin_host::lx_network::LxNetwork,
+    network: baka_plugin_host::plugin_network::PluginNetwork,
     lease: &plugin_lifecycle::Lease,
 ) -> Result<Arc<PluginHost>, String> {
-    let lean_v2 = source_is_v2(source);
-    if lean_v2 && kind != PluginKind::Native {
-        return Err("V2 provider cannot be loaded as LX".into());
-    }
-    let host = Arc::new(
-        rt.block_on(async {
-            if lean_v2 {
-                PluginHost::new_v2_with_network(id, network).await
-            } else {
-                PluginHost::new_with_network(id, network).await
-            }
-        })
-        .map_err(|e| format!("host for {id}: {e}"))?,
-    );
-    lease.observe(&host)?;
     let vars: serde_json::Value = serde_json::from_str(variables).map_err(|e| e.to_string())?;
     if !vars.is_object() {
         return Err("Plugin variables must be an object".into());
     }
-    let environment = if lean_v2 {
-        format!(
-            "globalThis.env = {{userVariables:{},os:{},appVersion:'0.1.0',lang:'zh-CN'}};",
-            vars,
-            serde_json::json!(std::env::consts::OS)
-        )
-    } else {
-        format!(
-            "globalThis.env = {{userVariables:{}, getUserVariables() {{ return this.userVariables; }}, os:{}, appVersion:'0.1.0', lang:'zh-CN'}}; globalThis.process={{env:globalThis.env,platform:env.os,version:env.appVersion}}; globalThis.__musicfree_require=globalThis.require;",
-            vars,
-            serde_json::json!(std::env::consts::OS)
-        )
-    };
-    rt.block_on(host.eval(&environment))
+    let host = Arc::new(
+        rt.block_on(PluginHost::new_with_network(id, network))
+            .map_err(|e| e.to_string())?,
+    );
+    lease.observe(&host)?;
+    rt.block_on(host.eval(&format!("globalThis.env = {vars};")))
         .map_err(|e| e.to_string())?;
-    if lean_v2 {
-        rt.block_on(host.load_v2_script(source))
-            .map_err(|e| format!("load V2 {id}: {e}"))?;
-        // The SDK captured settings during installation. Keep compatibility
-        // globals out of the provider's subsequent handler execution.
-        rt.block_on(host.eval("delete globalThis.env"))
-            .map_err(|e| e.to_string())?;
-    } else if kind == PluginKind::Lx {
-        rt.block_on(host.load_lx_script(source, id))
-            .map_err(|e| format!("load LX {id}: {e}"))?;
-    } else {
-        // A downloaded plugin is complete source, not a server template.
-        rt.block_on(host.load_musicfree_script(source))
-            .map_err(|e| format!("load {id}: {e}"))?;
-    }
-    let valid = rt.block_on(host.eval_json("(() => { const p = module.exports; if (!p || (typeof p !== 'object' && typeof p !== 'function')) throw new Error('Plugin exports are missing'); if (typeof p.platform !== 'string' || !p.platform.trim()) throw new Error('Plugin platform is required'); return true; })()"))
+    rt.block_on(host.load_v2_script(source))
+        .map_err(|e| format!("{PLUGIN_RUNTIME_MARKER} load {id}: {e}"))?;
+    rt.block_on(host.eval("delete globalThis.env"))
         .map_err(|e| e.to_string())?;
-    if valid != true {
-        return Err("Invalid plugin metadata".into());
-    }
-    if kind == PluginKind::Lx {
-        rt.spawn(host.background_driver());
-    }
-    let _ = update_url;
     Ok(host)
-}
-
-fn load_host(
-    rt: &tokio::runtime::Runtime,
-    id: &str,
-    requested_kind: &str,
-    source: &str,
-    update_url: &str,
-    variables: &str,
-    network: baka_plugin_host::lx_network::LxNetwork,
-    lease: &plugin_lifecycle::Lease,
-) -> Result<(Arc<PluginHost>, PluginKind), String> {
-    // Subscription/error JSON and HTML are not executable source. Reject them
-    // before trying both runtimes: asking the user to change plugin kind cannot
-    // repair such a response, and response bodies may contain credentials.
-    let content = source.trim_start_matches('\u{feff}').trim();
-    if serde_json::from_str::<serde_json::Value>(content)
-        .is_ok_and(|value| value.is_object() || value.is_array())
-    {
-        return Err("导入内容是 JSON 数据，可能是订阅列表或接口响应。请获取直接返回 JavaScript 的 .js 音源链接后重试。".into());
-    }
-    if content.starts_with('<') {
-        return Err("音源链接返回了网页。请使用直接返回 JavaScript 的 .js 音源链接后重试。".into());
-    }
-    let load = |kind| {
-        load_host_as_kind(
-            rt,
-            id,
-            kind,
-            source,
-            update_url,
-            variables,
-            network.clone(),
-            lease,
-        )
-        .map(|host| (host, kind))
-    };
-    if source_is_v2(source) {
-        return match requested_kind {
-            "auto" | "native" => load(PluginKind::Native),
-            "lx" => Err("V2 provider cannot be loaded as LX".into()),
-            other => Err(format!("Unsupported plugin kind: {other}")),
-        };
-    }
-    match requested_kind {
-        "native" => load(PluginKind::Native),
-        "lx" => load(PluginKind::Lx),
-        "auto" => {
-            let (first, second) = if source_looks_like_lx(source) {
-                (PluginKind::Lx, PluginKind::Native)
-            } else {
-                (PluginKind::Native, PluginKind::Lx)
-            };
-            match load(first) {
-                Ok(loaded) => Ok(loaded),
-                Err(first_error) => match load(second) {
-                    Ok(loaded) => Ok(loaded),
-                    Err(second_error) => {
-                        let (native_error, lx_error) = if first == PluginKind::Native {
-                            (first_error, second_error)
-                        } else {
-                            (second_error, first_error)
-                        };
-                        Err(format!(
-                            "[plugin-kind:auto] 插件类型自动识别失败，请手动选择普通插件或 LX 音源。\n普通插件：{native_error}\nLX 音源：{lx_error}"
-                        ))
-                    }
-                },
-            }
-        }
-        other => Err(format!("Unsupported plugin kind: {other}")),
-    }
 }
 
 /// A reload entry that has been parsed and validated, but not yet executed.
@@ -389,9 +249,8 @@ fn load_host(
 struct PendingPlugin {
     registry: Arc<plugin_lifecycle::Owner>,
     lease: Option<plugin_lifecycle::Lease>,
-    network: baka_plugin_host::lx_network::LxNetwork,
+    network: baka_plugin_host::plugin_network::PluginNetwork,
     id: String,
-    requested_kind: String,
     source: String,
     src_url: String,
     variables: String,
@@ -402,9 +261,6 @@ struct PendingPlugin {
 struct LoadedPlugin {
     id: String,
     host: Arc<RegisteredPlugin>,
-    /// `module.exports.platform` for native plugins. `None` for LX sources,
-    /// whose display name comes from the adapter's own catalog instead.
-    native_name: Option<serde_json::Value>,
     metadata: serde_json::Value,
     elapsed_ms: f64,
 }
@@ -437,25 +293,17 @@ fn load_pending(
         .map(Ok)
         .unwrap_or_else(|| plugin.registry.capture())?;
     if lazy && let Some(mut metadata) = lazy_plugin::cached_metadata(plugin) {
-        let kind = if metadata["kind"] == "lx" {
-            PluginKind::Lx
-        } else {
-            PluginKind::Native
-        };
-        let native_name = (kind != PluginKind::Lx).then(|| metadata["platform"].clone());
         metadata["_lazySnapshot"] = serde_json::json!(plugin.snapshot);
         return Ok(LoadedPlugin {
             id: plugin.id.clone(),
             host: RegisteredPlugin::deferred(plugin.clone(), metadata.clone(), lease.clone()),
-            native_name,
             metadata,
             elapsed_ms: started.elapsed().as_secs_f64() * 1000.,
         });
     }
-    let (host, kind) = load_host(
+    let host = load_host(
         rt,
         &plugin.id,
-        &plugin.requested_kind,
         &plugin.source,
         &plugin.src_url,
         &plugin.variables,
@@ -469,11 +317,9 @@ fn load_pending(
     let mut metadata = host_metadata(rt, &host, &plugin.id, &plugin.src_url)?;
     metadata["_lazySnapshot"] = serde_json::json!(lazy_plugin::snapshot(plugin, &metadata));
     let host = RegisteredPlugin::ready(host, metadata.clone(), plugin.clone(), lease);
-    let native_name = (kind != PluginKind::Lx).then(|| metadata["platform"].clone());
     Ok(LoadedPlugin {
         id: plugin.id.clone(),
         host,
-        native_name,
         metadata,
         elapsed_ms: started.elapsed().as_secs_f64() * 1000.,
     })
@@ -573,7 +419,7 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
         .build()
         .map_err(|e| format!("tokio runtime: {e}"))?;
 
-    let network = baka_plugin_host::lx_network::LxNetwork::default();
+    let network = baka_plugin_host::plugin_network::PluginNetwork::default();
     let plugin_lifecycle = Arc::new(plugin_lifecycle::Owner::default());
     let mut hosts = HashMap::new();
     for (id, source) in &sources {
@@ -582,7 +428,6 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
             lease: None,
             network: network.clone(),
             id: id.clone(),
-            requested_kind: "native".into(),
             source: source.clone(),
             src_url: "".into(),
             variables: "{}".into(),
@@ -598,11 +443,12 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
     let engine = Box::new(BakaEngine {
         plugin_lifecycle,
         local_library: Mutex::new(local_library::Owner::default()),
-        lx_network: network,
+        plugin_network: network,
         queue: Mutex::new(workspace_queues::Queues::default()),
         listening: Mutex::new(playback_stats::Listening::default()),
         playback: playback::Playback::default(),
         catalog: Mutex::new(Vec::new()),
+        bindings: Mutex::new(Vec::new()),
         playlist_sync: Mutex::default(),
         download_tasks: Mutex::default(),
         media_proxy: tokio::sync::OnceCell::new(),
@@ -694,11 +540,17 @@ fn host_metadata(
     id: &str,
     src_url: &str,
 ) -> Result<serde_json::Value, String> {
-    let mut metadata = rt.block_on(host.eval_json(
-        "(() => { const p = module.exports; if (!p || (typeof p !== 'object' && typeof p !== 'function')) throw new Error('Plugin exports are missing'); const m = p.manifest && p.manifest.apiVersion === 2 ? p.manifest : null; return { apiVersion:m ? 2 : 1, providerId:m ? m.id : p.platform, displayName:m ? m.name : (p.name || p.platform), manifest:m, capabilities:m ? m.capabilities : [], platform:p.platform, version:p.version || '', author:p.author || '', description:p.description || '', hints:p.hints || {}, kind:p.kind || 'native', sources:p.sources || {}, supportedSearchType:p.supportedSearchType ?? null, supportedQualities:p.supportedQualities || [], userVariables:p.userVariables || [], methods:Object.keys(p).filter(k => typeof p[k] === 'function') }; })()"
-    )).map_err(|e| format!("catalog for {id}: {e}"))?;
-    metadata["id"] = serde_json::json!(id);
-    metadata["hints"] = music_input::normalize_hints(&metadata["hints"]);
+    let manifest = rt
+        .block_on(host.manifest())
+        .map_err(|e| format!("catalog for {id}: {e}"))?;
+    let validated = baka_core::plugin_contract::PackageManifest::from_value(manifest.clone())
+        .map_err(|e| e.to_string())?;
+    if validated.id() != id {
+        return Err("V2 update package id does not match installed plugin".into());
+    }
+    let mut metadata = manifest.clone();
+    metadata["manifest"] = manifest;
+    metadata["displayName"] = serde_json::json!(validated.name());
     metadata["srcUrl"] = serde_json::json!(src_url);
     Ok(metadata)
 }
@@ -790,7 +642,7 @@ fn plugin_registry_lease(
         .map(|value| serde_json::from_value::<baka_core::workspace::Permit>(value.clone()))
         .transpose()
         .map_err(|_| "workspace_plugin_permit_invalid")?;
-    let request = engine.lx_network.workspace.admit_platform(
+    let request = engine.plugin_network.workspace.admit_platform(
         baka_core::workspace::NetworkCapability::Plugin,
         permit.as_ref(),
     )?;
@@ -822,39 +674,20 @@ unsafe fn reload_plugins_impl(
         .iter()
         .map(|(id, slot)| (id.clone(), slot.metadata.clone()))
         .collect();
-    // Array input retains the enabled-registry ABI. Production sends the full
-    // persisted registry plus an activation intent; Rust owns LX exclusivity.
-    let mut update = if plugins.is_object() {
-        Some(plugin_activation::RegistryUpdate::new(&plugins)?)
-    } else {
-        None
-    };
-    let entries = update.as_ref().map(|update| update.load_entries());
-    let plugins = entries
-        .as_ref()
-        .or_else(|| plugins.as_array())
-        .ok_or_else(|| "plugins_json must be an array or registry update".to_string())?;
-
-    // A disabled import is validated too, but never occupies an enabled slot.
-    if plugins.len() > if update.is_some() { 65 } else { 64 } {
-        return Err("At most 64 enabled plugins are supported".into());
+    let mut update = plugin_activation::RegistryUpdate::new(&plugins)?;
+    let plugins = update.load_entries();
+    if plugins.len() > 64 {
+        return Err("At most 64 installed plugins are supported".into());
     }
-
-    // Parse and validate everything before any JavaScript runs: the loading
-    // stage below only touches input already known to be well formed.
     let mut pending = Vec::with_capacity(plugins.len());
-    for plugin in plugins {
+    for plugin in &plugins {
         let object = plugin
             .as_object()
             .ok_or_else(|| "plugin reload entry must be an object".to_string())?;
         let id = object
-            .get("platform")
+            .get("id")
             .and_then(serde_json::Value::as_str)
-            .ok_or_else(|| "plugin reload entry is missing platform".to_string())?;
-        let file = object
-            .get("kind")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("native");
+            .ok_or_else(|| "plugin reload entry is missing id".to_string())?;
         let src_url = object
             .get("srcUrl")
             .and_then(serde_json::Value::as_str)
@@ -873,25 +706,18 @@ unsafe fn reload_plugins_impl(
         if source.len() > 5 * 1024 * 1024 {
             return Err("Plugin exceeds 5 MB".into());
         }
-        if !matches!(file, "auto" | "native" | "lx") {
-            return Err(format!("Unsupported plugin kind: {file}"));
-        }
         let variables = object
             .get("variables")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("{}");
-        if !serde_json::from_str::<serde_json::Value>(variables)
-            .map_err(|e| e.to_string())?
-            .is_object()
-        {
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
+        if !variables.is_object() {
             return Err("Plugin variables must be an object".into());
         }
         pending.push(PendingPlugin {
             registry: engine.plugin_lifecycle.clone(),
             lease: Some(lease.clone()),
-            network: engine.lx_network.clone(),
+            network: engine.plugin_network.clone(),
             id: id.to_string(),
-            requested_kind: file.to_string(),
             source: source.to_string(),
             src_url: src_url.to_string(),
             storage_root: object
@@ -902,42 +728,24 @@ unsafe fn reload_plugins_impl(
                 .get("lazySnapshot")
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned),
-            variables: object
-                .get("variables")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("{}")
-                .to_string(),
+            variables: variables.to_string(),
         });
     }
 
     let stage = load_all(&engine.rt, pending, lazy);
     let mut loaded = Vec::with_capacity(stage.results.len());
-    let mut native_names = std::collections::HashSet::new();
     // Preserve input-order error precedence, including duplicate platforms.
     for outcome in stage.results {
         let plugin = outcome?;
         if let Some(previous) = installed.get(&plugin.id) {
             plugin_activation::validate_provider_identity(previous, &plugin.metadata)?;
         }
-        if let Some(update) = &mut update {
-            update.validate_metadata(&plugin.id, &plugin.metadata)?;
-            update.remember_metadata(&plugin.id, &plugin.metadata);
-        }
-        if update
-            .as_ref()
-            .is_none_or(|update| update.is_enabled(&plugin.id))
-            && let Some(name) = &plugin.native_name
-            && !native_names.insert(name.to_string())
-        {
-            return Err(format!("Duplicate native plugin platform: {name}"));
-        }
+        update.validate_metadata(&plugin.id, &plugin.metadata)?;
+        update.remember_metadata(&plugin.id, &plugin.metadata);
         loaded.push(plugin);
     }
-    if let Some(update) = &mut update {
-        // Runtime kind detection is authoritative, including minified scripts.
-        update.normalize();
-        loaded.retain(|plugin| update.is_enabled(&plugin.id));
-    }
+    update.validate_bindings()?;
+    loaded.retain(|plugin| update.is_enabled(&plugin.id));
     if loaded.len() > 64 {
         return Err("At most 64 enabled plugins are supported".into());
     }
@@ -959,10 +767,10 @@ unsafe fn reload_plugins_impl(
         replacements.push((id, host));
     }
 
-    let catalog_json = match update {
-        Some(update) => serde_json::json!({"plugins":update.plugins,"catalog":catalog}).to_string(),
-        None => serde_json::to_string(&catalog).map_err(|e| e.to_string())?,
-    };
+    let bindings = update.bindings.clone();
+    let catalog_json =
+        serde_json::json!({"plugins":update.plugins,"catalog":catalog,"bindings":bindings})
+            .to_string();
     let order = replacements.iter().map(|(id, _)| id.clone()).collect();
     lease.publish(|| {
         {
@@ -975,6 +783,7 @@ unsafe fn reload_plugins_impl(
                 hosts.insert(id, host);
             }
         }
+        *engine.bindings.lock().unwrap_or_else(|p| p.into_inner()) = bindings;
         *engine.order.lock().unwrap_or_else(|p| p.into_inner()) = order;
         *engine.catalog.lock().unwrap_or_else(|p| p.into_inner()) = catalog;
         Ok(())
@@ -1146,7 +955,7 @@ unsafe fn call_impl(
             engine.playback.continue_current(engine, envelope)?
         } else {
             engine
-                .lx_network
+                .plugin_network
                 .workspace
                 .command_observe(envelope, |guard| engine.apply_plugin_policy(guard))?
         };
@@ -1189,7 +998,7 @@ unsafe fn call_impl(
             .download_tasks
             .lock()
             .map_err(|_| "workspace_download_owner_poisoned")?
-            .command(&engine.lx_network.workspace, args[0].clone())?;
+            .command(&engine.plugin_network.workspace, args[0].clone())?;
         return to_c_string(result.to_string());
     }
 
@@ -1278,13 +1087,16 @@ unsafe fn call_impl(
     }
     if entry == "__playbackQueue" {
         let input = args.first().ok_or("missing queue command")?;
-        let value = engine.lx_network.workspace.local_effect(|online_allowed| {
-            engine
-                .queue
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .command_checked(input, online_allowed)
-        })?;
+        let value = engine
+            .plugin_network
+            .workspace
+            .local_effect(|online_allowed| {
+                engine
+                    .queue
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .command_checked(input, online_allowed)
+            })?;
         return to_c_string(value.to_string());
     }
     if entry == "__playbackListening" {
@@ -1306,33 +1118,47 @@ unsafe fn call_impl(
         );
     }
 
-    if entry == "__lxUpdates" {
-        return to_c_string(
-            engine
-                .rt
-                .block_on(lx_updates::collect(engine, &args))?
-                .to_string(),
-        );
-    }
-    if entry == "__lxNetwork" {
-        let config = args.first().ok_or("Missing LX network settings")?;
+    if entry == "__pluginNetwork" {
+        let config = args.first().ok_or("Missing plugin network settings")?;
         let permit = config
             .get("workspacePermit")
             .cloned()
             .map(serde_json::from_value::<baka_core::workspace::Permit>)
             .transpose()
             .map_err(|_| "workspace_invalid_permit")?;
-        let request = engine.lx_network.workspace.admit_platform(
+        let request = engine.plugin_network.workspace.admit_platform(
             baka_core::workspace::NetworkCapability::Plugin,
             permit.as_ref(),
         )?;
         request.guard().publish(|| {
             engine
-                .lx_network
+                .plugin_network
                 .configure(config["proxyUrl"].as_str(), config["probeMedia"] == true)
         })?;
         engine.playback.invalidate();
         return to_c_string("null".into());
+    }
+    if entry == "__pluginInspect" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("plugin_inspect_invalid_envelope".into());
+        }
+        let request = &args[0];
+        let lease = plugin_registry_lease(engine, request)?;
+        let source = request["source"]
+            .as_str()
+            .ok_or("plugin_inspect_missing_source")?;
+        if source.len() > 5 * 1024 * 1024 {
+            return Err("Plugin exceeds 5 MB".into());
+        }
+        let variables = request
+            .get("variables")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
+        let manifest = engine
+            .rt
+            .block_on(PluginHost::inspect_source(source, variables))
+            .map_err(|e| e.to_string())?;
+        return lease.publish(|| to_c_string(manifest.to_string()));
     }
     // Metadata probes do not execute plugins or hold up music/lyric requests.
     if entry == "__musicIdentity" {
@@ -1345,7 +1171,7 @@ unsafe fn call_impl(
             return Err("plugin_source_invalid_envelope".into());
         }
         return to_c_string(
-            plugin_source_request::command(&engine.rt, &engine.lx_network.workspace, &args)?
+            plugin_source_request::command(&engine.rt, &engine.plugin_network.workspace, &args)?
                 .to_string(),
         );
     }
@@ -1354,7 +1180,8 @@ unsafe fn call_impl(
             return Err("artwork_invalid_envelope".into());
         }
         return to_c_string(
-            artwork_request::command(&engine.rt, &engine.lx_network.workspace, &args)?.to_string(),
+            artwork_request::command(&engine.rt, &engine.plugin_network.workspace, &args)?
+                .to_string(),
         );
     }
     if entry == "__downloadPostprocess" {
@@ -1389,7 +1216,7 @@ unsafe fn call_impl(
             } else if lease.is_empty() {
                 Some(
                     engine
-                        .lx_network
+                        .plugin_network
                         .workspace
                         .admit_platform(baka_core::workspace::NetworkCapability::Download, None)?
                         .guard(),
@@ -1430,7 +1257,7 @@ unsafe fn call_impl(
         return to_c_string(
             video_download::command_with_task(
                 &engine.rt,
-                &engine.lx_network.workspace,
+                &engine.plugin_network.workspace,
                 &args,
                 task.as_ref(),
             )?
@@ -1440,7 +1267,7 @@ unsafe fn call_impl(
     if entry == "__mvProbeSize" {
         let result = engine.rt.block_on(video_request::probe_size(
             &args,
-            &engine.lx_network.workspace,
+            &engine.plugin_network.workspace,
         ))?;
         return to_c_string(result.to_string());
     }
@@ -1492,6 +1319,7 @@ fn to_c_string(s: String) -> Result<*mut c_char, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{Value, json};
     #[test]
     fn download_directory_checks_and_probe_cleanup() {
         assert!(prepare_download_directory("").is_err());
@@ -1507,80 +1335,54 @@ mod tests {
         assert_eq!(std::fs::read(occupied).unwrap(), b"keep");
         std::fs::remove_dir_all(root).unwrap();
     }
-    fn json_result(ptr: *mut c_char) -> serde_json::Value {
+
+    fn json_result(ptr: *mut c_char) -> Value {
         assert!(!ptr.is_null(), "{}", take_last_error());
-        let value = unsafe { CString::from_raw(ptr) };
-        serde_json::from_str(value.to_str().unwrap()).unwrap()
+        let raw = unsafe { CString::from_raw(ptr) };
+        serde_json::from_str(raw.to_str().unwrap()).unwrap()
     }
     fn engine() -> *mut BakaEngine {
-        let sources = CString::new("{}").unwrap();
-        let engine = unsafe { baka_engine_new(sources.as_ptr()) };
-        assert!(!engine.is_null(), "{}", take_last_error());
-        engine
+        let config = CString::new("{}").unwrap();
+        let e = unsafe { baka_engine_new(config.as_ptr()) };
+        assert!(!e.is_null(), "{}", take_last_error());
+        e
     }
-    #[test]
-    fn lazy_restore_routes_playback_without_loading_unrelated_plugins() {
-        let engine = engine();
-        let mut payload = serde_json::json!([
-            {"platform":"test","kind":"native","source":"module.exports={platform:'Test',supportedQualities:['128k'],getMediaSource:async()=>({url:'https://example.test/audio.mp3'})}"},
-            {"platform":"unused","kind":"native","source":"module.exports={platform:'Unused',search:async()=>[]}"}
-        ]);
-        let catalog = json_result(reload(engine, payload.clone()));
-        for (index, entry) in payload.as_array_mut().unwrap().iter_mut().enumerate() {
-            entry["lazySnapshot"] = catalog[index]["_lazySnapshot"].clone();
-        }
-        let input = CString::new(payload.to_string()).unwrap();
-        json_result(unsafe { baka_restore_plugins(engine, input.as_ptr()) });
-        json_result(unsafe { baka_plugin_catalog(engine) });
-        let profile = call(engine, "", "__startupProfile", serde_json::json!([]));
-        assert_eq!(profile["runtimeStates"]["test"]["state"], "pending");
-        assert_eq!(profile["runtimeStates"]["unused"]["state"], "pending");
-        let resolved = call(
-            engine,
-            "test",
-            "__playbackResolve",
-            serde_json::json!([{
-                "platform":"test","track":{"id":"1","title":"One"},
-                "preferred":"128k","fallback":false
-            }]),
+    fn package(id: &str, name: &str, body: &str) -> Value {
+        let source = format!(
+            "// @baka-provider 2\nlet n=0;module.exports={{manifest:{{apiVersion:2,kind:'provider',id:{id:?},sourceId:'fixture.v1',name:{name:?},author:'Tests',version:'1.0.0',capabilities:['media.resolve'],supportedQualities:['128k']}},handlers:{{media:{{resolve:async(r,sdk)=>{{{body}}}}}}}}}"
         );
-        assert_eq!(resolved["source"]["url"], "https://example.test/audio.mp3");
-        let profile = call(engine, "", "__startupProfile", serde_json::json!([]));
-        assert_eq!(profile["runtimeStates"]["test"]["state"], "ready");
-        assert_eq!(profile["runtimeStates"]["unused"]["state"], "pending");
-        unsafe { baka_engine_free(engine) };
+        json!({"id":id,"enabled":true,"variables":{},"source":source})
     }
-    fn reload(engine: *mut BakaEngine, payload: serde_json::Value) -> *mut c_char {
-        let permit = unsafe { &*engine }
-            .lx_network
+    fn permit(engine: *mut BakaEngine) -> Value {
+        unsafe { &*engine }
+            .plugin_network
             .workspace
             .admit(baka_core::workspace::NetworkCapability::Plugin)
             .unwrap()
             .guard()
-            .cache_scope();
-        let payload = if permit.is_object() {
-            serde_json::json!({"plugins":payload,"workspacePermit":permit})
-        } else {
-            payload
-        };
-        let input = CString::new(payload.to_string()).unwrap();
-        unsafe { baka_reload_plugins(engine, input.as_ptr()) }
+            .cache_scope()
     }
-    fn call(
-        engine: *mut BakaEngine,
-        id: &str,
-        entry: &str,
-        args: serde_json::Value,
-    ) -> serde_json::Value {
-        let permit = unsafe { &*engine }
-            .lx_network
+    fn restore(engine: *mut BakaEngine, mut request: Value, lazy: bool) -> Result<Value, String> {
+        let token = permit(engine);
+        if token.is_object() {
+            request["workspacePermit"] = token;
+        }
+        let input = CString::new(request.to_string()).unwrap();
+        unsafe { reload_plugins_impl(engine, input.as_ptr(), lazy) }.map(json_result)
+    }
+    fn reload(engine: *mut BakaEngine, plugins: Value) -> Result<Value, String> {
+        restore(engine, json!({"plugins":plugins,"bindings":[]}), false)
+    }
+    fn call(engine: *mut BakaEngine, id: &str, entry: &str, args: Value) -> Value {
+        let token = unsafe { &*engine }
+            .plugin_network
             .workspace
             .admit(baka_core::workspace::NetworkCapability::Plugin)
             .ok()
-            .map(|request| request.guard().cache_scope())
-            .filter(|value| value.is_object());
-        let args = if !id.is_empty() && permit.is_some() {
-            serde_json::json!({"args":args,"workspacePermit":permit})
+            .map(|r| r.guard().cache_scope())
+            .filter(Value::is_object);
+        let args = if !id.is_empty() && token.is_some() {
+            json!({"args":args,"workspacePermit":token})
         } else {
             args
         };
@@ -1589,545 +1391,402 @@ mod tests {
         let args = CString::new(args.to_string()).unwrap();
         json_result(unsafe { baka_call(engine, id.as_ptr(), entry.as_ptr(), args.as_ptr()) })
     }
+    fn command(engine: *mut BakaEngine, value: Value) -> Value {
+        call(
+            engine,
+            "",
+            "__workspace",
+            json!([{"version":1,"command":value}]),
+        )
+    }
+    fn transition(engine: *mut BakaEngine, value: Value) {
+        let revision = command(engine, json!({"op":"snapshot"}))["revision"].clone();
+        command(
+            engine,
+            json!({"op":"commit","revision":revision,"transition":value}),
+        );
+    }
+    fn online(engine: *mut BakaEngine) {
+        command(engine, json!({"op":"restore","preferences":null}));
+        transition(engine, json!({"type":"unlock","confirmed":true}));
+        transition(engine, json!({"type":"switch","mode":"online"}));
+    }
+    fn catalog(engine: *mut BakaEngine) -> Value {
+        json_result(unsafe { baka_plugin_catalog(engine) })
+    }
+    #[test]
+    fn lazy_restore_routes_playback_without_loading_unrelated_plugins() {
+        let e = engine();
+        let initial = reload(
+            e,
+            json!([
+                package(
+                    "test.active",
+                    "Active",
+                    "return {url:'https://example.test/audio.mp3'}"
+                ),
+                package("test.unused", "Unused", "return 9")
+            ]),
+        )
+        .unwrap();
+        restore(e, json!({"plugins":initial["plugins"],"bindings":[]}), true).unwrap();
+        let profile = call(e, "", "__startupProfile", json!([]));
+        assert_eq!(profile["runtimeStates"]["test.active"]["state"], "pending");
+        assert_eq!(profile["runtimeStates"]["test.unused"]["state"], "pending");
+        let resolved = call(
+            e,
+            "test.active",
+            "__playbackResolve",
+            json!([{"platform":"test.active","track":{"id":"1","title":"One"},"preferred":"128k","fallback":false}]),
+        );
+        assert_eq!(resolved["source"]["url"], "https://example.test/audio.mp3");
+        let profile = call(e, "", "__startupProfile", json!([]));
+        assert_eq!(profile["runtimeStates"]["test.active"]["state"], "ready");
+        assert_eq!(profile["runtimeStates"]["test.unused"]["state"], "pending");
+        unsafe { baka_engine_free(e) };
+    }
     #[test]
     fn workspace_cancels_inflight_reload_without_installing_late_catalog() {
-        let engine = engine();
-        let workspace = |value: serde_json::Value| {
-            call(
-                engine,
-                "",
-                "__workspace",
-                serde_json::json!([{"version":1,"command":value}]),
-            )
-        };
-        workspace(serde_json::json!({"op":"restore","preferences":null}));
-        let transition = |value: serde_json::Value| {
-            let revision = workspace(serde_json::json!({"op":"snapshot"}))["revision"].clone();
-            workspace(serde_json::json!({"op":"commit","revision":revision,"transition":value}));
-        };
-        transition(serde_json::json!({"type":"unlock","confirmed":true}));
-        transition(serde_json::json!({"type":"switch","mode":"online"}));
-        let catalog = json_result(reload(
-            engine,
-            serde_json::json!([
-                {"platform":"keep","kind":"native","source":"module.exports={platform:'Keep',search:async()=>1}"}
-            ]),
+        let e = engine();
+        online(e);
+        let original =
+            reload(e, json!([package("test.keep", "Keep", "return 1")])).unwrap()["catalog"]
+                .clone();
+        let token = permit(e);
+        let address = e as usize;
+        let mut late = package("test.late", "Late", "return 2");
+        late["source"] = json!(format!(
+            "{};console.log('loading');setTimeout(()=>{{}},3600000)",
+            late["source"].as_str().unwrap()
         ));
-        let catalog = catalog.get("catalog").unwrap_or(&catalog).clone();
-        let permit = unsafe { &*engine }
-            .lx_network
-            .workspace
-            .admit(baka_core::workspace::NetworkCapability::Plugin)
-            .unwrap()
-            .guard()
-            .cache_scope();
-        let address = engine as usize;
         let worker = std::thread::spawn(move || {
-            let payload = CString::new(serde_json::json!({"workspacePermit":permit,"plugins":[
-                {"platform":"late","kind":"native","source":"console.log('loading'); module.exports={platform:'Late',search:async()=>2};setTimeout(()=>{},3600000)"}
-            ]}).to_string()).unwrap();
-            let result =
-                unsafe { reload_plugins_impl(address as *mut BakaEngine, payload.as_ptr(), false) };
-            assert!(result.is_err());
-            result.err().unwrap()
+            let request = CString::new(
+                json!({"plugins":[late],"bindings":[],"workspacePermit":token}).to_string(),
+            )
+            .unwrap();
+            unsafe { reload_plugins_impl(address as *mut BakaEngine, request.as_ptr(), false) }
+                .err()
+                .unwrap()
         });
-        let native = unsafe { &*engine };
+        let native = unsafe { &*e };
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !native
             .plugin_lifecycle
             .observed_hosts()
             .iter()
-            .any(|host| !host.logs().is_empty())
+            .any(|h| !h.logs().is_empty())
         {
             assert!(std::time::Instant::now() < deadline);
             std::thread::yield_now();
         }
-        transition(serde_json::json!({"type":"switch","mode":"local"}));
+        transition(e, json!({"type":"switch","mode":"local"}));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !worker.is_finished() {
             assert!(std::time::Instant::now() < deadline);
             std::thread::yield_now();
         }
         assert!(worker.join().unwrap().contains("plugin_host_stopped"));
-        transition(serde_json::json!({"type":"switch","mode":"online"}));
-        assert_eq!(json_result(unsafe { baka_plugin_catalog(engine) }), catalog);
-        assert_eq!(call(engine, "keep", "search", serde_json::json!([])), 1);
-        unsafe { baka_engine_free(engine) };
+        transition(e, json!({"type":"switch","mode":"online"}));
+        assert_eq!(catalog(e), original);
+        assert_eq!(call(e, "test.keep", "media.resolve", json!([{}])), 1);
+        unsafe { baka_engine_free(e) };
     }
     #[test]
     fn workspace_stops_registry_preserves_catalog_and_rebuilds_only_on_demand() {
-        let engine = engine();
-        let workspace = |value: serde_json::Value| {
-            call(
-                engine,
-                "",
-                "__workspace",
-                serde_json::json!([{"version":1,"command":value}]),
-            )
-        };
-        workspace(serde_json::json!({"op":"restore","preferences":null}));
-        let transition = |value: serde_json::Value| {
-            let revision = workspace(serde_json::json!({"op":"snapshot"}))["revision"].clone();
-            workspace(serde_json::json!({"op":"commit","revision":revision,"transition":value}));
-        };
-        transition(serde_json::json!({"type":"unlock","confirmed":true}));
-        transition(serde_json::json!({"type":"switch","mode":"online"}));
-        let catalog = json_result(reload(
-            engine,
-            serde_json::json!([
-                {"platform":"test","kind":"native","source":"let n=0;module.exports={platform:'Test',search:async()=>++n}"},
-                {"platform":"other","kind":"native","source":"module.exports={platform:'Other',search:async()=>9}"}
+        let e = engine();
+        online(e);
+        let original = reload(
+            e,
+            json!([
+                package("test.active", "Active", "return ++n"),
+                package("test.other", "Other", "return 9")
             ]),
-        ));
-        let catalog = catalog.get("catalog").unwrap_or(&catalog).clone();
-        assert_eq!(call(engine, "test", "search", serde_json::json!([])), 1);
-        let native = unsafe { &*engine };
-        let old = native.hosts.lock().unwrap()["test"].clone();
+        )
+        .unwrap()["catalog"]
+            .clone();
+        assert_eq!(call(e, "test.active", "media.resolve", json!([{}])), 1);
+        let native = unsafe { &*e };
+        let old = native.hosts.lock().unwrap()["test.active"].clone();
         let old_host = old.ready_host().unwrap();
-        let permit = native
-            .lx_network
-            .workspace
-            .admit(baka_core::workspace::NetworkCapability::Plugin)
-            .unwrap()
-            .guard()
-            .cache_scope();
-        transition(serde_json::json!({"type":"switch","mode":"local"}));
-        assert_eq!(json_result(unsafe { baka_plugin_catalog(engine) }), catalog);
+        let token = permit(e);
+        transition(e, json!({"type":"switch","mode":"local"}));
+        assert_eq!(catalog(e), original);
         assert_eq!(
-            call(engine, "", "__startupProfile", serde_json::json!([]))["runtimeStates"]["test"]["state"],
+            call(e, "", "__startupProfile", json!([]))["runtimeStates"]["test.active"]["state"],
             "stopped"
         );
         assert!(
             native
                 .rt
-                .block_on(old_host.call_entry("search", &[]))
+                .block_on(old_host.call_entry("media.resolve", &[json!({})]))
                 .is_err()
         );
-        let payload = CString::new("[]").unwrap();
-        assert!(unsafe { baka_restore_plugins(engine, payload.as_ptr()) }.is_null());
-        assert_eq!(json_result(unsafe { baka_plugin_catalog(engine) }), catalog);
-        transition(serde_json::json!({"type":"switch","mode":"online"}));
-        let stale = CString::new(
-            serde_json::json!({"workspacePermit":permit,"plugins":[
-                {"platform":"late","kind":"native","source":"throw new Error('must not execute')"}
-            ]})
-            .to_string(),
-        )
-        .unwrap();
-        assert!(unsafe { baka_restore_plugins(engine, stale.as_ptr()) }.is_null());
+        let empty = CString::new("{\"plugins\":[],\"bindings\":[]}").unwrap();
+        assert!(unsafe { baka_restore_plugins(e, empty.as_ptr()) }.is_null());
+        assert_eq!(catalog(e), original);
+        transition(e, json!({"type":"switch","mode":"online"}));
+        let stale =
+            CString::new(json!({"plugins":[],"bindings":[],"workspacePermit":token}).to_string())
+                .unwrap();
+        assert!(unsafe { baka_restore_plugins(e, stale.as_ptr()) }.is_null());
         assert_eq!(take_last_error(), "workspace_request_expired");
-        let missing = CString::new("[]").unwrap();
-        assert!(unsafe { baka_restore_plugins(engine, missing.as_ptr()) }.is_null());
+        assert!(unsafe { baka_restore_plugins(e, empty.as_ptr()) }.is_null());
         assert_eq!(take_last_error(), "workspace_permit_required");
-        assert_eq!(json_result(unsafe { baka_plugin_catalog(engine) }), catalog);
-        let states = call(engine, "", "__startupProfile", serde_json::json!([]));
-        assert_eq!(states["runtimeStates"]["test"]["state"], "pending");
-        assert_eq!(states["runtimeStates"]["other"]["state"], "pending");
+        let states = call(e, "", "__startupProfile", json!([]));
+        assert_eq!(states["runtimeStates"]["test.active"]["state"], "pending");
+        assert_eq!(states["runtimeStates"]["test.other"]["state"], "pending");
         assert!(native.rt.block_on(old.get(native.rt.clone())).is_err());
-        assert_eq!(call(engine, "test", "search", serde_json::json!([])), 1);
-        assert_eq!(call(engine, "test", "search", serde_json::json!([])), 2);
-        assert_eq!(
-            call(engine, "", "__startupProfile", serde_json::json!([]))["runtimeStates"]["other"]["state"],
-            "pending"
-        );
-        assert_eq!(json_result(unsafe { baka_plugin_catalog(engine) }), catalog);
-        unsafe { baka_engine_free(engine) };
+        assert_eq!(call(e, "test.active", "media.resolve", json!([{}])), 1);
+        assert_eq!(call(e, "test.active", "media.resolve", json!([{}])), 2);
+        assert_eq!(catalog(e), original);
+        unsafe { baka_engine_free(e) };
     }
     #[test]
     fn empty_install_replace_failure_rollback_remove() {
-        let engine = engine();
+        let e = engine();
+        assert_eq!(json_result(unsafe { baka_platforms(e) }), json!([]));
+        let mut plugin = package(
+            "test.custom",
+            "Custom Music",
+            "return {url:'https://example.test/'+r.entity.id+'/'+r.quality,headers:{Referer:'https://example.test'}}",
+        );
+        plugin["srcUrl"] = json!("https://example.test/arbitrary.js");
+        let first = reload(e, json!([plugin])).unwrap();
+        assert_eq!(first["catalog"][0]["displayName"], "Custom Music");
         assert_eq!(
-            json_result(unsafe { baka_platforms(engine) }),
-            serde_json::json!([])
+            first["catalog"][0]["capabilities"],
+            json!(["media.resolve"])
         );
-        let plugin = serde_json::json!({"platform":"custom", "srcUrl":"https://example.test/arbitrary.js", "source":
-            "module.exports={platform:'Custom Music',version:'1.2.3',search:async(q,p)=>({isEnd:true,data:[{id:42,title:q,page:p}]}),getMediaSource:async(t,q)=>({url:'https://example.test/'+t.id+'/'+q,headers:{Referer:'https://example.test'}})}"});
-        let catalog = json_result(reload(engine, serde_json::json!([plugin])));
-        assert_eq!(catalog[0]["platform"], "Custom Music");
-        assert_eq!(catalog[0]["methods"][0], "search");
-        assert_eq!(
-            call(engine, "custom", "search", serde_json::json!(["hello", 2]))["data"][0]["id"],
-            42
-        );
-        let conflict = reload(
-            engine,
-            serde_json::json!([
-                {"platform":"a","source":"module.exports={platform:'Duplicate'}"},
-                {"platform":"b","source":"module.exports={platform:'Duplicate'}"}
-            ]),
-        );
-        assert!(conflict.is_null());
-        let bad = reload(
-            engine,
-            serde_json::json!([{"platform":"broken", "source":"throw new Error('bad plugin')"}]),
-        );
-        assert!(bad.is_null());
+        let duplicate = package("test.duplicate", "Duplicate", "return 42");
+        assert!(reload(e, json!([duplicate.clone(), duplicate])).is_err());
+        let mut bad = package("test.broken", "Broken", "return 0");
+        bad["source"] = json!("// @baka-provider 2\nthrow Error('bad plugin')");
+        assert!(reload(e, json!([bad])).is_err());
+        assert_eq!(catalog(e), first["catalog"]);
         assert_eq!(
             call(
-                engine,
-                "custom",
-                "getMediaSource",
-                serde_json::json!([{"id":42},"master"])
+                e,
+                "test.custom",
+                "media.resolve",
+                json!([{"entity":{"id":42},"quality":"master"}])
             )["url"],
             "https://example.test/42/master"
         );
-        assert_eq!(
-            json_result(reload(engine, serde_json::json!([]))),
-            serde_json::json!([])
-        );
-        unsafe { baka_engine_free(engine) };
+        assert_eq!(reload(e, json!([])).unwrap()["catalog"], json!([]));
+        unsafe { baka_engine_free(e) };
     }
     #[test]
     fn registry_order_is_native_and_rejects_invalid_permutations() {
-        let engine = engine();
-        let plugins = serde_json::json!([
-            {"platform":"z","source":"module.exports={platform:'Z'}"},
-            {"platform":"a","source":"module.exports={platform:'A'}"}
-        ]);
-        let catalog = json_result(reload(engine, plugins));
-        assert_eq!(catalog[0]["id"], "z");
-        assert_eq!(
-            json_result(unsafe { baka_platforms(engine) }),
-            serde_json::json!(["z", "a"])
-        );
-        let order = CString::new("[\"a\",\"z\"]").unwrap();
-        let catalog = json_result(unsafe { baka_reorder_plugins(engine, order.as_ptr()) });
-        assert_eq!(catalog[0]["id"], "a");
-        for bad in ["[\"a\",\"a\"]", "[\"a\"]", "[\"a\",\"missing\"]"] {
-            let bad = CString::new(bad).unwrap();
-            assert!(unsafe { baka_reorder_plugins(engine, bad.as_ptr()) }.is_null());
-            assert_eq!(
-                json_result(unsafe { baka_platforms(engine) }),
-                serde_json::json!(["a", "z"])
-            );
-        }
-        unsafe { baka_engine_free(engine) };
-    }
-    #[test]
-    fn lx_initialization_adapter_hashes_and_crypto() {
-        let engine = engine();
-        let code = r#"/**
- * @name Test LX
- * @version 2.0
- */
-const { EVENT_NAMES, on, send, utils } = lx;
-on(EVENT_NAMES.request, async ({source,action,info}) => {
-  if (action !== 'musicUrl' || source !== 'kg') throw Error('routing');
-  const m = info.musicInfo;
-  if (m.songmid !== 900 || m._types.flac.hash !== 'lossless-hash' || m.meta._qualitys.flac.hash !== 'lossless-hash') throw Error('hash mapping');
-  if (utils.crypto.md5('hello') !== '5d41402abc4b2a76b9719d911017c592') throw Error('md5');
-  if (utils.crypto.randomBytes(16).length !== 16) throw Error('random');
-  const compressed = await utils.zlib.deflate('hello');
-  if(utils.buffer.bufToString(await utils.zlib.inflate(compressed)) !== 'hello') throw Error('zlib');
-  const encrypted = utils.crypto.aesEncrypt('hello','aes-128-cbc','1234567890123456','1234567890123456');
-  if(encrypted.length !== 16) throw Error('aes');
-  return 'https://example.test/' + m.id + '/' + info.type;
-});
-send(EVENT_NAMES.inited,{sources:{kg:{name:'KG',type:'music',actions:['musicUrl'],qualitys:['96k','128k','flac','master','bogus']}}});
-"#;
-        let catalog = json_result(reload(
-            engine,
-            serde_json::json!([{"platform":"lx-fixture","kind":"lx","source":code}]),
-        ));
-        assert_eq!(catalog[0]["platform"], "Test LX");
-        assert_eq!(
-            catalog[0]["sources"]["kg"]["qualities"],
-            serde_json::json!(["96k", "128k", "flac", "master"])
-        );
-        assert_eq!(
-            call(
-                engine,
-                "lx-fixture",
-                "getMediaSource",
-                serde_json::json!([
-                    {"id":"hash-id","audio_id":900,"title":"Song","artist":"Singer","duration":240,"qualities":{"flac":{"hash":"lossless-hash","size":123}}},"96k","kg"
-                ])
-            )["url"],
-            "https://example.test/hash-id/96k"
-        );
-        assert_eq!(
-            call(
-                engine,
-                "lx-fixture",
-                "getMediaSource",
-                serde_json::json!([
-                    {"id":"hash-id","audio_id":900,"title":"Song","artist":"Singer","duration":240,"qualities":{"flac":{"hash":"lossless-hash","size":123}}},"flac","kg"
-                ])
-            )["url"],
-            "https://example.test/hash-id/flac"
-        );
-        unsafe { baka_engine_free(engine) };
-    }
-    #[test]
-    fn auto_kind_runtime_fallback_loads_obfuscated_lx_and_native_plugins() {
-        let engine = engine();
-        let encoded_lx = r#"/**
- * @name Encoded Source
- * @version 7
- */
-const api = globalThis[String.fromCharCode(108, 120)];
-const events = api[String.fromCharCode(69, 86, 69, 78, 84, 95, 78, 65, 77, 69, 83)];
-api[['o', 'n'].join('')](events[['r', 'e', 'q', 'u', 'e', 's', 't'].join('')], async () => ({url:'https://example.test/encoded'}));
-api[['s', 'e', 'n', 'd'].join('')](events[['i', 'n', 'i', 't', 'e', 'd'].join('')], {sources:{tx:{actions:['musicUrl'],qualitys:['320k']}}});
-"#;
-        assert!(!source_looks_like_lx(encoded_lx));
-        let catalog = json_result(reload(
-            engine,
-            serde_json::json!([
-                {"platform":"native-auto","kind":"auto","source":"module.exports={platform:'Native Auto',version:'1'}"},
-                {"platform":"encoded-auto","kind":"auto","source":encoded_lx}
+        let e = engine();
+        let initial = reload(
+            e,
+            json!([
+                package("test.z", "Z", "return 1"),
+                package("test.a", "A", "return 2")
             ]),
-        ));
-        assert_eq!(catalog[0]["kind"], "native");
-        assert_eq!(catalog[1]["platform"], "Encoded Source");
-        assert_eq!(catalog[1]["kind"], "lx");
+        )
+        .unwrap();
+        assert_eq!(initial["catalog"][0]["id"], "test.z");
         assert_eq!(
-            call(
-                engine,
-                "encoded-auto",
-                "getMediaSource",
-                serde_json::json!([{"id":"song"}, "320k", "tx"])
-            )["url"],
-            "https://example.test/encoded"
+            json_result(unsafe { baka_platforms(e) }),
+            json!(["test.z", "test.a"])
         );
-        unsafe { baka_engine_free(engine) };
-    }
-    #[test]
-    fn auto_kind_failure_reports_manual_choices_without_catalog_type_error() {
-        let engine = engine();
-        let result = reload(
-            engine,
-            serde_json::json!([{"platform":"unknown","kind":"auto","source":"const value = 1"}]),
+        let order = CString::new("[\"test.a\",\"test.z\"]").unwrap();
+        assert_eq!(
+            json_result(unsafe { baka_reorder_plugins(e, order.as_ptr()) })[0]["id"],
+            "test.a"
         );
-        assert!(result.is_null());
-        let error = take_last_error();
-        assert!(error.contains("[plugin-kind:auto]"), "{error}");
-        assert!(error.contains("普通插件"), "{error}");
-        assert!(error.contains("LX 音源"), "{error}");
-        assert!(!error.contains("Cannot convert undefined or null to object"));
-        unsafe { baka_engine_free(engine) };
-    }
-    #[test]
-    fn non_script_imports_do_not_suggest_switching_kind_or_expose_response_secrets() {
-        let engine = engine();
-        for kind in ["auto", "native", "lx"] {
-            for (source, expected) in [
-                (
-                    "\u{feff} {\"plugins\":[\"https://example.test/private-script.js\"]}",
-                    "JSON",
-                ),
-                ("[{\"key\":\"private-token\"}]", "JSON"),
-                ("{\"error\":\"private-token\"}", "JSON"),
-                ("<!DOCTYPE html><html>private-token</html>", "网页"),
-            ] {
-                let result = reload(
-                    engine,
-                    serde_json::json!([
-                        {"platform":"bad-response","kind":kind,"source":source}
-                    ]),
-                );
-                assert!(result.is_null());
-                let error = take_last_error();
-                assert!(error.contains(expected), "{error}");
-                assert!(error.contains(".js"), "{error}");
-                assert!(!error.contains("[plugin-kind:auto]"), "{error}");
-                assert!(!error.contains("private-"), "{error}");
-                assert!(!error.contains("example.test"), "{error}");
-            }
-        }
-        unsafe { baka_engine_free(engine) };
-    }
-    #[test]
-    fn auto_kind_supports_destructured_global_lx_api() {
-        let engine = engine();
-        // Credential-free reproduction of a dynamically configured LX source.
-        let source = r#"/*!
- * @name Dynamic LX Fixture
- * @version v8.5
- */
-const MUSIC_QUALITY = {tx:['128k','flac'],kg:['320k']};
-const { EVENT_NAMES, request, on, send, env, version } = globalThis.lx;
-const sources = {};
-Object.keys(MUSIC_QUALITY).forEach(source => {
-  sources[source] = {type:'music',actions:['musicUrl'],qualitys:MUSIC_QUALITY[source]};
-});
-on(EVENT_NAMES.request, async () => 'https://example.test/audio');
-send(EVENT_NAMES.inited, {status:true,sources});
-"#;
-        for kind in ["auto", "lx"] {
-            let catalog = json_result(reload(
-                engine,
-                serde_json::json!([
-                    {"platform":"dynamic-lx","kind":kind,"source":source}
-                ]),
-            ));
-            assert_eq!(catalog[0]["kind"], "lx");
-            assert_eq!(catalog[0]["version"], "v8.5");
+        for bad in [
+            json!(["test.a", "test.a"]),
+            json!(["test.a"]),
+            json!(["test.a", "test.missing"]),
+        ] {
+            let bad = CString::new(bad.to_string()).unwrap();
+            assert!(unsafe { baka_reorder_plugins(e, bad.as_ptr()) }.is_null());
             assert_eq!(
-                catalog[0]["sources"]["tx"]["qualities"],
-                serde_json::json!(["128k", "flac"])
+                json_result(unsafe { baka_platforms(e) }),
+                json!(["test.a", "test.z"])
             );
         }
-        unsafe { baka_engine_free(engine) };
+        unsafe { baka_engine_free(e) };
     }
     #[test]
-    fn lx_requires_initialization_and_handler() {
-        let engine = engine();
-        let result = reload(
-            engine,
-            serde_json::json!([{"platform":"lx","kind":"lx","source":"lx.on('request',()=> 'https://example.test/a')"}]),
-        );
-        assert!(result.is_null());
-        assert_eq!(
-            json_result(unsafe { baka_plugin_catalog(engine) }),
-            serde_json::json!([])
-        );
-        unsafe { baka_engine_free(engine) };
+    fn strict_sources_reject_old_execution_and_sanitize_non_script_responses() {
+        let e = engine();
+        for source in [
+            "module.exports={platform:'Old'}",
+            "lx.send('inited',{})",
+            "globalThis[String.fromCharCode(108,120)].send('inited',{})",
+            "const value=1",
+            "{\"error\":\"private-token\"}",
+            "<!DOCTYPE html><html>private-token</html>",
+        ] {
+            let mut bad = package("test.bad", "Bad", "return 0");
+            bad["source"] = json!(source);
+            let error = reload(e, json!([bad])).unwrap_err();
+            assert!(!error.contains("private-token"), "{error}");
+            assert!(!error.contains("plugin-kind:auto"), "{error}");
+            assert_eq!(catalog(e), json!([]));
+        }
+        unsafe { baka_engine_free(e) };
     }
-
-    /// Loading plugins in parallel must not reorder the registry, drop a
-    /// per-plugin timing, or lose the metadata the serial loop used to read
-    /// inline.
+    #[test]
+    fn resolver_bindings_validate_kinds_protocols_and_disabled_updates_atomically() {
+        let e = engine();
+        let mut provider = package("test.provider", "Same", "return 1");
+        provider["source"] = json!(
+            provider["source"]
+                .as_str()
+                .unwrap()
+                .replace(
+                    "capabilities:['media.resolve']",
+                    "capabilities:['media.prepare','media.resolve']"
+                )
+                .replace("media:{resolve:", "media:{prepare:r=>r,resolve:")
+        );
+        let mut resolver = package(
+            "test.resolver",
+            "Same",
+            "return {url:'https://example.test/selected'}",
+        );
+        resolver["source"] = json!(
+            resolver["source"]
+                .as_str()
+                .unwrap()
+                .replace("kind:'provider'", "kind:'resolver'")
+                .replace("sourceId:'fixture.v1'", "sources:['fixture.v1']")
+        );
+        let binding = json!([{"providerId":"test.provider","resolverId":"test.resolver"}]);
+        let initial = restore(
+            e,
+            json!({"plugins":[provider.clone(),resolver.clone()],"bindings":binding}),
+            false,
+        )
+        .unwrap();
+        assert_eq!(initial["bindings"], binding);
+        assert_eq!(initial["catalog"].as_array().unwrap().len(), 2);
+        let mut disabled = resolver.clone();
+        disabled["enabled"] = json!(false);
+        let mut incompatible = resolver.clone();
+        incompatible["source"] = json!(
+            incompatible["source"]
+                .as_str()
+                .unwrap()
+                .replace("fixture.v1", "other.v1")
+        );
+        for plugins in [
+            json!([provider.clone(), disabled]),
+            json!([provider.clone(), incompatible]),
+            json!([provider.clone()]),
+        ] {
+            assert!(restore(e, json!({"plugins":plugins,"bindings":binding}), false).is_err());
+            assert_eq!(catalog(e), initial["catalog"]);
+            assert_eq!(
+                *unsafe { &*e }.bindings.lock().unwrap(),
+                serde_json::from_value::<Vec<baka_core::plugin_contract::ResolverBinding>>(
+                    binding.clone()
+                )
+                .unwrap()
+            );
+        }
+        assert!(restore(e,json!({"plugins":[provider,resolver],"bindings":[{"providerId":"test.resolver","resolverId":"test.provider"}]}),false).is_err());
+        assert_eq!(catalog(e), initial["catalog"]);
+        unsafe { baka_engine_free(e) };
+    }
     #[test]
     fn parallel_reload_keeps_registry_order_and_reports_per_plugin_timing() {
-        let engine = engine();
-        let catalog = json_result(reload(
-            engine,
-            serde_json::json!([
-                {"platform":"first","source":"module.exports={platform:'First',version:'1'}"},
-                {"platform":"second","source":"module.exports={platform:'Second',version:'2'}"},
-                {"platform":"third","kind":"lx","source":"const {EVENT_NAMES,on,send}=globalThis.lx;on(EVENT_NAMES.request,async()=>'https://example.test/a');send(EVENT_NAMES.inited,{sources:{kg:{actions:['musicUrl'],qualitys:['128k']}}});"},
-                {"platform":"fourth","source":"module.exports={platform:'Fourth',version:'4'}"}
-            ]),
-        ));
-        let ids: Vec<_> = catalog
+        let e = engine();
+        let ids = ["test.first", "test.second", "test.third", "test.fourth"];
+        let plugins = ids
+            .iter()
+            .map(|id| package(id, id, "return 1"))
+            .collect::<Vec<_>>();
+        let loaded = reload(e, json!(plugins)).unwrap();
+        let actual = loaded["catalog"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|item| item["id"].as_str().unwrap().to_string())
-            .collect();
-        assert_eq!(ids, ["first", "second", "third", "fourth"]);
-        assert_eq!(catalog[0]["platform"], "First");
-        assert_eq!(catalog[1]["platform"], "Second");
-        assert_eq!(catalog[2]["kind"], "lx");
-        assert_eq!(catalog[3]["platform"], "Fourth");
-        assert_eq!(
-            json_result(unsafe { baka_platforms(engine) }),
-            serde_json::json!(["first", "second", "third", "fourth"])
-        );
-
-        let profile = call(engine, "", "__startupProfile", serde_json::json!([]));
-        let per_plugin: Vec<_> = profile["plugins"]
+            .map(|p| p["id"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(actual, ids);
+        assert_eq!(json_result(unsafe { baka_platforms(e) }), json!(ids));
+        let profile = call(e, "", "__startupProfile", json!([]));
+        let actual = profile["plugins"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|item| item["id"].as_str().unwrap().to_string())
-            .collect();
-        assert_eq!(per_plugin, ["first", "second", "third", "fourth"]);
-        assert!(profile["pluginLoadMs"].as_f64().unwrap() > 0.);
-        assert!(profile["pluginSumMs"].as_f64().unwrap() > 0.);
-        assert!(profile["reloadMs"].as_f64().unwrap() > 0.);
+            .map(|p| p["id"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(actual, ids);
+        for field in ["pluginLoadMs", "pluginSumMs", "reloadMs"] {
+            assert!(profile[field].as_f64().unwrap() > 0.);
+        }
         assert_eq!(
             profile["workers"].as_u64().unwrap() as usize,
             load_worker_count(4)
         );
-        unsafe { baka_engine_free(engine) };
+        unsafe { baka_engine_free(e) };
     }
-
     #[test]
     fn catalog_failure_does_not_publish_replacement_hosts() {
-        let engine = engine();
-        let original = json_result(reload(
-            engine,
-            serde_json::json!([
-                {"platform":"keep","source":"module.exports={platform:'Keep',search:()=>42}"}
-            ]),
-        ));
-        for source in [
-            "module.exports={platform:'Bad', get author(){throw Error('bad catalog')}}",
-            "module.exports={platform:'Bad', sources:{value:1n}}",
+        let e = engine();
+        let first =
+            reload(e, json!([package("test.keep", "Keep", "return 42")])).unwrap()["catalog"]
+                .clone();
+        for tail in [
+            "Object.defineProperty(module.exports.manifest,'author',{enumerable:true,get(){throw Error('bad catalog')}})",
+            "module.exports.manifest.extra=1n",
         ] {
-            assert!(
-                reload(
-                    engine,
-                    serde_json::json!([
-                        {"platform":"bad","source":source}
-                    ])
-                )
-                .is_null()
-            );
-            assert_eq!(
-                json_result(unsafe { baka_plugin_catalog(engine) }),
-                original
-            );
-            assert_eq!(call(engine, "keep", "search", serde_json::json!([])), 42);
+            let mut bad = package("test.bad", "Bad", "return 0");
+            bad["source"] = json!(format!("{};{tail}", bad["source"].as_str().unwrap()));
+            assert!(reload(e, json!([bad])).is_err());
+            assert_eq!(catalog(e), first);
+            assert_eq!(call(e, "test.keep", "media.resolve", json!([{}])), 42);
         }
-        unsafe { baka_engine_free(engine) };
+        unsafe { baka_engine_free(e) };
     }
-
     #[test]
-    fn parallel_reload_rejects_duplicate_display_platforms_atomically() {
-        let engine = engine();
-        let original = json_result(reload(
-            engine,
-            serde_json::json!([
-                {"platform":"keep","source":"module.exports={platform:'Keep'}"}
-            ]),
-        ));
-        assert!(
-            reload(
-                engine,
-                serde_json::json!([
-                    {"platform":"a","source":"module.exports={platform:'Same'}"},
-                    {"platform":"b","source":"module.exports={platform:'Same'}"}
-                ])
-            )
-            .is_null()
-        );
-        assert!(take_last_error().contains("Duplicate native plugin platform"));
-        assert_eq!(
-            json_result(unsafe { baka_plugin_catalog(engine) }),
-            original
-        );
-        unsafe { baka_engine_free(engine) };
+    fn duplicate_package_ids_reject_but_duplicate_display_names_are_independent() {
+        let e = engine();
+        let plugins = json!([
+            package("test.a", "Same", "return 1"),
+            package("test.b", "Same", "return 2")
+        ]);
+        let first = reload(e, plugins.clone()).unwrap()["catalog"].clone();
+        assert_eq!(first.as_array().unwrap().len(), 2);
+        assert_eq!(call(e, "test.a", "media.resolve", json!([{}])), 1);
+        assert_eq!(call(e, "test.b", "media.resolve", json!([{}])), 2);
+        let mut duplicate = plugins;
+        duplicate[1]["id"] = json!("test.a");
+        assert!(reload(e, duplicate).is_err());
+        assert_eq!(catalog(e), first);
+        unsafe { baka_engine_free(e) };
     }
-
     #[test]
     fn worker_count_is_bounded_and_handles_empty_registry() {
         assert_eq!(load_worker_count(0), 0);
         assert_eq!(load_worker_count(1), 1);
         assert!((1..=4).contains(&load_worker_count(64)));
     }
-
-    /// A multi-plugin reload that must fail still reports the *first* failure
-    /// in input order and leaves the previous registry untouched.
     #[test]
     fn parallel_reload_reports_lowest_index_failure_and_keeps_old_registry() {
-        let engine = engine();
-        assert_eq!(
-            json_result(reload(
-                engine,
-                serde_json::json!([{"platform":"keep","source":"module.exports={platform:'Keep'}"}]),
-            ))[0]["platform"],
-            "Keep"
-        );
-        let failed = reload(
-            engine,
-            serde_json::json!([
-                {"platform":"a","source":"module.exports={platform:'A'}"},
-                {"platform":"b","source":"throw new Error('second is broken')"},
-                {"platform":"c","source":"throw new Error('third is broken')"}
-            ]),
-        );
-        assert!(failed.is_null());
-        let error = take_last_error();
+        let e = engine();
+        let original =
+            reload(e, json!([package("test.keep", "Keep", "return 42")])).unwrap()["catalog"]
+                .clone();
+        let mut second = package("test.b", "B", "return 1");
+        second["source"] = json!("// @baka-provider 2\nthrow Error('second is broken')");
+        let mut third = package("test.c", "C", "return 2");
+        third["source"] = json!("// @baka-provider 2\nthrow Error('third is broken')");
+        let error = reload(
+            e,
+            json!([package("test.a", "A", "return 0"), second, third]),
+        )
+        .unwrap_err();
         assert!(error.contains("second is broken"), "{error}");
         assert!(!error.contains("third is broken"), "{error}");
-        assert_eq!(
-            json_result(unsafe { baka_platforms(engine) }),
-            serde_json::json!(["keep"])
-        );
-        unsafe { baka_engine_free(engine) };
+        assert_eq!(catalog(e), original);
+        unsafe { baka_engine_free(e) };
     }
 }
 

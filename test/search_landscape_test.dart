@@ -41,8 +41,8 @@ void main() {
     await LibraryService.open();
     final bridge = await RustBridge.ensure({});
     await bridge.importPlugin('landscape-fixture.js', r'''
-module.exports={platform:'Landscape fixture',supportedSearchType:['music','album'],
-search:async(q,p)=>({isEnd:p>=2,data:Array.from({length:30},(_,i)=>({id:p*100+i,title:q+' '+p+'-'+i,artist:'Fixture artist'}))})};
+// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.landscape.fixture',sourceId:'landscape.v1',name:'Landscape fixture',author:'Fixture author',version:'2.0.0',supportedSearchType:['music','album'],capabilities:['search']},handlers:{search:async({query:q,cursor})=>{const p=cursor===null?1:2;return {nextCursor:p>=2?null:'page-two',items:Array.from({length:30},(_,i)=>({id:p*100+i,title:q+' '+p+'-'+i,artist:'Fixture artist'}))};}}};
 ''');
     audio = ControlledAudioPlayer();
     audio.loaded.complete(const Duration(minutes: 3));
@@ -97,7 +97,7 @@ search:async(q,p)=>({isEnd:p>=2,data:Array.from({length:30},(_,i)=>({id:p*100+i,
   ) async {
     addTearDown(tester.view.reset);
     PlayerService.instance.currentTrack.value = Track(
-      platform: 'Landscape fixture',
+      platform: 'test.landscape.fixture',
       id: 100,
       title: 'Keyboard playback',
     );
@@ -303,7 +303,7 @@ search:async(q,p)=>({isEnd:p>=2,data:Array.from({length:30},(_,i)=>({id:p*100+i,
   ) async {
     addTearDown(tester.view.reset);
     PlayerService.instance.currentTrack.value = Track(
-      platform: 'Landscape fixture',
+      platform: 'test.landscape.fixture',
       id: 100,
       title: 'Folded playback',
     );
@@ -371,7 +371,7 @@ search:async(q,p)=>({isEnd:p>=2,data:Array.from({length:30},(_,i)=>({id:p*100+i,
   ) async {
     addTearDown(tester.view.reset);
     PlayerService.instance.currentTrack.value = Track(
-      platform: 'Landscape fixture',
+      platform: 'test.landscape.fixture',
       id: 100,
       title: 'A long current track title / 当前曲目',
     );

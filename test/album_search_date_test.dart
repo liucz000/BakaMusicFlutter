@@ -7,11 +7,12 @@ void main() {
     SearchKind kind = SearchKind.album,
   }) => MusicEntity(platform: '平台', kind: kind, raw: raw);
 
-  test('album search displays MusicFree date without changing metadata', () {
+  test('album search displays provider date without changing metadata', () {
     final raw = {'artist': '<em>歌手</em>', 'date': ' 2026-09-11 '};
     final album = entity(
       DiscoveryResult.parse({
-        'data': [raw],
+        'items': [raw],
+        'nextCursor': null,
       }).items.single,
     );
     expect(album.searchSubtitle, '歌手 · 2026-09-11');

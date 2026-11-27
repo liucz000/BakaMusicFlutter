@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'package:baka_music/features/queue/player_queue_page.dart';
 import 'package:baka_music/features/queue/player_queue_presenter.dart';
 
@@ -139,11 +141,19 @@ void main() {
           policy: policy,
           bridge: bridge,
         );
-        await bridge.importPlugin('current-stream.js', """
-let count=0;
-module.exports={platform:'Current Stream',supportedQualities:['128k'],
-getMediaSource:async t=>{count++;return {url:'http://127.0.0.1:${origin.port}/'+t.id+'.wav'}},count:async()=>count};
-""");
+        await bridge.importPlugin(
+          'current-stream.js',
+          v2Fixture(
+            id: 'fixture.currentstream',
+            capabilities: ['media.resolve', 'auth.status'],
+            metadata: {
+              'supportedQualities': ['128k'],
+            },
+            prelude: 'let count=0;',
+            handlers:
+                """media:{resolve:async({entity:t})=>{count++;return {url:'http://127.0.0.1:${origin.port}/'+t.id+'.wav'}}},auth:{status:async()=>count}""",
+          ),
+        );
         final audio = _Audio();
         final handler = BakaAudioHandler(audioPlayer: audio);
         PlayerService.init(handler, bridge, workspace: policy);
@@ -173,8 +183,8 @@ getMediaSource:async t=>{count++;return {url:'http://127.0.0.1:${origin.port}/'+
           await directory.delete(recursive: true);
         });
         final tracks = [
-          Track(platform: 'Current Stream', id: 1, title: 'One'),
-          Track(platform: 'Current Stream', id: 2, title: 'Two'),
+          Track(platform: 'fixture.currentstream', id: 1, title: 'One'),
+          Track(platform: 'fixture.currentstream', id: 2, title: 'Two'),
         ];
         Future<void> until(bool Function() check) async {
           await (() async {
@@ -211,7 +221,11 @@ getMediaSource:async t=>{count++;return {url:'http://127.0.0.1:${origin.port}/'+
         final first = audio.installed.last;
         final installs = audio.installed.length;
         final pauses = audio.pauses;
-        final count = await bridge.callEntry('Current Stream', 'count', []);
+        final count = await bridge.callEntry(
+          'fixture.currentstream',
+          'auth.status',
+          [{}],
+        );
         await expectLater(
           runtime.continueCurrent('invalid-session'),
           throwsA(
@@ -398,9 +412,12 @@ getMediaSource:async t=>{count++;return {url:'http://127.0.0.1:${origin.port}/'+
         expect(count, 1);
         final profile =
             await bridge.callEntry('', '__startupProfile', []) as Map;
-        final pluginId = bridge.pluginFor('Current Stream')!.id;
+        final pluginId = bridge.pluginFor('fixture.currentstream')!.id;
         expect(profile['runtimeStates'][pluginId]['state'], 'pending');
-        expect(await bridge.callEntry('Current Stream', 'count', []), 0);
+        expect(
+          await bridge.callEntry('fixture.currentstream', 'auth.status', [{}]),
+          0,
+        );
         // Repeat-one still stops after the explicitly leased current song.
         await player.playQueue(tracks);
         while (player.loopMode != BakaLoopMode.one) {

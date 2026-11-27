@@ -372,12 +372,21 @@ void main() {
           final directory = (await tester.runAsync(
             () => Directory.systemTemp.createTemp('baka-stable-collection-'),
           ))!;
-          addTearDown(
-            () => tester.runAsync(() async {
-              await Future<void>.delayed(const Duration(milliseconds: 100));
-              await directory.delete(recursive: true);
-            }),
-          );
+          addTearDown(() async {
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pumpAndSettle();
+            PaintingBinding.instance.imageCache.clearLiveImages();
+            PaintingBinding.instance.imageCache.clear();
+            // File-image reads are created in the widget test zone. Drive their
+            // completion callbacks before deleting Windows fixture files.
+            for (var i = 0; i < 20; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 10)),
+              );
+              await tester.pump();
+            }
+            await tester.runAsync(() => directory.delete(recursive: true));
+          });
           final cover = File('${directory.path}/cover.png');
           await tester.runAsync(() async {
             await File('rust/crates/baka-ffi/tests/tag_fixtures/cover.png')

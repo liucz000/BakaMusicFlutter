@@ -1,9 +1,35 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/features/plugins/plugins_page.dart';
+
+String _package(String id, String name, String kind) {
+  final source = kind == 'provider'
+      ? "sourceId:'fixture.v1'"
+      : "sources:['fixture.v1']";
+  final caps = kind == 'provider'
+      ? "['search','media.prepare','media.resolve']"
+      : "['media.resolve']";
+  final handlers = kind == 'provider'
+      ? "{search:()=>({items:[],nextCursor:null}),media:{prepare:r=>r,resolve:()=>({url:'https://example.test/owner'})}}"
+      : "{media:{resolve:()=>({url:'https://example.test/resolver'})}}";
+  return "// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'$kind',id:'$id',name:'$name',author:'Baka',version:'1.2.0',description:'Fixture details',$source,capabilities:$caps},handlers:$handlers};";
+}
+
+Future<void> _waitMutation(WidgetTester tester) async {
+  for (var i = 0; i < 150; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump(const Duration(milliseconds: 30));
+    if (!RustBridge.instance.pluginMutationInProgress) break;
+  }
+  expect(RustBridge.instance.pluginMutationInProgress, isFalse);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -24,8 +50,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('插件管理'), findsOneWidget);
       expect(find.text('添加插件'), findsOneWidget);
+      expect(find.text('还没有音乐插件'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      expect(find.text('还没有普通插件'), findsOneWidget);
       await tester.tap(find.text('添加插件'));
       await tester.pumpAndSettle();
       expect(find.text('链接 / 订阅'), findsOneWidget);
@@ -33,125 +59,93 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
-
-  testWidgets('disabled native and LX plugins keep their display metadata', (
-    tester,
-  ) async {
-    final bridge = RustBridge.instance;
-    late PluginCatalogItem native;
-    late PluginCatalogItem lx;
-    late PluginCatalogItem other;
-    await tester.runAsync(() async {
-      await bridge.importPlugin(
-        'metadata-native.js',
-        "module.exports={platform:'Metadata Native',version:'1.2',author:'Baka',description:'普通插件说明',search:async()=>({data:[]})}",
+  testWidgets(
+    'disabled providers and resolvers preserve metadata while switches remain independent',
+    (tester) async {
+      final bridge = RustBridge.instance;
+      await tester.runAsync(() async {
+        await bridge.importPlugin(
+          'provider.js',
+          _package('test.metadata', 'Metadata Provider', 'provider'),
+        );
+        await bridge.importPlugin(
+          'other.js',
+          _package('test.other', 'Metadata Other', 'provider'),
+        );
+        await bridge.importPlugin(
+          'resolver.js',
+          _package('test.resolver', 'Metadata Resolver', 'resolver'),
+        );
+        await bridge.setPluginEnabled('test.metadata', false);
+        await bridge.setPluginEnabled('test.resolver', false);
+      });
+      addTearDown(
+        () => bridge.removePlugins([
+          'test.metadata',
+          'test.other',
+          'test.resolver',
+        ]),
       );
-      await bridge.importPlugin(
-        'metadata-other.js',
-        "module.exports={platform:'Metadata Other',description:'另一个插件',search:async()=>({data:[]})}",
+      tester.view.physicalSize = const Size(430, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
       );
-      await bridge.importPlugin('metadata-lx.js', '''
-/**
- * @name Metadata LX
- * @version 3.4
- * @author LX Author
- * @description LX 插件说明
- */
-lx.on(lx.EVENT_NAMES.request, async()=>({url:'https://example.test/audio'}));
-lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k']}}});
-''');
-      native = bridge.pluginCatalog.singleWhere(
-        (plugin) => plugin.platform == 'Metadata Native',
+      await tester.pumpAndSettle();
+      expect(find.text('Metadata Provider'), findsOneWidget);
+      expect(find.text('1.2.0 · Baka · 已停用'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(
+        tester
+            .widget<Switch>(
+              find.byKey(const ValueKey('plugin-switch-test.other')),
+            )
+            .onChanged,
+        isNotNull,
       );
-      lx = bridge.installedPluginInfo(
-        bridge.installedPlugins.singleWhere(
-          (plugin) => plugin['kind'] == 'lx',
-        )['platform']!,
-      )!;
-      other = bridge.pluginCatalog.singleWhere(
-        (plugin) => plugin.platform == 'Metadata Other',
+      await tester.tap(find.text('解析器 1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Metadata Resolver'), findsOneWidget);
+      expect(find.text('Fixture details'), findsOneWidget);
+      final before = tester.getTopLeft(find.text('1.2.0 · Baka · 已停用'));
+      await tester.tap(
+        find.byKey(const ValueKey('plugin-switch-test.resolver')),
       );
-      await bridge.setPluginEnabled(native.id, false);
-    });
-    addTearDown(() async {
-      for (final plugin in [native, lx, other]) {
-        await bridge.removePlugin(plugin.id);
-      }
-    });
-
-    tester.view.physicalSize = const Size(430, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Metadata Native'), findsOneWidget);
-    expect(find.text('普通插件说明'), findsOneWidget);
-    expect(find.text('1.2 · Baka · 已停用'), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsNothing);
-    expect(
-      tester
-          .widget<Switch>(find.byKey(ValueKey('plugin-switch-${other.id}')))
-          .onChanged,
-      isNotNull,
-      reason: 'plugin switches remain independently interactive',
-    );
-
-    await tester.tap(find.text('LX 音源 1'));
-    await tester.pumpAndSettle();
-    expect(find.text('Metadata LX'), findsOneWidget);
-    expect(find.text('LX 插件说明'), findsOneWidget);
-    expect(find.text('3.4 · LX Author · 已停用'), findsOneWidget);
-    final titleBefore = tester.getTopLeft(find.text('3.4 · LX Author · 已停用'));
-    await tester.tap(find.byKey(ValueKey('plugin-switch-${lx.id}')));
-    for (var i = 0; i < 40; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump(const Duration(milliseconds: 30));
-      final toggle = tester.widget<Switch>(
-        find.byKey(ValueKey('plugin-switch-${lx.id}')),
-      );
-      // The label updates optimistically before native activation/persistence.
-      // Do not start teardown while the actual mutation still owns the bridge.
-      if (toggle.onChanged != null && !bridge.pluginMutationInProgress) break;
-    }
-    expect(bridge.pluginMutationInProgress, isFalse);
-    expect(bridge.selectedLxId, lx.id);
-    expect(
-      tester
-          .widget<Switch>(find.byKey(ValueKey('plugin-switch-${lx.id}')))
-          .onChanged,
-      isNotNull,
-    );
-    expect(tester.getTopLeft(find.text('3.4 · LX Author · 已启用')), titleBefore);
-    expect(tester.takeException(), isNull);
-  });
-
+      await _waitMutation(tester);
+      expect(bridge.pluginFor('test.resolver')?.id, 'test.resolver');
+      expect(bridge.resolverBindings, isEmpty);
+      expect(tester.getTopLeft(find.text('1.2.0 · Baka · 已启用')), before);
+      expect(tester.takeException(), isNull);
+    },
+  );
   for (final width in [320.0, 900.0]) {
     testWidgets(
-      'LX switches are exclusive without a separate use action at $width',
+      'resolver switches remain independent and binding belongs to provider at $width',
       (tester) async {
         final bridge = RustBridge.instance;
-        final ids = <String>[];
         await tester.runAsync(() async {
-          for (final name in ['First LX', 'Second LX']) {
-            await bridge.importPlugin('$name.js', '''
-/**
- * @name $name
- */
-lx.on(lx.EVENT_NAMES.request, async()=> 'https://example.test/audio');
-lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});
-''');
-            ids.add(bridge.installedPlugins.last['platform']!);
-          }
+          await bridge.importPlugin(
+            'provider.js',
+            _package('test.provider', 'Owner', 'provider'),
+          );
+          await bridge.importPlugin(
+            'first.js',
+            _package('test.first', 'First resolver', 'resolver'),
+          );
+          await bridge.importPlugin(
+            'second.js',
+            _package('test.second', 'Second resolver', 'resolver'),
+          );
+          await bridge.bindResolver('test.provider', 'test.first');
         });
-        addTearDown(() async {
-          for (final id in ids) {
-            await bridge.removePlugin(id);
-          }
-        });
+        addTearDown(
+          () => bridge.removePlugins([
+            'test.provider',
+            'test.first',
+            'test.second',
+          ]),
+        );
         tester.view.physicalSize = Size(width, 1100);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
@@ -159,96 +153,69 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
           const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('LX 音源 2'));
+        expect(find.byTooltip('选择解析器'), findsOneWidget);
+        expect(bridge.resolverFor('test.provider')?.id, 'test.first');
+        await tester.tap(find.text('解析器 2'));
         await tester.pumpAndSettle();
-        Switch switchFor(String id) =>
+        Switch control(String id) =>
             tester.widget<Switch>(find.byKey(ValueKey('plugin-switch-$id')));
-        void expectNoUseAction() {
-          expect(find.text('使用'), findsNothing);
-          expect(find.text('使用中'), findsNothing);
-          expect(find.text('重置'), findsNothing);
-          expect(tester.takeException(), isNull);
-        }
-
-        Future<void> settleToggle(String id, String? selected) async {
-          await tester.tap(find.byKey(ValueKey('plugin-switch-$id')));
-          await tester.pump();
-          // The optimistic preview also stays exclusive while saving.
-          expect(
-            ids.where((id) => switchFor(id).value),
-            selected == null ? isEmpty : [selected],
-          );
-          expect(ids.every((id) => switchFor(id).onChanged == null), isTrue);
-          for (var i = 0; i < 100; i++) {
-            await tester.runAsync(
-              () => Future<void>.delayed(const Duration(milliseconds: 20)),
-            );
-            await tester.pump(const Duration(milliseconds: 30));
-            if (switchFor(id).onChanged != null) break;
-          }
-          await tester.pumpAndSettle();
-          expect(bridge.selectedLxId, selected);
-          expect(
-            ids.where((id) => switchFor(id).value),
-            selected == null ? isEmpty : [selected],
-          );
-          expectNoUseAction();
-        }
-
-        expect(ids.every((id) => !switchFor(id).value), isTrue);
-        expect(find.text('使用普通插件'), findsOneWidget);
-        expectNoUseAction();
-        await settleToggle(ids.first, ids.first);
-        expect(find.text('First LX'), findsNWidgets(2));
-        await settleToggle(ids.last, ids.last);
-        expect(find.text('Second LX'), findsNWidgets(2));
-        expect(find.text('First LX'), findsOneWidget);
-        await settleToggle(ids.last, null);
-        expect(find.text('使用普通插件'), findsOneWidget);
+        expect(control('test.first').value, isTrue);
+        expect(control('test.second').value, isTrue);
+        await tester.tap(
+          find.byKey(const ValueKey('plugin-switch-test.second')),
+        );
+        await _waitMutation(tester);
+        expect(control('test.first').value, isTrue);
+        expect(control('test.second').value, isFalse);
+        expect(bridge.resolverFor('test.provider')?.id, 'test.first');
+        await tester.tap(
+          find.byKey(const ValueKey('plugin-switch-test.first')),
+        );
+        await _waitMutation(tester);
+        expect(bridge.resolverBindings, isEmpty);
+        expect(control('test.first').onChanged, isNotNull);
+        expect(tester.takeException(), isNull);
       },
     );
   }
-
-  testWidgets('ambiguous automatic import offers explicit plugin types', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(430, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('添加插件'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('粘贴代码'));
-    await tester.pumpAndSettle();
-    final fields = find.byType(TextField);
-    expect(fields, findsNWidgets(2));
-    await tester.enterText(fields.first, 'unknown.js');
-    await tester.enterText(fields.last, 'const value = 1;');
-    await tester.tap(find.text('导入插件'));
-    // Native LX initialization has the desktop 10-second deadline. Pumping
-    // fake widget time does not advance the Rust timer running in an isolate.
-    final deadline = Stopwatch()..start();
-    while (deadline.elapsed < const Duration(seconds: 12)) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+  testWidgets(
+    'legacy pasted imports fail without offering old execution modes',
+    (tester) async {
+      await tester.pumpWidget(
+        const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
       );
-      await tester.pump(const Duration(milliseconds: 50));
-      if (find.text('请选择插件类型后重新导入。').evaluate().isNotEmpty) {
-        break;
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('添加插件'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('粘贴代码'));
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextField);
+      expect(fields, findsNWidgets(2));
+      await tester.enterText(fields.first, 'old.js');
+      await tester.enterText(fields.last, "module.exports={platform:'Old'}");
+      await tester.tap(find.text('导入插件'));
+      for (var i = 0; i < 100; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 30));
+        if (find
+            .textContaining('exact V2 source marker required')
+            .evaluate()
+            .isNotEmpty) {
+          break;
+        }
       }
-    }
-    expect(find.text('请选择插件类型后重新导入。'), findsOneWidget);
-    expect(find.widgetWithText(OutlinedButton, '普通插件'), findsOneWidget);
-    expect(find.widgetWithText(OutlinedButton, 'LX 音源'), findsOneWidget);
-    await tester.tap(find.widgetWithText(OutlinedButton, 'LX 音源'));
-    await tester.pump();
-    expect(find.text('请选择插件类型后重新导入。'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
+      expect(
+        find.textContaining('exact V2 source marker required'),
+        findsWidgets,
+      );
+      expect(find.widgetWithText(OutlinedButton, '普通插件'), findsNothing);
+      expect(find.widgetWithText(OutlinedButton, 'LX 音源'), findsNothing);
+      expect(RustBridge.instance.pluginCatalog, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
     'short plugin import retains code through IME rotation and submits once',
     (tester) async {
@@ -256,8 +223,7 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       const platform = 'Landscape imported with a long name for rotations';
-      const code =
-          "module.exports={platform:'$platform',description:'Fixture details',search:async()=>({data:[]})};";
+      final code = _package('test.rotation', platform, 'provider');
       await tester.pumpWidget(
         MiuixSystemTheme(
           child: MaterialApp(
@@ -320,7 +286,7 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
         );
         await tester.pump();
         if (RustBridge.instance.pluginCatalog.any(
-          (plugin) => plugin.platform == platform,
+          (plugin) => plugin.displayName == platform,
         )) {
           break;
         }
@@ -328,7 +294,7 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
       await tester.pumpAndSettle();
       final bridge = RustBridge.instance;
       final plugin = bridge.pluginCatalog.singleWhere(
-        (p) => p.platform == platform,
+        (p) => p.displayName == platform,
       );
       addTearDown(() => bridge.removePlugin(plugin.id));
       expect(find.byType(TextField), findsNothing);
@@ -348,11 +314,8 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
         tester.getTopLeft(find.text(platform)).dx,
         greaterThanOrEqualTo(44),
       );
-      final card = find
-          .ancestor(of: find.text(platform), matching: find.byType(Container))
-          .first;
-      final menu = find.descendant(of: card, matching: find.byTooltip('插件选项'));
-      await tester.ensureVisible(menu);
+      final menu = find.byTooltip('插件选项');
+      await tester.scrollUntilVisible(menu, 100, scrollable: scroll);
       await tester.pumpAndSettle();
       await tester.tap(menu);
       await tester.pumpAndSettle();

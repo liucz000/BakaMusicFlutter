@@ -64,7 +64,7 @@ class MusicEntity {
     );
   }
 
-  /// Search-only presentation, matching MusicFree's album `date` contract.
+  /// Search-only presentation of the provider's album date.
   /// Preserve provider formatting rather than guessing dates or time zones.
   String get searchSubtitle {
     final date = raw['date'];
@@ -122,7 +122,7 @@ int? _entityCount(Iterable<Object?> values) {
 }
 
 MusicEntity _artistPageEntity(MusicEntity artist, Map result, String kind) {
-  final metadata = result['artistItem'];
+  final metadata = result['entity'];
   var updated = metadata is Map
       ? artist.merged(metadata.cast<String, dynamic>())
       : artist;
@@ -138,27 +138,33 @@ MusicEntity _artistPageEntity(MusicEntity artist, Map result, String kind) {
 }
 
 class DiscoveryResult {
-  const DiscoveryResult(this.items, this.isEnd);
+  const DiscoveryResult(this.items, this.nextCursor, {this.total});
   final List<Map<String, dynamic>> items;
-  final bool isEnd;
+  final String? nextCursor;
+  final int? total;
+  bool get isEnd => nextCursor == null;
   factory DiscoveryResult.parse(Object? value) {
-    final list = value is Map ? value['data'] ?? value['musicList'] : value;
-    final items = list is List
-        ? list.whereType<Map>().map((v) => v.cast<String, dynamic>()).toList()
-        : <Map<String, dynamic>>[];
+    if (value is! Map ||
+        value['items'] is! List ||
+        !value.containsKey('nextCursor'))
+      throw const FormatException('Invalid provider page');
+    final cursor = value['nextCursor'];
+    if (cursor != null && (cursor is! String || cursor.isEmpty))
+      throw const FormatException('Invalid next cursor');
+    final items = (value['items'] as List)
+        .map((value) => Map<String, dynamic>.from(value as Map))
+        .toList();
     return DiscoveryResult(
       items,
-      value is Map && value['isEnd'] is bool
-          ? value['isEnd'] == true
-          : items.isEmpty,
+      cursor as String?,
+      total: value['total'] as int?,
     );
   }
 }
 
 List<String> parseHotSearchWords(Object? value) {
   if (value is Map) {
-    value =
-        value['data'] ?? value['list'] ?? value['hotSearches'] ?? value['hots'];
+    value = value['items'];
   }
   if (value is Map) value = value['list'] ?? value['hots'];
   if (value is! List) return [];
@@ -181,7 +187,7 @@ List<String> parseHotSearchWords(Object? value) {
 
 /// Flatten grouped discovery responses while retaining provider-owned IDs.
 List<Map<String, dynamic>> parseDiscoveryCards(Object? value) {
-  if (value is Map) value = value['data'] ?? value['list'] ?? value['sheets'];
+  if (value is Map) value = value['items'];
   if (value is! List) return [];
   return [
     for (final item in value.whereType<Map>())
@@ -247,13 +253,13 @@ class PluginDiscovery {
     String platform, {
     Map<String, dynamic>? workspacePermit,
   }) async {
-    if (!supports(platform, 'getDailyRecommendations')) {
+    if (!supports(platform, 'discovery.daily')) {
       return const DailyRecommendations(state: 'unsupported');
     }
-    final raw = await bridge.callEntry(
+    final raw = await bridge.callProviderCapability(
       platform,
-      'getDailyRecommendations',
-      [],
+      'discovery.daily',
+      {'cursor': null, 'limit': 30},
       workspacePermit: workspacePermit,
     );
     if (raw is! Map) {
@@ -316,35 +322,54 @@ class PluginDiscovery {
     );
   }
 
-  static final _sessions = Expando<Map<String, RecommendationSession>>();
-  Map<String, RecommendationSession> get _tagSessions =>
+  static final _sessions =
+      Expando<Map<(String, int, int), RecommendationSession>>();
+  Map<(String, int, int), RecommendationSession> get _tagSessions =>
       _sessions[bridge] ??= {};
-
   Future<RecommendationSession> recommendationTags(
     String platform, {
     Map<String, dynamic>? workspacePermit,
   }) async {
-    final id = bridge.pluginFor(platform)?.id ?? platform;
-    final cached = _tagSessions[id];
+    final revision = (
+      platform,
+      bridge.catalogRevision.value,
+      bridge.pluginContextRevision,
+    );
+    final cached = _tagSessions[revision];
     if (cached != null) return cached;
-    if (!supports(platform, 'getRecommendSheetTags')) {
-      return _tagSessions[id] = RecommendationSession(
-        pinned: const [],
-        groups: const [],
-        all: const [],
-        selected: {'id': '', 'title': ''},
-      );
+    final tags = <Map<String, dynamic>>[];
+    if (supports(platform, 'discovery.playlistTags')) {
+      final permit = workspacePermit ?? await bridge.capturePluginPermit();
+      final seen = <String>{};
+      String? cursor;
+      do {
+        final page = DiscoveryResult.parse(
+          await bridge.callProviderCapability(
+            platform,
+            'discovery.playlistTags',
+            {'cursor': cursor, 'limit': 100},
+            workspacePermit: permit,
+          ),
+        );
+        if (revision !=
+            (
+              platform,
+              bridge.catalogRevision.value,
+              bridge.pluginContextRevision,
+            )) {
+          throw StateError('provider_context_changed');
+        }
+        tags.addAll(page.items);
+        cursor = page.nextCursor;
+        if (cursor != null && (!seen.add(cursor) || seen.length >= 100)) {
+          throw const FormatException(
+            'Playlist tag pagination did not complete',
+          );
+        }
+      } while (cursor != null);
     }
-    final raw = await bridge
-        .callEntry(
-          platform,
-          'getRecommendSheetTags',
-          [],
-          workspacePermit: workspacePermit,
-        )
-        .timeout(const Duration(seconds: 25));
     final prefs = await SharedPreferences.getInstance();
-    final previous = prefs.getString('home.randomTag.v1.$id');
+    final previous = prefs.getString('home.randomTag.v2.$platform');
     Object? previousId;
     try {
       previousId = previous == null ? null : jsonDecode(previous);
@@ -352,84 +377,92 @@ class PluginDiscovery {
       previousId = null;
     }
     final normalized = await bridge.callEntry('', '__discoveryTags', [
-      {'tags': raw, 'previous': previousId},
+      {'tags': tags, 'previous': previousId},
     ]);
     final session = RecommendationSession.fromJson(
       Map<String, dynamic>.from(normalized as Map),
     );
-    final winner = _tagSessions[id] ??= session;
-    if (identical(winner, session)) {
+    if (revision !=
+        (platform, bridge.catalogRevision.value, bridge.pluginContextRevision))
+      throw StateError('provider_context_changed');
+    _tagSessions.removeWhere((key, _) => key.$1 == platform && key != revision);
+    if (!_tagSessions.containsKey(revision) && _tagSessions.length >= 64) {
+      _tagSessions.remove(_tagSessions.keys.first);
+    }
+    final winner = _tagSessions[revision] ??= session;
+    if (identical(winner, session))
       await prefs.setString(
-        'home.randomTag.v1.$id',
+        'home.randomTag.v2.$platform',
         jsonEncode(session.selected['id']),
       );
-    }
     return winner;
   }
 
   Future<DiscoveryResult> recommendationPage(
     String platform,
     Map<String, dynamic> tag,
-    int page, {
+    String? cursor, {
     Map<String, dynamic>? workspacePermit,
   }) async {
-    if (!supports(platform, 'getRecommendSheetsByTag')) {
-      return const DiscoveryResult([], true);
-    }
-    final raw = await bridge.callEntry(platform, 'getRecommendSheetsByTag', [
-      tag,
-      page,
-    ], workspacePermit: workspacePermit);
-    final parsed = DiscoveryResult.parse(raw);
-    return DiscoveryResult(parseDiscoveryCards(raw), parsed.isEnd);
+    if (!supports(platform, 'discovery.playlists'))
+      return const DiscoveryResult([], null);
+    return DiscoveryResult.parse(
+      await bridge.callProviderCapability(platform, 'discovery.playlists', {
+        'tag': tag,
+        'cursor': cursor,
+        'limit': 30,
+      }, workspacePermit: workspacePermit),
+    );
+  }
+
+  Future<DiscoveryResult> chartPage(
+    String platform,
+    String? cursor, {
+    Map<String, dynamic>? workspacePermit,
+  }) async {
+    if (!supports(platform, 'discovery.charts'))
+      return const DiscoveryResult([], null);
+    return DiscoveryResult.parse(
+      await bridge.callProviderCapability(platform, 'discovery.charts', {
+        'cursor': cursor,
+        'limit': 30,
+      }, workspacePermit: workspacePermit),
+    );
   }
 
   Future<List<DiscoveryGroup>> chartGroups(
     String platform, {
     Map<String, dynamic>? workspacePermit,
   }) async {
-    if (!supports(platform, 'getTopLists')) return [];
-    final raw = await bridge.callEntry(
+    final result = await chartPage(
       platform,
-      'getTopLists',
-      [],
+      null,
       workspacePermit: workspacePermit,
     );
-    final list = raw is Map ? raw['data'] ?? raw['list'] ?? raw['sheets'] : raw;
-    if (list is! List) return [];
-    final groups = <DiscoveryGroup>[];
-    final ungrouped = <Map<String, dynamic>>[];
-    for (final item in list.whereType<Map>()) {
-      if (item['id'] != null) {
-        ungrouped.add(item.cast<String, dynamic>());
-      } else {
-        final cards = parseDiscoveryCards(item);
-        if (cards.isNotEmpty) {
-          groups.add(
-            DiscoveryGroup(
-              (item['title'] ?? item['name'] ?? '').toString(),
-              cards,
-            ),
-          );
-        }
-      }
+    return groupCharts(result.items);
+  }
+
+  List<DiscoveryGroup> groupCharts(List<Map<String, dynamic>> items) {
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final item in items) {
+      final name = (item['group'] ?? item['category'] ?? '').toString();
+      (groups[name] ??= []).add({...item, 'type': 'chart'});
     }
-    if (ungrouped.isNotEmpty) groups.insert(0, DiscoveryGroup('', ungrouped));
-    return groups;
+    return [
+      for (final entry in groups.entries)
+        DiscoveryGroup(entry.key, entry.value),
+    ];
   }
 
   bool _declaresLyricSearch(String platform) =>
       bridge.pluginFor(platform)?.supportedSearchTypes.contains('lyric') ??
       false;
-
-  // Lyric selection also accepts legacy music search + getLyric providers,
-  // while an explicit lyric-only provider stays out of ordinary song search.
   List<String> searchablePlatforms(SearchKind kind, {bool forLyrics = false}) =>
       [
         for (final platform in bridge.platforms)
           if (forLyrics
               ? supports(platform, 'search') &&
-                    supports(platform, 'getLyric') &&
+                    supports(platform, 'lyrics.get') &&
                     (_declaresLyricSearch(platform) ||
                         supportedKinds(platform).contains(SearchKind.music))
               : supportedKinds(platform).contains(kind))
@@ -438,49 +471,28 @@ class PluginDiscovery {
   List<SearchKind> supportedKinds(String platform) {
     final plugin = bridge.pluginFor(platform);
     final kinds = plugin?.supportedSearchTypes ?? const <String>[];
-    return kinds.isEmpty && !(plugin?.searchTypesDeclared ?? false)
-        ? SearchKind.values
-        : SearchKind.values
-              .where(
-                (v) =>
-                    (kinds.contains(v.key) ||
-                    (v == SearchKind.sheet && kinds.contains('musicSheet'))),
-              )
-              .toList();
+    return SearchKind.values.where((kind) => kinds.contains(kind.key)).toList();
   }
 
   Future<DiscoveryResult> search(
     String platform,
     String query,
     SearchKind kind,
-    int page, {
+    String? cursor, {
     bool forLyrics = false,
     Track? lyricTarget,
     Map<String, dynamic>? workspacePermit,
   }) async => DiscoveryResult.parse(
-    await bridge.callEntry(platform, 'search', [
-      query,
-      page,
-      forLyrics
-          ? (_declaresLyricSearch(platform) ? 'lyric' : 'music')
-          : kind == SearchKind.sheet &&
-                (bridge
-                        .pluginFor(platform)
-                        ?.supportedSearchTypes
-                        .contains('musicSheet') ??
-                    false) &&
-                !(bridge
-                        .pluginFor(platform)
-                        ?.supportedSearchTypes
-                        .contains('sheet') ??
-                    false)
-          ? 'musicSheet'
-          : kind.key,
-      if (forLyrics && _declaresLyricSearch(platform) && lyricTarget != null)
-        {
+    await bridge.callProviderCapability(platform, 'search', {
+      'query': query,
+      'kind': forLyrics && _declaresLyricSearch(platform) ? 'lyric' : kind.key,
+      'cursor': cursor,
+      'limit': 30,
+      if (forLyrics && lyricTarget != null)
+        'context': {
           'title': lyricTarget.title,
           'artist': lyricTarget.lyricSearchArtist,
-          if (lyricTarget.durationMs != null && lyricTarget.durationMs! > 0)
+          if (lyricTarget.durationMs != null)
             'durationMs': lyricTarget.durationMs,
           if (lyricTarget.platform == platform)
             'musicItem': {
@@ -489,52 +501,36 @@ class PluginDiscovery {
                 if (lyricTarget.raw[key] != null) key: lyricTarget.raw[key],
             },
         },
-    ], workspacePermit: workspacePermit),
+    }, workspacePermit: workspacePermit),
   );
-  String? hotMethod(String platform) {
-    final methods = bridge.pluginFor(platform)?.methods ?? [];
-    for (final name in [
-      'getHotSearch',
-      'getHotSearches',
-      'getHotSearchList',
-      'getHotSearchWords',
-      'hotSearch',
-    ]) {
-      if (methods.contains(name)) return name;
-    }
-    return null;
-  }
-
+  String? hotMethod(String platform) =>
+      supports(platform, 'discovery.hotSearch') ? 'discovery.hotSearch' : null;
   Future<List<String>> hotSearch(
     String platform, {
     Map<String, dynamic>? workspacePermit,
   }) async {
-    final method = hotMethod(platform);
-    if (method == null) return [];
+    if (!supports(platform, 'discovery.hotSearch')) return [];
     return parseHotSearchWords(
-      await bridge.callEntry(
-        platform,
-        method,
-        [],
-        workspacePermit: workspacePermit,
-      ),
+      await bridge.callProviderCapability(platform, 'discovery.hotSearch', {
+        'cursor': null,
+        'limit': 30,
+      }, workspacePermit: workspacePermit),
     );
   }
 
-  bool supports(String platform, String method) =>
-      bridge.pluginFor(platform)?.methods.contains(method) ?? false;
-
+  bool supports(String platform, String capability) =>
+      bridge.pluginFor(platform)?.capabilities.contains(capability) ?? false;
   Future<List<MusicEntity>> recommendations(
     String platform, {
     Map<String, dynamic>? workspacePermit,
   }) async {
+    if (!supports(platform, 'discovery.playlists')) return [];
     final permit = workspacePermit ?? await bridge.capturePluginPermit();
-    if (!supports(platform, 'getRecommendSheetsByTag')) return [];
     final session = await recommendationTags(platform, workspacePermit: permit);
     final result = await recommendationPage(
       platform,
       session.selected,
-      1,
+      null,
       workspacePermit: permit,
     );
     return [
@@ -547,33 +543,39 @@ class PluginDiscovery {
     String platform, {
     Map<String, dynamic>? workspacePermit,
   }) async {
-    if (!supports(platform, 'getTopLists')) return [];
-    final groups = await chartGroups(
+    final page = await chartPage(
       platform,
+      null,
       workspacePermit: workspacePermit,
     );
     return [
-      for (final raw in groups.expand((group) => group.items))
+      for (final raw in page.items)
         MusicEntity(
           platform: platform,
           kind: SearchKind.sheet,
-          raw: {...raw, '_discoveryTopList': true},
+          raw: {...raw, 'type': 'chart'},
         ),
     ];
   }
 
-  /// Existing third-party contract, executed by the native Rust plugin host.
-  Future<(List<MusicEntity>, bool, MusicEntity)> artistAlbums(
+  Future<(List<MusicEntity>, bool, MusicEntity, String?)> artistAlbums(
     MusicEntity artist,
-    int page, {
+    String? cursor, {
     Map<String, dynamic>? workspacePermit,
   }) async {
-    final result = await bridge.callEntry(artist.platform, 'getArtistWorks', [
-      artist.raw,
-      page,
-      'album',
-    ], workspacePermit: workspacePermit);
-    if (result is! Map) throw FormatException(tr("插件未返回专辑数据"));
+    final result = Map<String, dynamic>.from(
+      await bridge.callProviderCapability(
+        artist.platform,
+        'collections.members',
+        {
+          'entity': {...artist.raw, 'type': 'artist'},
+          'kind': 'album',
+          'cursor': cursor,
+          'limit': 30,
+        },
+        workspacePermit: workspacePermit,
+      ) as Map,
+    );
     final parsed = DiscoveryResult.parse(result);
     return (
       [
@@ -586,40 +588,40 @@ class PluginDiscovery {
       ],
       parsed.isEnd,
       _artistPageEntity(artist, result, 'album'),
+      parsed.nextCursor,
     );
   }
 
-  Future<(MusicEntity, List<Track>, bool)> collection(
+  Future<(MusicEntity, List<Track>, bool, String?)> collection(
     MusicEntity entity,
-    int page, {
+    String? cursor, {
     Map<String, dynamic>? workspacePermit,
   }) async {
-    final method = entity.raw['_discoveryTopList'] == true
-        ? 'getTopListDetail'
-        : switch (entity.kind) {
-            SearchKind.album => 'getAlbumInfo',
-            SearchKind.artist => 'getArtistWorks',
-            _ => 'getMusicSheetInfo',
-          };
-    final result = await bridge.callEntry(entity.platform, method, [
-      entity.raw,
-      page,
-      if (entity.kind == SearchKind.artist) 'music',
-    ], workspacePermit: workspacePermit);
-    if (result is! Map) throw FormatException(tr("插件未返回详情数据"));
-    final metadata = result['albumItem'] ?? result['sheetItem'];
+    final result = Map<String, dynamic>.from(
+      await bridge.callProviderCapability(
+        entity.platform,
+        'collections.members',
+        {
+          'entity': {
+            ...entity.raw,
+            'type': entity.raw['type'] ?? entity.kind.key,
+          },
+          'kind': 'music',
+          'cursor': cursor,
+          'limit': 100,
+        },
+        workspacePermit: workspacePermit,
+      ) as Map,
+    );
+    final metadata = result['entity'];
     final updated = entity.kind == SearchKind.artist
         ? _artistPageEntity(entity, result, 'music')
         : metadata is Map
-        ? entity.merged(metadata.cast<String, dynamic>())
+        ? entity.merged(Map<String, dynamic>.from(metadata))
         : entity;
-    final decoded = await _decodeCollectionTracks(result, entity.platform);
-    // Legacy chart providers return their entire list without pagination.
-    // Only an explicit isEnd:false opts a chart into subsequent pages.
-    final end = method == 'getTopListDetail' && result['isEnd'] is! bool
-        ? true
-        : decoded.$2;
-    return (updated, decoded.$1, end);
+    final parsed = DiscoveryResult.parse(result);
+    final tracks = await _decodeCollectionTracks(result, entity.platform);
+    return (updated, tracks.$1, parsed.isEnd, parsed.nextCursor);
   }
 }
 

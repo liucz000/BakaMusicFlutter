@@ -10,32 +10,30 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late PluginDiscovery discovery;
   const chart = MusicEntity(
-    platform: 'ChartPaginationFixture',
+    platform: 'test.chart.pagination',
     kind: SearchKind.sheet,
-    raw: {'id': 'top500', '_discoveryTopList': true, 'providerToken': 'keep'},
+    raw: {'id': 'top500', 'type': 'chart', 'providerToken': 'keep'},
   );
 
   setUpAll(() async {
     await initializeLocalCollectionPlayer();
     final bridge = RustBridge.instance;
     await bridge.importPlugin('chart-pagination.js', '''
+// @baka-provider 2
 let calls=[];
-module.exports={platform:'ChartPaginationFixture',
-getTopListDetail:async(item,page)=>{
-  if(item.providerToken!=='keep') throw Error('lost provider metadata');
-  if(!Number.isInteger(page)||page<1) throw Error('missing page');
-  calls.push(page);
-  if(item.id==='legacy') return {musicList:[{id:'legacy',title:'Legacy song'}]};
-  if(item.id==='empty') return {isEnd:true,musicList:[]};
-  if(page>5) throw Error('requested past final page');
-  return {isEnd:page===5,sheetItem:{title:'TOP500',worksNum:500},
-    musicList:Array.from({length:100},(_,i)=>({id:(page-1)*100+i,
-      title:'Song '+((page-1)*100+i),providerToken:item.providerToken}))};
-},
-getMusicSheetInfo:async(item,page)=>({musicList:[{id:page,title:'Sheet song'}]}),
-search:async()=>({isEnd:true,data:calls.map((page,i)=>({id:i,page}))}),
-getTopLists:async()=>{calls=[];return []}
-};
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.chart.pagination',sourceId:'chart.v1',name:'ChartPaginationFixture',author:'Fixture author',version:'2.0.0',supportedSearchType:['music'],capabilities:['collections.members','search','discovery.charts']},handlers:{
+collections:{members:async({entity:item,cursor})=>{
+ const page=cursor==null?1:Number(cursor.slice('page-'.length));
+ if(item.type!=='chart')return {items:[{id:page,title:'Sheet song'}],nextCursor:'page-'+(page+1)};
+ if(item.providerToken!=='keep')throw Error('lost provider metadata');calls.push(page);
+ if(item.id==='single')return {items:[{id:'single',title:'Single song'}],nextCursor:null};
+ if(item.id==='empty')return {items:[],nextCursor:null};
+ if(page>5)throw Error('requested past final page');
+ return {items:Array.from({length:100},(_,i)=>({id:(page-1)*100+i,title:'Song '+((page-1)*100+i),providerToken:item.providerToken})),nextCursor:page===5?null:'page-'+(page+1),entity:{title:'TOP500',worksNum:500},total:500};
+}},
+search:async()=>({items:calls.map((page,i)=>({id:i,page})),nextCursor:null}),
+discovery:{charts:async()=>{calls=[];return {items:[],nextCursor:null};}}
+}};
 ''');
     discovery = PluginDiscovery(bridge);
   });
@@ -44,13 +42,15 @@ getTopLists:async()=>{calls=[];return []}
     'chart pages preserve metadata, rank order and explicit completion',
     () async {
       var entity = chart;
+      String? cursor;
       final ids = <Object?>[];
       for (var page = 1; page <= 5; page++) {
-        final result = await discovery.collection(entity, page);
+        final result = await discovery.collection(entity, cursor);
         entity = result.$1;
+        cursor = result.$4;
         expect(entity.title, 'TOP500');
         expect(entity.trackCount, 500);
-        expect(entity.raw['_discoveryTopList'], isTrue);
+        expect(entity.raw['type'], 'chart');
         expect(result.$2, hasLength(100));
         expect(result.$2.first.raw['providerToken'], 'keep');
         expect(result.$3, page == 5);
@@ -61,17 +61,17 @@ getTopLists:async()=>{calls=[];return []}
   );
 
   test(
-    'legacy charts default to complete without changing sheet pagination',
+    'single-page charts complete without changing sheet pagination',
     () async {
       MusicEntity variant(String id) => MusicEntity(
         platform: chart.platform,
         kind: chart.kind,
         raw: {...chart.raw, 'id': id},
       );
-      final result = await discovery.collection(variant('legacy'), 1);
-      expect(result.$2.single.id, 'legacy');
+      final result = await discovery.collection(variant('single'), null);
+      expect(result.$2.single.id, 'single');
       expect(result.$3, isTrue);
-      final empty = await discovery.collection(variant('empty'), 1);
+      final empty = await discovery.collection(variant('empty'), null);
       expect(empty.$2, isEmpty);
       expect(empty.$3, isTrue);
       final sheet = MusicEntity(
@@ -79,7 +79,7 @@ getTopLists:async()=>{calls=[];return []}
         kind: SearchKind.sheet,
         raw: const {'id': 'sheet'},
       );
-      final sheetPage = await discovery.collection(sheet, 2);
+      final sheetPage = await discovery.collection(sheet, 'page-2');
       expect(sheetPage.$2.single.id, 2);
       expect(sheetPage.$3, isFalse);
     },
@@ -92,7 +92,11 @@ getTopLists:async()=>{calls=[];return []}
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.runAsync(
-      () => RustBridge.instance.callEntry(chart.platform, 'getTopLists', []),
+      () => RustBridge.instance.callProviderCapability(
+        chart.platform,
+        'discovery.charts',
+        {'cursor': null, 'limit': 30},
+      ),
     );
     CollectionView view() =>
         tester.widget<CollectionView>(find.byType(CollectionView));
@@ -130,7 +134,7 @@ getTopLists:async()=>{calls=[];return []}
     position.jumpTo(position.maxScrollExtent);
     await tester.pump(const Duration(milliseconds: 100));
     final calls = await tester.runAsync(
-      () => discovery.search(chart.platform, '', SearchKind.music, 1),
+      () => discovery.search(chart.platform, '', SearchKind.music, null),
     );
     expect(calls!.items.map((item) => item['page']), [1, 2, 3, 4, 5]);
     expect(tester.takeException(), isNull);

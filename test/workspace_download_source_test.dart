@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -27,13 +29,21 @@ void main() {
       await policy.restoreLocalOnly();
       plugins.dispose();
     });
-    await bridge.importPlugin('task-source.js', '''
-const axios=require('axios');
-module.exports={platform:'Task Sources',getMediaSource:async(track,q)=>{
-  try { return {url:(await axios.get(track.api)).data,quality:q}; }
-  catch(e) { await axios.get(track.backup);throw e; }
-}};
-''', kind: 'native');
+    await bridge.importPlugin(
+      'task-source.js',
+      v2Fixture(
+        id: 'fixture.tasksources',
+        name: 'Task Sources',
+        capabilities: ['media.resolve'],
+        metadata: {
+          'supportedQualities': ['128k', '320k', 'flac'],
+        },
+        handlers: """media: {resolve: async ({entity: track, quality}, sdk) => {
+        try { return {url: (await sdk.http.request({url: track.api, responseType: 'text'})).body, quality}; }
+        catch(e) { await sdk.http.request({url: track.backup}); throw e; }
+      }}""",
+      ),
+    );
     final directory = await Directory.systemTemp.createTemp(
       'baka-task-source-',
     );
@@ -114,7 +124,7 @@ module.exports={platform:'Task Sources',getMediaSource:async(track,q)=>{
     expect(
       service.enqueue(
         Track(
-          platform: 'Task Sources',
+          platform: 'fixture.tasksources',
           id: 1,
           title: 'Song',
           raw: {'api': '$base/source', 'backup': '$base/backup'},

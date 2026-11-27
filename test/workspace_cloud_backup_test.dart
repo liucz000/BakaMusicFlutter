@@ -1,3 +1,5 @@
+import 'support/v2_fixture.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -39,7 +41,13 @@ void main() {
     var requests = 0;
     server.listen((request) async {
       requests++;
-      request.response.write("module.exports={platform:'Restored fixture'};");
+      request.response.write(
+        v2Fixture(
+          id: 'fixture.restored',
+          capabilities: ['auth.status'],
+          handlers: 'auth:{status:()=>({})}',
+        ),
+      );
       await request.response.close();
     });
     final url = 'http://127.0.0.1:${server.port}/plugin.js';
@@ -52,11 +60,7 @@ void main() {
       await db.close();
       await directory.delete(recursive: true);
     });
-    final source = {
-      'pluginHash': 'fixture',
-      'platform': 'fixture',
-      'input': 'https://fixture/list',
-    };
+    final source = {'providerId': 'fixture', 'input': 'https://fixture/list'};
     final sourceKey = jsonEncode(['fixture', 'https://fixture/list']);
     final payload = createBackupPayload(
       [
@@ -77,7 +81,7 @@ void main() {
           'importOwnership': [
             {
               'platform': 'fixture',
-              'id': '1',
+              'id': 1,
               'manual': false,
               'sourceKeys': [sourceKey],
             },
@@ -160,7 +164,7 @@ void main() {
       (await db.query(
             'favorites',
             where: 'track_key = ?',
-            whereArgs: ['1'],
+            whereArgs: ['["music",1]'],
           )).single['track_json']
           as String,
     );
