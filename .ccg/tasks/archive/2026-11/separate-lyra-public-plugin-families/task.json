@@ -1,0 +1,12 @@
+{
+  "id": "separate-lyra-public-plugin-families",
+  "title": "Restore independent LyraMesh and public V1/V2 plugin families",
+  "status": "completed",
+  "complexity": "L+",
+  "risk": "high",
+  "domain": "plugins",
+  "currentPhase": "completed",
+  "nextAction": "All three main branches pushed; production deployment not performed",
+  "createdAt": "2026-11-27T20:58:38.778637+08:00",
+  "branch": "main"
+}
