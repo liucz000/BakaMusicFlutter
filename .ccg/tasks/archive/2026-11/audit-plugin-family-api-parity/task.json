@@ -1,0 +1,12 @@
+{
+  "branch": "main",
+  "title": "Audit independent internal/public plugin API parity against own legacy sources",
+  "domain": "plugins",
+  "createdAt": "2026-11-27T17:24:35.5526534Z",
+  "complexity": "L",
+  "currentPhase": "completed",
+  "nextAction": "Diagnosis committed as 27059e7; plugin repair and deployment not performed",
+  "status": "completed",
+  "risk": "low",
+  "id": "audit-plugin-family-api-parity"
+}
