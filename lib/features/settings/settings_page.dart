@@ -391,12 +391,14 @@ class _SettingsPageState extends State<SettingsPage> {
       final payload = await LibraryService.instance.exportBackup(
         plugins: [
           for (final p in RustBridge.instance.installedPlugins)
-            if (p['srcUrl']!.isNotEmpty)
+            if (p['srcUrl'] case final srcUrl? when srcUrl.isNotEmpty)
               BackupPlugin(
-                srcUrl: p['srcUrl']!,
+                srcUrl: srcUrl,
                 version:
-                    RustBridge.instance.pluginFor(p['platform']!)?.version ??
-                    '',
+                    RustBridge.instance
+                        .installedPluginInfo(p['id']!)
+                        ?.version ??
+                    '0.0.0',
               ),
         ],
       );
