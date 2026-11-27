@@ -109,6 +109,23 @@ create 分支为了判断字节上限执行 `envelope.to_string().len()`，临�
 - **在线歌词传输/解码共享。** 预热、播放器页、蓝牙和桌面歌词都会调用 `lib/rust/bridge.dart:2099`。Rust 已有共享请求和 32 项成功缓存，不能重复宣称节省 HTTP/算法执行。剩余可能是多消费者各自的 isolate、完整 JSON 传输和 Dart 行/词构造。先测次数与字节；完整 track、来源、permit/scope、token、engine 和插件上下文都必须进入键。LyricText 的嵌套 List 可变，不能直接共享；本地 sidecar 必须每次新读。
 - **position JSON FFI 与通知按钮分配。** 每次 position 有两个同步 JSON 传输，typed/combined transport 涉及 ABI、导出和事件顺序，优先级低于局部优化。通知按钮可按播放/收藏/歌词/语言状态复用，但必须继续原有状态发布时间。先测每秒分配和 CPU，不节流位置通知。
 
+## 2026-11-28 实施结果
+
+本轮按上述顺序实施了 8 项优化，保留原有显示、搜索 Unicode 折叠、播放队列、歌词选择、备份格式/限制/错误、插件权限、历史持久化和统计更新语义：
+
+1. 歌单封面已有明确非空值或曲目数为零时跳过备用成员查询；其余歌单继续使用原分页和顺序。
+2. 大备份创建与解析通过 isolate worker 执行，Settings 导入/导出和云恢复接入异步入口；同步 API 保留给小型直接调用。
+3. 本地歌单以完整成员版本、语言和查询建立有界显示视图缓存；详情/排序保留 Dart 预小写，播放队列保留原 trim-only 匹配，并在成员、来源、元数据、语言变化时失效。
+4. 歌词探测按页面 generation 退休排队任务，实际读取完成前保留并发槽位；成功结果保留有界 LRU，点击选择仍独立读取。
+5. Rust 备份大小检查改用受限计数 writer，创建 FFI 返回复用最终编码，未放宽原始字符串和规范化字节限制。
+6. 插件能力检查在短锁内借用已验证清单，公开清单快照仍独立复制，未跨 await 持锁。
+7. 预取判重先用借用字段生成与旧实现相同顺序的 key，变化后才构造拥有型请求。
+8. 历史 revision 与听歌统计 revision 分离；时长落库继续刷新统计，只有真正的历史变更刷新最近播放。
+
+宿主验证：备份/库/大数据回归 **76 passed / 1 optional skipped**；本地歌单与首页 **56 passed / 1 optional skipped**；搜索与歌词 **37 passed**。Rust backup **8 passed**、V2 host **7 passed**、FFI allocation/codec **4 passed**、prefetch performance **2 passed**。重点分配测量为：备份创建请求分配 `41,953,744 → 29,369,245 B`，备份解析 `12,583,980 → 510 B`，重复预取 tick `16,779,662 → 12,583,286 B`；这些是 warmed Rust requested bytes，不是 RSS、设备帧率或功耗。
+
+本轮未安装 APK，未取得 Android/iOS 真机音频、帧率、峰值内存或功耗证据；这些仍需设备验证。外部 Claude 审查按机器级禁用要求未调用，已完成本地代码审查和 Rust/Flutter 回归。
+
 ## 已有保护与本轮验证
 
 不重复列为待办：显示尺寸图片解码、72 项/24 MiB 封面 LRU、保留 tab、懒 sliver、当前曲目定位缓存、歌词字形纹理/快照复用、共享 header 测量、唱片架可见范围、PCM 转换、FLAC scratch、集合借用及队列位置快路径。历史详情见根目录 `PERFORMANCE_REVIEW.md` 和 `BUG_PERFORMANCE_AUDIT.md`。
