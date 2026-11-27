@@ -80,14 +80,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        tester.getCenter(find.byTooltip('插件网络设置')).dx,
+        tester.getCenter(find.byTooltip('插件联网设置')).dx,
         lessThan(tester.getCenter(find.byTooltip('批量管理')).dx),
       );
       expect(
         tester.getCenter(find.byTooltip('批量管理')).dx,
         lessThan(tester.getCenter(find.byTooltip('添加插件')).dx),
       );
-      await tester.tap(find.byTooltip('插件网络设置'));
+      await tester.tap(find.byTooltip('插件联网设置'));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('媒体地址探测'), findsOneWidget);
@@ -133,7 +133,7 @@ void main() {
       await tester.ensureVisible(find.text('取消'));
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('插件网络设置'));
+      await tester.tap(find.byTooltip('插件联网设置'));
       await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
