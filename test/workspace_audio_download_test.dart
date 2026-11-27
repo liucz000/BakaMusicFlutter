@@ -300,6 +300,20 @@ void main() {
           expect(coverRequests, 2);
           expect(resolver.calls, 1);
         }
+        final part = File(createDownloadPartPath(paused.filePath, paused.id));
+        final publication = File('${part.path}.publication.json');
+        expect(await publication.exists(), false);
+        expect(await File('${part.path}.resume.json').exists(), false);
+        if (phase == 'body') {
+          // An explicit discard must respect Rust's ambiguous-proof decision;
+          // the Dart adapter must not delete the same audio part afterwards.
+          await part.writeAsString('preserve ambiguous partial');
+          await publication.writeAsString('{invalid');
+          await service.cancel(complete.id, deletePartial: true);
+          expect(await part.readAsString(), 'preserve ambiguous partial');
+          expect(await publication.readAsString(), '{invalid');
+          expect(await File(complete.filePath).readAsBytes(), payload);
+        }
       },
     );
   }

@@ -1005,14 +1005,17 @@ class DownloadService {
     }
     await _runs[taskId];
     if (!_runs.containsKey(taskId)) await _event(task, 'drained');
+    if (deletePartial) await _control('discardPartials', taskId);
     if (deletePartial && task.filePath.isNotEmpty) {
       final partialPaths = <String>{
-        createDownloadPartPath(task.filePath, task.id),
-        iosBackgroundDownloadStagingPath(
-          basePath: task.filePath,
-          taskId: task.id,
-          generation: task.generation,
-        ),
+        // Rust validates audio artifact ownership, including ambiguous proofs.
+        if (task.isVideo) createDownloadPartPath(task.filePath, task.id),
+        if (Platform.isIOS)
+          iosBackgroundDownloadStagingPath(
+            basePath: task.filePath,
+            taskId: task.id,
+            generation: task.generation,
+          ),
       };
       for (final path in partialPaths) {
         final part = File(path);

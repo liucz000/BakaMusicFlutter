@@ -147,3 +147,7 @@ Developer tutorials and the installable skill live in the sibling `baka-plugin-d
 ## Versioned application identity storage
 
 Keep one flat canonical entity identity at durable boundaries. Collection SQL ownership and imported remote metadata ownership are distinct; validate aliases only within their modeled boundary. Retain complete pre-upgrade recovery rows, and prove rollback/retry plus typed duplicate coalescing. Android system SQLite can predate column-rename support: preserve rowids, schema objects and AUTOINCREMENT high-water marks when rebuilding tables. Never rewrite opaque nested provider metadata. Current preferences block legacy fallback even when malformed or explicitly default.
+
+## Download receipt retirement
+
+Treat the accepted native ledger checkpoint as the handoff from publication recovery to cleanup. Persist cleanup intent in the accepting transaction and delete files only after COMMIT; test a real deferred-COMMIT failure. Keep the final ownership proof until dependent deletions succeed. Tags/conversion invalidate byte fingerprints as cleanup authority. Explicit discard requires drained writers and generation fencing; Flutter must not bypass a native decision to preserve an ambiguous proof.

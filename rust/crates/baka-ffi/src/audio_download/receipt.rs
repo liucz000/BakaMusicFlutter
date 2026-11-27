@@ -19,6 +19,24 @@ pub(super) fn path(part: &Path) -> PathBuf {
     name.push(".publication.json");
     PathBuf::from(name)
 }
+/// Once the ledger owns the published result, only the durable task identity and
+/// original destination establish sidecar ownership. Tags and later conversion
+/// may have changed or moved the published audio, so do not inspect its bytes.
+pub(super) fn cleanup_destination(bytes: &[u8], part: &Path, task_id: &str) -> Option<PathBuf> {
+    let receipt: Receipt = serde_json::from_slice(bytes).ok()?;
+    let parent = part.parent()?;
+    let representation = receipt.owner.strip_prefix(task_id)?.strip_prefix(':')?;
+    (receipt.version == 1
+        && !representation.is_empty()
+        && part.is_absolute()
+        && receipt.destination.is_absolute()
+        && receipt.result.is_absolute()
+        && receipt.destination.parent() == Some(parent)
+        && receipt.result.parent() == Some(parent)
+        && receipt.result != part
+        && super::cleanup::matches_part(&receipt.destination, part, task_id))
+    .then_some(receipt.destination)
+}
 pub(super) fn fingerprint(
     path: &Path,
     check: impl Fn() -> Result<(), String>,

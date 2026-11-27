@@ -1,0 +1,29 @@
+{
+  "id": "fix-download-sidecar-lifecycle",
+  "title": "下载恢复凭据持久交接与自动清理",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "high",
+  "domain": "native-download",
+  "currentPhase": "completed",
+  "nextAction": "No further implementation; archive included with the atomic feature commit. Device acceptance remains separate.",
+  "createdAt": "2026-11-27T22:22:33Z",
+  "branch": "main",
+  "baselineTree": "990f3d595337895332eb815f1bf2cccdf0e9ff82",
+  "gitRecoveredAtCommit": "ee0419caf8be51e1addac8f910a3923b30177bc5",
+  "completedAt": "2026-11-27T22:50:33.856668+00:00",
+  "validation": {
+    "cleanupRustPassed": 27,
+    "newCleanupRegressions": 23,
+    "flutterDownloadPassed": 51,
+    "dartErrors": 0,
+    "dartWarnings": 0,
+    "dartExistingInfos": 17,
+    "fullRust": {
+      "passed": 482,
+      "ignored": 17,
+      "unrelatedFailure": "lx_v2_migration::tests::lexical_api_bindings_and_announcements_preserve_original_initialization"
+    },
+    "deviceVerified": false
+  }
+}

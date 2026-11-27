@@ -92,6 +92,7 @@ pub(crate) fn open(path: &str) -> Result<Connection, String> {
       CREATE TABLE IF NOT EXISTS dl2_events (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS dl2_legacy (run TEXT NOT NULL, legacy TEXT NOT NULL, original TEXT NOT NULL, job TEXT, PRIMARY KEY(run,legacy));
       CREATE TABLE IF NOT EXISTS dl2_blocks (key TEXT PRIMARY KEY, revision TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS dl2_artifact_cleanup (task_id TEXT PRIMARY KEY, destinations TEXT NOT NULL, discard INTEGER NOT NULL, generation TEXT NOT NULL);
     ").map_err(|e| e.to_string())?;
     {
         let tx = connection.transaction().map_err(|e| e.to_string())?;

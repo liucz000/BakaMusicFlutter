@@ -1,4 +1,5 @@
 //! Task-owned resumable audio HTTP. Flutter polls state; media bytes remain native.
+pub(crate) mod cleanup;
 mod integrity;
 mod receipt;
 mod resume;

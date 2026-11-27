@@ -14,6 +14,9 @@
 //! source; callers must retain that source. beginRestore closes the barrier,
 //! restore asserts all old platform writers have drained, fences active jobs and
 //! opens it. resume requeues suspended work without resetting retry budgets.
+mod cleanup;
+#[cfg(test)]
+mod cleanup_tests;
 use crate::download_store;
 use baka_core::download::{DownloadRequestKind, JobId, ResourceIdentity};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -310,6 +313,7 @@ pub(crate) fn command(envelope: Value) -> Result<Value, String> {
                     save(&tx, &job)?;
                 }
             }
+            cleanup::seed_restored(&tx)?;
             json!({"restoreReady":true})
         }
         "configure" => {
@@ -360,6 +364,15 @@ pub(crate) fn command(envelope: Value) -> Result<Value, String> {
             }
         }
         "event" => event(&tx, cmd)?,
+        "discardPartials" => {
+            let job = load(&tx, string(cmd, "taskId")?)?;
+            if string(cmd, "expectedRevision")? != string(&job, "revision")? {
+                return Err("revision_conflict".into());
+            }
+            cleanup::require_drained(&job)?;
+            cleanup::schedule(&tx, &job, None, true)?;
+            json!({"job":job})
+        }
         "retry" | "resume" | "recheck" | "cancel" | "remove" | "suspend" => {
             let mut job = load(&tx, string(cmd, "taskId")?)?;
             if string(cmd, "expectedRevision")? != string(&job, "revision")? {
@@ -404,6 +417,7 @@ pub(crate) fn command(envelope: Value) -> Result<Value, String> {
             bump(&mut job, "revision")?;
             job["operationSeq"] = "0".into();
             if op == "remove" {
+                cleanup::schedule(&tx, &job, None, true)?;
                 tx.execute("DELETE FROM dl2_jobs WHERE id=?", [string(&job, "taskId")?])
                     .map_err(err)?;
                 json!({"removed":job["taskId"]})
@@ -476,6 +490,13 @@ pub(crate) fn command(envelope: Value) -> Result<Value, String> {
             .map_err(err)?
             .remove(path);
     }
+    if matches!(op, "restore" | "remove" | "discardPartials" | "close")
+        || (op == "event"
+            && out["accepted"] == true
+            && (cmd["patch"]["transferComplete"] == true || cmd["phase"] == "drained"))
+    {
+        cleanup::flush(connection);
+    }
     if op == "close" {
         stores.remove(path);
     }
@@ -529,6 +550,7 @@ fn event(tx: &Transaction<'_>, cmd: &Value) -> Result<Value, String> {
     {
         return Ok(json!({"accepted":false,"stale":true}));
     }
+    let previous = job.clone();
     let old_phase = string(&job, "phase")?;
     let phase = string(cmd, "phase")?;
     if !matches!(
@@ -627,6 +649,9 @@ fn event(tx: &Transaction<'_>, cmd: &Value) -> Result<Value, String> {
     }
     bump(&mut job, "revision")?;
     save(tx, &job)?;
+    if cmd["patch"]["transferComplete"] == true {
+        cleanup::schedule(tx, &job, Some(&previous), false)?;
+    }
     tx.execute(
         "INSERT INTO dl2_events VALUES (?,?)",
         params![event_id, payload],

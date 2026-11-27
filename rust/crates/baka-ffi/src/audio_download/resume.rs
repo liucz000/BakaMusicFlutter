@@ -37,6 +37,17 @@ pub(super) fn path(part: &Path) -> PathBuf {
     name.push(".resume.json");
     PathBuf::from(name)
 }
+pub(super) fn cleanup_owned(bytes: &[u8], task_id: &str) -> bool {
+    let Ok(value) = serde_json::from_slice::<Manifest>(bytes) else {
+        return false;
+    };
+    let mut headers = HeaderMap::new();
+    let Ok(etag) = HeaderValue::from_str(&value.etag) else {
+        return false;
+    };
+    headers.insert("etag", etag);
+    value.version == 1 && value.owner == digest(task_id) && strong_etag(&headers).is_some()
+}
 pub(super) fn strong_etag(headers: &HeaderMap) -> Option<String> {
     let value = headers.get("etag")?.to_str().ok()?;
     (value.starts_with('"')
