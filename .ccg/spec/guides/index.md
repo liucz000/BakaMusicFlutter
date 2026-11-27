@@ -103,3 +103,13 @@ Public cc.baka.* and internal lyra.mesh.* providers may share sourceId catalog p
 ## User-confirmed plugin upgrade recovery
 
 Do not execute provider identity conversion merely because a new package imports or restores. Keep retired installations visible and stopped until the user selects a successor; persist the selected destination before crossing library/download/preferences stores so interrupted retries cannot split ownership. Prove typed business identity before coalescing SQLite unique rows, preserve all originals (including reused rowids), and drain/suppress old queue persistence while rewriting both native active and inactive drafts. Source-to-source LX adaptation remains a V2 artifact: initialize it in an observed revocable host before retiring enabled originals; disabled originals compile without executing, then refresh source/quality metadata on explicit enable. Preserve the original install identity across same-format remote updates.
+
+## Plugin display metadata and binding-policy upgrades
+
+Keep LX original display versions separate from validated runtime semantic
+versions. Narrowing binding eligibility must retire known formerly valid saved
+selections before native activation; do not discard the entire installed registry
+or suppress validation of arbitrary unknown bindings. Source selection opened
+from an overflow menu must wait for that menu to close. Secondary plugin pages
+paint the shared wallpaper themselves, with transparent scaffold layers and
+stable ancestry so cosmetic toggles retain selection and scroll state.

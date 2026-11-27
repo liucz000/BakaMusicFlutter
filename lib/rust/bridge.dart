@@ -578,6 +578,13 @@ class RustBridge {
               Map<String, Object?>.from(value as Map),
             ),
           )
+          // Older application versions admitted providers outside the LX set.
+          // Retire their bindings while preserving every installed package.
+          .where(
+            (binding) =>
+                binding.providerId != 'cc.baka.am' &&
+                binding.providerId != 'cc.baka.bilibili',
+          )
           .toList();
       final restored = await _activate(
         list,
@@ -2187,6 +2194,34 @@ class PluginCatalogItem {
   int get apiVersion => 2;
   String get author => contractManifest.author;
   String get version => contractManifest.version;
+
+  /// LX display versions need not satisfy the V2 runtime's semantic version rule.
+  String get displayVersion {
+    final conversion = manifest['conversion'];
+    if (conversion is Map && conversion['format'] == 'lx-to-v2') {
+      final original = conversion['originalVersion'];
+      if (original is String && original.trim().isNotEmpty) {
+        return original.trim();
+      }
+    }
+    return version;
+  }
+
+  List<String> get displaySourceNames => [?sourceId, ...sources]
+      .map((source) {
+        return switch (source) {
+          'wy.v1' => 'WY',
+          'qq.v1' || 'tx.v1' => 'QQ',
+          'kg.v1' => 'KG',
+          'kw.v1' => 'KW',
+          'mg.v1' => 'MG',
+          'am.v1' => 'AM',
+          'bilibili.v1' => 'BILIBILI',
+          _ => source,
+        };
+      })
+      .toSet()
+      .toList();
   String? get sourceId => contractManifest.sourceId;
   List<String> get sources => contractManifest.sources;
   List<String> get capabilities => contractManifest.capabilities;

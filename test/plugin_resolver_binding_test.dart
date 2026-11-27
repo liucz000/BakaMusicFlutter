@@ -139,6 +139,55 @@ void main() {
     );
     expect(bridge.resolverBindings, isEmpty);
     expect(bridge.pluginFor('cc.baka.qq')?.id, 'cc.baka.qq');
+
+    // Restore an upgrade-era registry that could bind AM/Bilibili. Its stale
+    // selections must not prevent otherwise valid packages/bindings restoring.
+    for (final platform in ['am', 'bilibili']) {
+      await bridge.importPlugin(
+        '$platform.js',
+        _package(
+          'cc.baka.$platform',
+          'provider',
+          "{search:()=>({items:[],nextCursor:null}),media:{prepare:()=>({}),resolve:()=>({url:'https://example.test/native.mp3'})}}",
+          protocol: '$platform.v1',
+        ),
+      );
+      await bridge.importPlugin(
+        '$platform-resolver.js',
+        _package(
+          'test.$platform',
+          'resolver',
+          "{media:{resolve:()=>({url:'https://example.test/external.mp3'})}}",
+          protocol: '$platform.v1',
+        ),
+      );
+      await expectLater(
+        bridge.bindResolver('cc.baka.$platform', 'test.$platform'),
+        throwsStateError,
+      );
+    }
+    await bridge.bindResolver('cc.baka.qq', 'test.second');
+    final upgradeRegistry =
+        jsonDecode(prefs.getString('plugins.registry.v2')!) as Map;
+    (upgradeRegistry['bindings'] as List).addAll([
+      for (final platform in ['am', 'bilibili'])
+        {'providerId': 'cc.baka.$platform', 'resolverId': 'test.$platform'},
+    ]);
+    await prefs.setString('plugins.registry.v2', jsonEncode(upgradeRegistry));
+    await bridge.restorePlugins();
+    expect(bridge.startupPluginError, isNull);
+    expect(bridge.resolverBindings.map((binding) => binding.providerId), [
+      'cc.baka.qq',
+    ]);
+    for (final platform in ['am', 'bilibili']) {
+      expect(bridge.pluginFor('cc.baka.$platform'), isNotNull);
+      expect(bridge.pluginFor('test.$platform'), isNotNull);
+    }
+    final restoredRegistry =
+        jsonDecode(prefs.getString('plugins.registry.v2')!) as Map;
+    expect(restoredRegistry['bindings'], [
+      {'providerId': 'cc.baka.qq', 'resolverId': 'test.second'},
+    ]);
   });
 }
 

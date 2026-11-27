@@ -1444,6 +1444,16 @@ const english = <String, String>{
   "请选择需要升级的 LX解析。": "Choose the LX resolver to upgrade.",
   "暂时无法升级此 LX解析，请重试或添加更新版本。": "This LX resolver could not be upgraded. Retry or add an updated version.",
   "部分歌曲的记录无法确认对应关系，已保留原有插件和记录，请检查备份后重试。": "Some song records could not be matched. The old plugin and records are preserved. Check your backup, then retry.",
+  "你的音乐来源": "Your music sources",
+  "添加音乐来源，选择喜欢的播放解析。": "Add music sources and choose how to play.",
+  "为已有音乐来源提供播放解析，可在音乐插件中选择。": "Playback resolvers for your music sources. Choose one in a music plugin.",
+  "搜索歌曲、浏览歌单，从这里开始。": "Search songs and explore playlists.",
+  "启用 {0}": "Enable {0}",
+  "使用插件自带音源": "Use the plugin’s own source",
+  "插件联网设置": "Plugin network settings",
+  "为已有的音乐来源添加播放解析": "Add playback resolvers for your music sources",
+  "已移除 {0} 个插件": "Removed {0} plugins",
+  "更新：成功 {0}，失败 {1}，跳过 {2}": "Update: {0} succeeded, {1} failed, {2} skipped",
 };
 const traditionalChinese = <String, String>{
   "来源暂不可用，请检查插件后重试": "來源暫時無法使用，請檢查插件後重試",
@@ -2826,4 +2836,14 @@ const traditionalChinese = <String, String>{
   "暂时无法升级此 LX解析，请重试或添加更新版本。": "暫時無法升級此 LX解析，請重試或新增更新版本。",
   "部分歌曲的记录无法确认对应关系，已保留原有插件和记录，请检查备份后重试。":
       "部分歌曲的記錄無法確認對應關係，已保留原有插件和記錄，請檢查備份後重試。",
+  "你的音乐来源": "你的音樂來源",
+  "添加音乐来源，选择喜欢的播放解析。": "加入音樂來源，選擇喜歡的播放解析。",
+  "为已有音乐来源提供播放解析，可在音乐插件中选择。": "為現有音樂來源提供播放解析，可在音樂外掛中選擇。",
+  "搜索歌曲、浏览歌单，从这里开始。": "搜尋歌曲、瀏覽歌單，從這裡開始。",
+  "启用 {0}": "啟用 {0}",
+  "使用插件自带音源": "使用外掛自帶音源",
+  "插件联网设置": "外掛連線設定",
+  "为已有的音乐来源添加播放解析": "為現有的音樂來源加入播放解析",
+  "已移除 {0} 个插件": "已移除 {0} 個外掛",
+  "更新：成功 {0}，失败 {1}，跳过 {2}": "更新：成功 {0}，失敗 {1}，略過 {2}",
 };

@@ -186,6 +186,25 @@ mod tests {
  });
  await send(EVENT_NAMES.inited,{sources:{tx:{type:'music',actions:['musicUrl'],qualitys:['128k','flac']}}});
 })();"#;
+    #[test]
+    fn lx_display_version_is_retained_without_weakening_runtime_semver() {
+        for version in ["v3.2 beta", "2026-11-28", "3.2.1"] {
+            let original = format!("\u{feff}  {}", ORIGINAL.replace("3.2.1", version));
+            let (_, manifest) = generated(
+                &json!({"source":original,"id":"version-fixture"}),
+                vec!["qq.v1".into()],
+                vec![],
+            )
+            .unwrap();
+            assert_eq!(manifest["conversion"]["originalVersion"], version);
+            assert_eq!(
+                manifest["version"],
+                if version == "3.2.1" { "3.2.1" } else { "1.0.0" }
+            );
+            baka_core::plugin_contract::PackageManifest::from_value(manifest).unwrap();
+        }
+    }
+
     #[tokio::test]
     async fn converts_unchanged_source_and_executes_in_actual_v2_host() {
         let request = json!({"source":ORIGINAL,"id":"old-installed-id"});

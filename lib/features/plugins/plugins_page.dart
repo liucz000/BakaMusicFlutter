@@ -10,6 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../rust/bridge.dart';
+import '../../ui/wallpaper/theme_wallpaper.dart';
+import '../../ui/wallpaper/wallpaper_settings.dart';
 import '../../widgets/baka_menu.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
@@ -19,7 +21,8 @@ import '../../services/external_document_inbox.dart';
 import '../../plugins/plugin_import_content.dart';
 
 class PluginsPage extends StatefulWidget {
-  const PluginsPage({super.key});
+  const PluginsPage({super.key, this.wallpaperSettings});
+  final WallpaperSettings? wallpaperSettings;
   @override
   State<PluginsPage> createState() => _PluginsPageState();
 }
@@ -345,6 +348,9 @@ class _PluginsPageState extends State<PluginsPage> {
       if (!mounted) return;
       _selected.clear();
       _batchMessage = tr('已删除 {0} 个插件', [items.length]);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr('已移除 {0} 个插件', [items.length]))),
+      );
     });
   }
 
@@ -385,110 +391,74 @@ class _PluginsPageState extends State<PluginsPage> {
         if (skipped > 0) tr('没有在线地址的本地插件已跳过。'),
         ...failures,
       ].join('\n');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr('更新：成功 {0}，失败 {1}，跳过 {2}', [
+              succeeded,
+              failures.length,
+              skipped,
+            ]),
+          ),
+        ),
+      );
     });
   }
 
-  Widget _batchControls(List<Map<String, String>> visible) {
-    final ids = visible.map((item) => item['id']!).toSet();
-    final allSelected = ids.isNotEmpty && ids.every(_selected.contains);
-    final someSelected = ids.any(_selected.contains);
-    final locked = _busy || _reordering;
-    void toggleAll() => setState(() {
-      if (allSelected) {
-        _selected.removeAll(ids);
-      } else {
-        _selected.addAll(ids);
-      }
-    });
-    final controls = <Widget>[
-      Semantics(
-        checked: allSelected,
-        child: TextButton(
-          key: const ValueKey('plugin-batch-select-all'),
-          onPressed: locked || ids.isEmpty ? null : toggleAll,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IgnorePointer(
-                child: ExcludeSemantics(
-                  child: MiuixCheckbox(
-                    value: allSelected
-                        ? true
-                        : someSelected
-                        ? null
-                        : false,
-                    enabled: !locked && ids.isNotEmpty,
-                    onChanged: (_) {},
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(tr('全选')),
-            ],
+  Widget _batchControls() => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            key: const ValueKey('plugin-batch-update'),
+            onPressed: _busy || _selectedPlugins.isEmpty ? null : _batchUpdate,
+            icon: const Icon(Icons.update_rounded),
+            label: Text(tr('批量更新')),
           ),
         ),
-      ),
-      TextButton(
-        key: const ValueKey('plugin-batch-clear'),
-        onPressed: locked || _selected.isEmpty
+        const SizedBox(width: 12),
+        Expanded(
+          child: OutlinedButton.icon(
+            key: const ValueKey('plugin-batch-delete'),
+            onPressed: _busy || _selectedPlugins.isEmpty ? null : _batchRemove,
+            icon: const Icon(Icons.delete_outline),
+            label: Text(tr('批量删除')),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _selectAll(List<Map<String, String>> visible) {
+    final ids = visible.map((item) => item['id']!).toSet();
+    final all = ids.isNotEmpty && ids.every(_selected.contains);
+    return Semantics(
+      checked: all,
+      mixed: !all && ids.any(_selected.contains),
+      child: TextButton(
+        key: const ValueKey('plugin-batch-select-all'),
+        onPressed: _busy || ids.isEmpty
             ? null
-            : () => setState(_selected.clear),
-        child: Text(tr('清空选择')),
-      ),
-      OutlinedButton.icon(
-        key: const ValueKey('plugin-batch-update'),
-        onPressed: locked || _selectedPlugins.isEmpty ? null : _batchUpdate,
-        icon: const Icon(Icons.update_rounded),
-        label: Text(tr('批量更新')),
-      ),
-      OutlinedButton.icon(
-        key: const ValueKey('plugin-batch-delete'),
-        onPressed: locked || _selectedPlugins.isEmpty ? null : _batchRemove,
-        icon: const Icon(Icons.delete_outline),
-        label: Text(tr('批量删除')),
-      ),
-    ];
-    Widget row(List<Widget> items) => IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < items.length; i++) ...[
-            if (i > 0) const SizedBox(width: 8),
-            Expanded(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: items[i],
+            : () => setState(() {
+                if (all) {
+                  _selected.removeAll(ids);
+                } else {
+                  _selected.addAll(ids);
+                }
+              }),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IgnorePointer(
+              child: ExcludeSemantics(
+                child: MiuixCheckbox(value: all, onChanged: (_) {}),
               ),
             ),
+            const SizedBox(width: 6),
+            Text(tr('全选')),
           ],
-        ],
-      ),
-    );
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(tr('已选择 {0} 个插件', [_selectedPlugins.length])),
-          const SizedBox(height: 8),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final wide =
-                  constraints.maxWidth >=
-                  560 * MediaQuery.textScalerOf(context).scale(14) / 14;
-              return wide
-                  ? row(controls)
-                  : Column(
-                      children: [
-                        row(controls.sublist(0, 2)),
-                        const SizedBox(height: 8),
-                        row(controls.sublist(2)),
-                      ],
-                    );
-            },
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -718,46 +688,30 @@ class _PluginsPageState extends State<PluginsPage> {
     );
   }
 
-  Widget _resolverBindings() {
-    final providers = _bridge.pluginCatalog
-        .where((p) => p.supportsResolverBinding)
-        .toList();
-    if (providers.isEmpty) return const SizedBox.shrink();
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(18),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          for (final provider in providers)
-            ListTile(
-              title: Text(provider.displayName),
-              subtitle: Text(
-                _bridge.resolverFor(provider.id)?.displayName ?? tr('使用插件自带来源'),
-              ),
-              trailing: PopupMenuButton<String>(
-                enabled: !_busy,
-                tooltip: tr('选择LX解析'),
-                onSelected: (id) => _run(
-                  () =>
-                      _bridge.bindResolver(provider.id, id.isEmpty ? null : id),
-                ),
-                itemBuilder: (context) => [
-                  PopupMenuItem(value: '', child: Text(tr('使用插件自带来源'))),
-                  for (final resolver in _bridge.pluginCatalog.where(
-                    (p) =>
-                        p.kind == 'resolver' &&
-                        p.sources.contains(provider.sourceId),
-                  ))
-                    PopupMenuItem(
-                      value: resolver.id,
-                      child: Text(resolver.displayName),
-                    ),
-                ],
-              ),
+  Future<void> _chooseResolver(PluginCatalogItem provider) async {
+    if (_busy || _selecting) return;
+    final chosen = await showBakaChoices<String>(
+      context,
+      title: tr('选择LX解析'),
+      selected: _bridge.resolverFor(provider.id)?.id ?? '',
+      items: [
+        BakaMenuItem('', tr('使用插件自带音源'), icon: Icons.music_note_rounded),
+        for (final resolver in _bridge.pluginCatalog.where(
+          (p) => p.kind == 'resolver' && p.sources.contains(provider.sourceId),
+        ))
+          BakaMenuItem(
+            resolver.id,
+            resolver.displayName,
+            summary: resolver.displaySourceNames.join(' · '),
+            enabled: _bridge.installedPlugins.any(
+              (item) => item['id'] == resolver.id && item['enabled'] != 'false',
             ),
-        ],
-      ),
+          ),
+      ],
+    );
+    if (chosen == null || !mounted) return;
+    await _run(
+      () => _bridge.bindResolver(provider.id, chosen.isEmpty ? null : chosen),
     );
   }
 
@@ -797,16 +751,13 @@ class _PluginsPageState extends State<PluginsPage> {
     final isResolver = item['kind'] == 'resolver';
     final name = p?.displayName ?? item['name'] ?? id;
     return Container(
-      margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-      padding: const EdgeInsets.fromLTRB(16, 16, 12, 14),
+      margin: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.fromLTRB(0, 20, 0, 10),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(24),
-        // Keep decoration padding stable while the selected source is toggled.
-        border: Border.all(
-          color: isResolver && enabled
-              ? colors.primary.withValues(alpha: .45)
-              : Colors.transparent,
+        border: Border(
+          bottom: BorderSide(
+            color: colors.outlineVariant.withValues(alpha: .5),
+          ),
         ),
       ),
       child: Column(
@@ -838,26 +789,6 @@ class _PluginsPageState extends State<PluginsPage> {
                     ),
                   ),
                 ),
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: isResolver
-                      ? colors.tertiaryContainer
-                      : colors.primaryContainer,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(
-                  isResolver
-                      ? Icons.graphic_eq_rounded
-                      : Icons.extension_rounded,
-                  color: isResolver
-                      ? colors.onTertiaryContainer
-                      : colors.onPrimaryContainer,
-                  size: 23,
-                ),
-              ),
-              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -874,7 +805,8 @@ class _PluginsPageState extends State<PluginsPage> {
                     const SizedBox(height: 4),
                     Text(
                       [
-                        if (p?.version.isNotEmpty ?? false) p!.version,
+                        if (p?.displayVersion.isNotEmpty ?? false)
+                          p!.displayVersion,
                         if (p?.author.isNotEmpty ?? false) p!.author,
                         enabled ? tr("已启用") : tr("已停用"),
                       ].join(' · '),
@@ -888,16 +820,39 @@ class _PluginsPageState extends State<PluginsPage> {
                   ],
                 ),
               ),
-              Switch(
-                key: ValueKey('plugin-switch-$id'),
-                value: enabled,
-                onChanged:
-                    legacy || _busy || _selecting || _toggling.contains(id)
-                    ? null
-                    : (v) => _togglePlugin(id, v),
+              Semantics(
+                label: tr('启用 {0}', [name]),
+                child: Switch(
+                  key: ValueKey('plugin-switch-$id'),
+                  value: enabled,
+                  onChanged:
+                      legacy || _busy || _selecting || _toggling.contains(id)
+                      ? null
+                      : (v) => _togglePlugin(id, v),
+                ),
               ),
             ],
           ),
+          if (p?.supportsResolverBinding ?? false)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: ValueKey('plugin-resolver-${p!.id}'),
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(44, 44),
+                ),
+                onPressed: _busy || _selecting
+                    ? null
+                    : () => _chooseResolver(p),
+                icon: const Icon(Icons.graphic_eq_rounded, size: 18),
+                label: Text(
+                  _bridge.resolverFor(id)?.displayName ?? tr('使用插件自带音源'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
           if (p?.description.isNotEmpty ?? false)
             Padding(
               padding: const EdgeInsets.only(top: 12),
@@ -969,7 +924,7 @@ class _PluginsPageState extends State<PluginsPage> {
               Expanded(
                 child: isResolver
                     ? Text(
-                        p?.sources.join(' · ') ?? tr("LX解析"),
+                        p?.displaySourceNames.join(' · ') ?? tr("LX解析"),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -1008,6 +963,10 @@ class _PluginsPageState extends State<PluginsPage> {
                 enabled: !_busy && !_selecting,
                 onSelected: (value) {
                   switch (value) {
+                    case 'resolver':
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) _chooseResolver(p!);
+                      });
                     case 'update':
                       _run(() async {
                         final result = await _bridge.reloadPluginsFromUrls([
@@ -1034,10 +993,10 @@ class _PluginsPageState extends State<PluginsPage> {
                               [
                                 name,
                                 isResolver ? tr('LX解析') : tr('音乐插件'),
-                                if ((p?.version ?? item['version'] ?? '')
+                                if ((p?.displayVersion ?? item['version'] ?? '')
                                     .isNotEmpty)
                                   tr('版本：{0}', [
-                                    p?.version ?? item['version']!,
+                                    p?.displayVersion ?? item['version']!,
                                   ]),
                                 if ((p?.author ?? item['author'] ?? '')
                                     .isNotEmpty)
@@ -1051,7 +1010,9 @@ class _PluginsPageState extends State<PluginsPage> {
                                     ? tr('本地导入')
                                     : item['srcUrl']!,
                                 if (p?.sources.isNotEmpty ?? false)
-                                  tr('支持来源：{0}', [p!.sources.join(' · ')]),
+                                  tr('支持来源：{0}', [
+                                    p!.displaySourceNames.join(' · '),
+                                  ]),
                                 if (p?.description.isNotEmpty ?? false)
                                   p!.description,
                                 if (legacy)
@@ -1074,6 +1035,12 @@ class _PluginsPageState extends State<PluginsPage> {
                   }
                 },
                 items: [
+                  if (p?.supportsResolverBinding ?? false)
+                    BakaMenuItem(
+                      'resolver',
+                      tr('选择LX解析'),
+                      icon: Icons.graphic_eq_rounded,
+                    ),
                   BakaMenuItem('info', tr("插件信息"), icon: Icons.info_outline),
                   if (!legacy && (item['srcUrl']?.isNotEmpty ?? false))
                     BakaMenuItem(
@@ -1111,267 +1078,343 @@ class _PluginsPageState extends State<PluginsPage> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
-
     final colors = Theme.of(context).colorScheme;
     final compact = AdaptiveLayout.of(context).compactHeight;
-    final scaffold = Scaffold(
-      backgroundColor: colors.surface,
-      appBar: AppBar(
-        title: Text(tr("插件管理")),
-        actions: [
-          IconButton(
-            tooltip: tr('插件网络设置'),
-            onPressed: _busy
-                ? null
-                : () => setState(() => _showPluginNetwork = true),
-            icon: const Icon(Icons.settings_ethernet_rounded),
-          ),
-          IconButton(
-            tooltip: tr(_selecting ? '完成选择' : '批量管理'),
-            onPressed: _busy || _reordering
-                ? null
-                : () => setState(() {
-                    _selecting = !_selecting;
-                    _selected.clear();
-                  }),
-            icon: Icon(_selecting ? Icons.done : Icons.checklist_rounded),
-          ),
-          IconButton(
-            tooltip: tr("添加插件"),
-            onPressed: _busy || _selecting ? null : _showImport,
-            icon: const Icon(Icons.add_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: SafeArea(
-        top: false,
-        bottom: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 960),
-            child: ValueListenableBuilder<int>(
-              valueListenable: _bridge.catalogRevision,
-              builder: (context, _, child) {
-                final installed = [
-                  ..._bridge.installedPlugins,
-                  ..._bridge.legacyPlugins,
-                ];
-                final visible = installed
-                    .where((p) => (p['kind'] ?? 'provider') == _sectionKind)
-                    .toList();
-                return CustomScrollView(
-                  slivers: [
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          24,
-                          10,
-                          24,
-                          compact ? 12 : 22,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (!compact) ...[
-                              Text(
-                                tr("你的音乐，更多来源"),
-                                style: TextStyle(
-                                  fontSize: 25,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -.5,
+    return ThemeWallpaper(
+      settings: widget.wallpaperSettings,
+      child: Builder(
+        builder: (context) => MiuixScaffold(
+          containerColor: Colors.transparent,
+          content: (_) => Stack(
+            fit: StackFit.expand,
+            children: [
+              ValueListenableBuilder<int>(
+                valueListenable: _bridge.catalogRevision,
+                builder: (context, _, child) {
+                  final installed = [
+                    ..._bridge.installedPlugins,
+                    ..._bridge.legacyPlugins,
+                  ];
+                  final visible = installed
+                      .where((p) => (p['kind'] ?? 'provider') == _sectionKind)
+                      .toList();
+                  final selectable = visible
+                      .where((p) => p['requiresUpgrade'] != 'true')
+                      .toList();
+                  return Scaffold(
+                    backgroundColor: Colors.transparent,
+                    appBar: AppBar(
+                      backgroundColor: WallpaperScope.surface(
+                        context,
+                        colors.surface,
+                        header: true,
+                      ),
+                      elevation: 0,
+                      scrolledUnderElevation: 0,
+                      flexibleSpace: const WallpaperHeaderBlur(
+                        child: SizedBox.expand(),
+                      ),
+                      title: Text(
+                        _selecting
+                            ? tr('已选择 {0} 个插件', [_selectedPlugins.length])
+                            : tr('插件管理'),
+                      ),
+                      leading: _selecting
+                          ? IconButton(
+                              tooltip: tr('完成选择'),
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: _busy
+                                  ? null
+                                  : () => setState(() {
+                                      _selecting = false;
+                                      _selected.clear();
+                                    }),
+                            )
+                          : null,
+                      actions: [
+                        if (_selecting) ...[
+                          _selectAll(selectable),
+                          IconButton(
+                            key: const ValueKey('plugin-batch-clear'),
+                            tooltip: tr('清空选择'),
+                            onPressed: _busy || _selected.isEmpty
+                                ? null
+                                : () => setState(_selected.clear),
+                            icon: const Icon(Icons.deselect_rounded),
+                          ),
+                        ],
+                        if (!_selecting) ...[
+                          IconButton(
+                            tooltip: tr('插件联网设置'),
+                            onPressed: _busy
+                                ? null
+                                : () =>
+                                      setState(() => _showPluginNetwork = true),
+                            icon: const Icon(Icons.settings_ethernet_rounded),
+                          ),
+                          IconButton(
+                            tooltip: tr('批量管理'),
+                            onPressed: _busy || _reordering
+                                ? null
+                                : () => setState(() {
+                                    _selecting = true;
+                                    _selected.clear();
+                                  }),
+                            icon: const Icon(Icons.checklist_rounded),
+                          ),
+                          IconButton(
+                            tooltip: tr('添加插件'),
+                            onPressed: _busy ? null : _showImport,
+                            icon: const Icon(Icons.add_rounded),
+                          ),
+                        ],
+                        const SizedBox(width: 8),
+                      ],
+                    ),
+                    bottomNavigationBar: _selecting
+                        ? Material(
+                            key: const ValueKey('plugin-batch-toolbar'),
+                            color: WallpaperScope.surface(
+                              context,
+                              colors.surfaceContainerLow,
+                            ),
+                            child: SafeArea(
+                              top: false,
+                              child: Center(
+                                heightFactor: 1,
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 960,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      0,
+                                      16,
+                                      12,
+                                    ),
+                                    child: _batchControls(),
+                                  ),
                                 ),
                               ),
-                              const SizedBox(height: 9),
-                            ],
-                            Text(
-                              tr("为每个音乐插件选择兼容的LX解析，或使用插件自身音源。"),
-                              style: TextStyle(
-                                fontSize: 13,
-                                height: 1.5,
-                                color: colors.onSurfaceVariant,
-                              ),
                             ),
-                            SizedBox(height: compact ? 10 : 22),
-                            _resolverBindings(),
-                            SizedBox(height: compact ? 12 : 22),
-                            SizedBox(
-                              width: double.infinity,
-                              child: SegmentedButton<String>(
-                                segments: [
-                                  ButtonSegment(
-                                    value: 'provider',
-                                    label: Text(
-                                      tr("音乐插件 {0}", [
-                                        installed
-                                            .where(
-                                              (p) => p['kind'] != 'resolver',
-                                            )
-                                            .length,
-                                      ]),
+                          )
+                        : null,
+                    body: SafeArea(
+                      top: false,
+                      bottom: false,
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 960),
+                          child: ColoredBox(
+                            color: WallpaperScope.surface(
+                              context,
+                              colors.surface,
+                            ),
+                            child: CustomScrollView(
+                              key: const ValueKey('plugin-list'),
+                              slivers: [
+                                SliverToBoxAdapter(
+                                  child: Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      24,
+                                      compact ? 4 : 24,
+                                      24,
+                                      16,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        if (!compact && !_selecting) ...[
+                                          Text(
+                                            (_sectionKind == 'resolver'
+                                                ? tr('LX解析')
+                                                : tr('你的音乐来源')),
+                                            style: const TextStyle(
+                                              fontSize: 30,
+                                              height: 1.2,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: -1,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                          Text(
+                                            (_sectionKind == 'resolver'
+                                                ? tr('为已有的音乐来源添加播放解析')
+                                                : tr('添加音乐来源，选择喜欢的播放解析。')),
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              height: 1.5,
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 28),
+                                        ],
+                                        SizedBox(
+                                          width: double.infinity,
+                                          child: SegmentedButton<String>(
+                                            showSelectedIcon: false,
+                                            segments: [
+                                              ButtonSegment(
+                                                value: 'provider',
+                                                label: Text(
+                                                  tr('音乐插件 {0}', [
+                                                    installed
+                                                        .where(
+                                                          (p) =>
+                                                              p['kind'] !=
+                                                              'resolver',
+                                                        )
+                                                        .length,
+                                                  ]),
+                                                ),
+                                              ),
+                                              ButtonSegment(
+                                                value: 'resolver',
+                                                label: Text(
+                                                  tr('LX解析 {0}', [
+                                                    installed
+                                                        .where(
+                                                          (p) =>
+                                                              p['kind'] ==
+                                                              'resolver',
+                                                        )
+                                                        .length,
+                                                  ]),
+                                                ),
+                                              ),
+                                            ],
+                                            selected: {_sectionKind},
+                                            onSelectionChanged: (v) => setState(
+                                              () => _sectionKind = v.first,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 14),
+                                        Text(
+                                          _sectionKind == 'resolver'
+                                              ? tr('为已有音乐来源提供播放解析，可在音乐插件中选择。')
+                                              : tr('搜索歌曲、浏览歌单，从这里开始。'),
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            height: 1.5,
+                                            color: colors.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                  ButtonSegment(
-                                    value: 'resolver',
-                                    label: Text(
-                                      tr("LX解析 {0}", [
-                                        installed
-                                            .where(
-                                              (p) => p['kind'] == 'resolver',
-                                            )
-                                            .length,
-                                      ]),
+                                ),
+                                if (_busy)
+                                  const SliverToBoxAdapter(
+                                    child: LinearProgressIndicator(
+                                      minHeight: 2,
                                     ),
                                   ),
-                                ],
-                                selected: {_sectionKind},
-                                onSelectionChanged: (v) =>
-                                    setState(() => _sectionKind = v.first),
-                              ),
-                            ),
-                            if (_selecting)
-                              _batchControls(
-                                visible
-                                    .where(
-                                      (item) =>
-                                          item['requiresUpgrade'] != 'true',
-                                    )
-                                    .toList(),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (_busy)
-                      const SliverToBoxAdapter(
-                        child: LinearProgressIndicator(minHeight: 2),
-                      ),
-                    if (_batchMessage != null)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: SelectableText(_batchMessage!),
-                        ),
-                      ),
-                    if (_message != null && _message != '操作完成')
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: SelectableText(
-                            _message!,
-                            style: TextStyle(color: colors.error),
-                          ),
-                        ),
-                      ),
-                    if (_bridge.startupPluginError != null)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Text(
-                            _bridge.startupPluginError!,
-                            style: TextStyle(color: colors.error),
-                          ),
-                        ),
-                      ),
-                    if (visible.isEmpty)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(36, 46, 36, 24),
-                          child: Column(
-                            children: [
-                              Icon(
-                                _sectionKind == 'resolver'
-                                    ? Icons.graphic_eq_rounded
-                                    : Icons.extension_outlined,
-                                size: 44,
-                                color: colors.outline,
-                              ),
-                              const SizedBox(height: 18),
-                              Text(
-                                _sectionKind == 'resolver'
-                                    ? tr("还没有LX解析")
-                                    : tr("还没有音乐插件"),
-                                style: const TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w600,
+                                for (final message in [
+                                  ?_batchMessage,
+                                  if (_message != null && _message != '操作完成')
+                                    _message!,
+                                  ?_bridge.startupPluginError,
+                                ])
+                                  SliverToBoxAdapter(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(24),
+                                      child: SelectableText(message),
+                                    ),
+                                  ),
+                                if (visible.isEmpty)
+                                  SliverToBoxAdapter(
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        24,
+                                        40,
+                                        24,
+                                        48,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Icon(
+                                            _sectionKind == 'resolver'
+                                                ? Icons.graphic_eq_rounded
+                                                : Icons.library_music_outlined,
+                                            size: 40,
+                                            color: colors.primary,
+                                          ),
+                                          const SizedBox(height: 20),
+                                          Text(
+                                            _sectionKind == 'resolver'
+                                                ? tr('还没有LX解析')
+                                                : tr('还没有音乐插件'),
+                                            style: const TextStyle(
+                                              fontSize: 20,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            _sectionKind == 'resolver'
+                                                ? tr('为已有的音乐来源添加播放解析')
+                                                : tr('添加插件后，即可搜索音乐和浏览歌单'),
+                                            style: TextStyle(
+                                              height: 1.5,
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                SliverReorderableList(
+                                  itemCount: visible.length,
+                                  proxyDecorator: (child, index, animation) =>
+                                      Material(
+                                        color: colors.surfaceContainerLow,
+                                        child: child,
+                                      ),
+                                  onReorderItem: (oldIndex, newIndex) =>
+                                      newIndex >= selectable.length
+                                      ? Future<void>.value()
+                                      : _reorder(
+                                          selectable,
+                                          oldIndex,
+                                          newIndex,
+                                        ),
+                                  itemBuilder: (context, i) => KeyedSubtree(
+                                    key: visible[i]['requiresUpgrade'] == 'true'
+                                        ? ValueKey(('legacy', visible[i]['id']))
+                                        : ValueKey(visible[i]['id']),
+                                    child: _pluginCard(visible[i], i),
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                _sectionKind == 'resolver'
-                                    ? tr("为已有的内容来源添加播放解析")
-                                    : tr("添加插件后，即可搜索音乐和浏览歌单"),
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: colors.onSurfaceVariant,
+                                SliverToBoxAdapter(
+                                  child: SizedBox(
+                                    height:
+                                        MediaQuery.paddingOf(context).bottom +
+                                        24,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 22),
-                              FilledButton.icon(
-                                onPressed: _busy || _selecting
-                                    ? null
-                                    : _showImport,
-                                icon: const Icon(Icons.add_rounded),
-                                label: Text(tr("添加插件")),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    SliverReorderableList(
-                      itemCount: visible.length,
-                      proxyDecorator: (child, index, animation) => Material(
-                        type: MaterialType.transparency,
-                        child: child,
-                      ),
-                      onReorderItem: (oldIndex, newIndex) =>
-                          newIndex >=
-                              _bridge.installedPlugins
-                                  .where((item) => item['kind'] == _sectionKind)
-                                  .length
-                          ? Future<void>.value()
-                          : _reorder(
-                              visible
-                                  .where(
-                                    (item) => item['requiresUpgrade'] != 'true',
-                                  )
-                                  .toList(),
-                              oldIndex,
-                              newIndex,
-                            ),
-                      itemBuilder: (context, i) => KeyedSubtree(
-                        key: visible[i]['requiresUpgrade'] == 'true'
-                            ? ValueKey(('legacy', visible[i]['id']))
-                            : ValueKey(visible[i]['id']),
-                        child: _pluginCard(visible[i], i),
-                      ),
                     ),
-                    SliverToBoxAdapter(
-                      child: SizedBox(
-                        height: MediaQuery.paddingOf(context).bottom + 24,
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
+                  );
+                },
+              ),
+              Positioned.fill(
+                child: PluginNetworkDialog(
+                  show: _showPluginNetwork,
+                  onDismiss: () => setState(() => _showPluginNetwork = false),
+                ),
+              ),
+            ],
           ),
         ),
-      ),
-    );
-    return MiuixScaffold(
-      content: (_) => Stack(
-        fit: StackFit.expand,
-        children: [
-          scaffold,
-          Positioned.fill(
-            child: PluginNetworkDialog(
-              show: _showPluginNetwork,
-              onDismiss: () => setState(() => _showPluginNetwork = false),
-            ),
-          ),
-        ],
       ),
     );
   }

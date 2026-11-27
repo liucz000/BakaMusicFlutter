@@ -102,13 +102,11 @@ impl RegistryUpdate {
             }
             binding.validate(&registry).map_err(|e| e.to_string())?;
             let expected_source = match binding.provider_id() {
-                "cc.baka.am" => "am.v1",
                 "cc.baka.wy" => "wy.v1",
                 "cc.baka.qq" => "qq.v1",
                 "cc.baka.kg" => "kg.v1",
                 "cc.baka.kw" => "kw.v1",
                 "cc.baka.mg" => "mg.v1",
-                "cc.baka.bilibili" => "bilibili.v1",
                 _ => return Err("provider is not eligible for external resolver binding".into()),
             };
             let provider = registry
@@ -142,7 +140,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_seven_public_provider_bindings_require_matching_source_and_prepare() {
+    fn only_five_public_provider_bindings_require_matching_source_and_prepare() {
         for platform in ["am", "wy", "qq", "kg", "kw", "mg", "bilibili"] {
             let id = format!("cc.baka.{platform}");
             let source = format!("{platform}.v1");
@@ -159,6 +157,17 @@ mod tests {
                 "bindings":[{"providerId":id,"resolverId":"test.resolver"}]
             }))
             .unwrap();
+            if matches!(platform, "am" | "bilibili") {
+                assert!(
+                    update
+                        .validate_bindings()
+                        .unwrap_err()
+                        .contains("not eligible")
+                );
+                update.bindings.clear();
+                update.validate_bindings().unwrap();
+                continue;
+            }
             update.validate_bindings().unwrap();
             update.plugins[0]["metadata"]["manifest"]["capabilities"] = json!(["media.resolve"]);
             assert!(

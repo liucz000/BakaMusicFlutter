@@ -79,6 +79,8 @@ void main() {
     expect(restored.sourceId, 'example.v1');
     expect(restored.displayName, 'Example Music');
     expect(restored.author, 'Original author');
+    expect(restored.displayVersion, '2.1.0');
+    expect(restored.displaySourceNames, ['example.v1']);
     expect(restored.apiVersion, 2);
     expect(restored.capabilities, ['search', 'media.prepare', 'media.resolve']);
     expect(restored.manifest, manifest);
@@ -106,5 +108,47 @@ void main() {
     expect(plugin.sources, ['example.v1']);
     expect(plugin.sourceId, isNull);
     expect(plugin.manifest, manifest);
+  });
+  test('persisted LX display metadata preserves its original version and platforms', () {
+    final manifest = {
+      ..._manifest(),
+      'kind': 'resolver',
+      'version': '1.0.0',
+      'sources': ['wy.v1', 'qq.v1', 'kg.v1', 'kw.v1', 'mg.v1'],
+      'capabilities': ['media.resolve'],
+      'conversion': {
+        'format': 'lx-to-v2',
+        'version': 1,
+        'originalVersion': 'v3.2 beta',
+      },
+    }..remove('sourceId');
+    final item = PluginCatalogItem.fromJson({
+      'id': manifest['id'],
+      'kind': 'resolver',
+      'manifest': manifest,
+    });
+    final restored = PluginCatalogItem.fromJson(item.toJson());
+    expect(restored.version, '1.0.0');
+    expect(restored.displayVersion, 'v3.2 beta');
+    expect(restored.displaySourceNames, ['WY', 'QQ', 'KG', 'KW', 'MG']);
+    expect(restored.sources, ['wy.v1', 'qq.v1', 'kg.v1', 'kw.v1', 'mg.v1']);
+    expect(restored.manifest, manifest);
+  });
+
+  test('missing or unrelated conversion versions use the runtime version', () {
+    for (final conversion in [
+      null,
+      {'format': 'lx-to-v2'},
+      {'format': 'lx-to-v2', 'originalVersion': '   '},
+      {'format': 'lx-to-v2', 'originalVersion': 123},
+      {'format': 'other', 'originalVersion': 'v9'},
+    ]) {
+      final item = PluginCatalogItem.fromJson({
+        'id': 'org.example.music',
+        'kind': 'provider',
+        'manifest': {..._manifest(), 'conversion': conversion},
+      });
+      expect(item.displayVersion, '2.1.0');
+    }
   });
 }

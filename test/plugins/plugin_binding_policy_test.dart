@@ -9,12 +9,15 @@ void main() {
           sourceId: source,
           capabilities: [if (prepare) 'media.prepare', 'media.resolve'],
         );
-    for (final platform in ['am', 'wy', 'qq', 'kg', 'kw', 'mg', 'bilibili']) {
+    for (final platform in ['wy', 'qq', 'kg', 'kw', 'mg']) {
       expect(eligible('cc.baka.$platform', '$platform.v1'), isTrue);
       expect(
         eligible('cc.baka.$platform', '$platform.v1', prepare: false),
         isFalse,
       );
+    }
+    for (final platform in ['am', 'bilibili']) {
+      expect(eligible('cc.baka.$platform', '$platform.v1'), isFalse);
     }
     for (final id in [
       'lyra.mesh.qq',

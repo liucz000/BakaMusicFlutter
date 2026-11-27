@@ -38,6 +38,67 @@ void main() {
     await RustBridge.ensure({});
   });
   for (final width in [320.0, 900.0]) {
+    testWidgets(
+      'more opens resolver picker and releases every overlay at $width',
+      (tester) async {
+        final bridge = RustBridge.instance;
+        await tester.runAsync(() async {
+          await bridge.importPlugin(
+            'owner.js',
+            _package('cc.baka.qq', 'Owner', 'provider'),
+          );
+          await bridge.importPlugin(
+            'resolver.js',
+            _package('test.picker', 'Playback choice', 'resolver'),
+          );
+        });
+        addTearDown(() => bridge.removePlugins(['cc.baka.qq', 'test.picker']));
+        tester.view.physicalSize = Size(width, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
+        );
+        await tester.pumpAndSettle();
+        for (final choice in ['Playback choice', '使用插件自带音源']) {
+          await tester.tap(find.byTooltip('插件选项'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('选择LX解析'));
+          await tester.pumpAndSettle();
+          expect(find.text('选择LX解析'), findsOneWidget);
+          await tester.tap(find.text(choice).last);
+          await _waitMutation(tester);
+          expect(
+            bridge.resolverFor('cc.baka.qq')?.id,
+            choice == 'Playback choice' ? 'test.picker' : null,
+          );
+          expect(find.text('选择LX解析'), findsNothing);
+          // A leaked menu/sheet barrier prevents this real page interaction.
+          await tester.tap(find.text('LX解析 1'));
+          await tester.pumpAndSettle();
+          expect(find.text('Playback choice'), findsOneWidget);
+          await tester.tap(find.text('音乐插件 1'));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.byTooltip('插件选项'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('选择LX解析'));
+        await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('plugin-resolver-cc.baka.qq')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Playback choice'), findsOneWidget);
+        await tester.tapAt(const Offset(10, 100));
+        await tester.pumpAndSettle();
+        expect(find.text('选择LX解析'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+  for (final width in [320.0, 900.0]) {
     testWidgets('plugin empty state and import controls fit width $width', (
       tester,
     ) async {
@@ -49,10 +110,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('插件管理'), findsOneWidget);
-      expect(find.text('添加插件'), findsOneWidget);
+      expect(find.text('添加插件'), findsNothing);
+      expect(find.byTooltip('添加插件'), findsOneWidget);
       expect(find.text('还没有音乐插件'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tester.tap(find.text('添加插件'));
+      await tester.tap(find.byTooltip('添加插件'));
       await tester.pumpAndSettle();
       expect(find.text('链接 / 订阅'), findsOneWidget);
       expect(find.text('导入插件'), findsOneWidget);
@@ -115,7 +177,7 @@ void main() {
       expect(find.textContaining('LX解析'), findsWidgets);
       expect(find.textContaining('版本：1.2.0'), findsOneWidget);
       expect(find.textContaining('作者：Baka'), findsOneWidget);
-      expect(find.textContaining('支持来源：qq.v1'), findsOneWidget);
+      expect(find.textContaining('支持来源：QQ'), findsOneWidget);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
       final before = tester.getTopLeft(find.text('1.2.0 · Baka · 已停用'));
@@ -168,7 +230,10 @@ void main() {
           const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
         );
         await tester.pumpAndSettle();
-        expect(find.byTooltip('选择LX解析'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('plugin-resolver-cc.baka.qq')),
+          findsOneWidget,
+        );
         expect(bridge.resolverFor('cc.baka.qq')?.id, 'test.first');
         await tester.tap(find.text('LX解析 2'));
         await tester.pumpAndSettle();

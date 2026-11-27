@@ -29,6 +29,70 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  for (final size in [Size(320, 640), Size(900, 540), Size(568, 320)]) {
+    testWidgets('batch actions stay reachable after scrolling at $size', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        for (var i = 0; i < 18; i++) {
+          await bridge.importPlugin(
+            '$i.js',
+            "// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.scroll$i',name:'Music source $i',author:'Tests',sourceId:'fixture.v1',version:'1.0.0',capabilities:['search']},handlers:{search:()=>({items:[],nextCursor:null})}}",
+          );
+        }
+      });
+      addTearDown(
+        () => bridge.removePlugins(
+          bridge.installedPlugins.map((p) => p['id']!).toList(),
+        ),
+      );
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(size.height < 400 ? 1.6 : 1),
+              ),
+              child: child!,
+            ),
+            home: const PluginsPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('批量管理'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('plugin-batch-select-all')));
+      await tester.pumpAndSettle();
+      final update = find.byKey(const ValueKey('plugin-batch-update'));
+      final before = tester.getRect(update);
+      await tester.drag(
+        find.byKey(const ValueKey('plugin-list')),
+        const Offset(0, -2400),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getRect(update), before);
+      expect(update.hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('plugin-batch-delete')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('plugin-batch-select-all')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('完成选择').hitTestable(), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('plugin-batch-delete')));
+      await tester.pumpAndSettle();
+      expect(find.text('删除选中的 18 个插件？'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
   for (final width in [320.0, 900.0]) {
     testWidgets('batch selection and confirmed atomic deletion at $width', (
       tester,
@@ -89,7 +153,7 @@ void main() {
       await tester.tap(find.text('全选'));
       await tester.pumpAndSettle();
       expect(find.text('已选择 3 个插件'), findsOneWidget);
-      await tester.tap(find.text('清空选择'));
+      await tester.tap(find.byTooltip('清空选择'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('音乐插件 2'));
       await tester.pumpAndSettle();
