@@ -1234,11 +1234,11 @@ class _PluginsPageState extends State<PluginsPage> {
                   }
                 },
                 items: [
-                  if (!legacy && p?.kind == 'provider')
+                  if (p != null && p.userVariables.isNotEmpty)
                     BakaMenuItem(
-                      'migrate',
-                      tr('迁移数据'),
-                      icon: Icons.swap_horiz_rounded,
+                      'config',
+                      tr("插件配置"),
+                      icon: Icons.tune_rounded,
                     ),
                   if (p?.supportsResolverBinding ?? false)
                     BakaMenuItem(
@@ -1246,24 +1246,24 @@ class _PluginsPageState extends State<PluginsPage> {
                       tr('选择LX解析'),
                       icon: Icons.graphic_eq_rounded,
                     ),
-                  BakaMenuItem('info', tr("插件信息"), icon: Icons.info_outline),
                   if (!legacy && (item['srcUrl']?.isNotEmpty ?? false))
                     BakaMenuItem(
                       'update',
                       tr("检查更新"),
                       icon: Icons.update_rounded,
                     ),
+                  BakaMenuItem('info', tr("插件信息"), icon: Icons.info_outline),
                   if (p != null)
                     BakaMenuItem(
                       'logs',
                       tr("运行日志"),
                       icon: Icons.receipt_long_outlined,
                     ),
-                  if (p != null && p.userVariables.isNotEmpty)
+                  if (!legacy && p?.kind == 'provider')
                     BakaMenuItem(
-                      'config',
-                      tr("插件配置"),
-                      icon: Icons.tune_rounded,
+                      'migrate',
+                      tr('迁移数据'),
+                      icon: Icons.swap_horiz_rounded,
                     ),
                   BakaMenuItem(
                     'remove',

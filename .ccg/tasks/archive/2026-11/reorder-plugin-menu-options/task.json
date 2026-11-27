@@ -1,0 +1,12 @@
+{
+  "id": "reorder-plugin-menu-options",
+  "title": "Reorder the plugin card overflow menu by user workflow",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived; all 19 focused tests, formatting, analysis and local review passed",
+  "createdAt": "2026-11-27T20:15:49.914Z",
+  "branch": "main"
+}
