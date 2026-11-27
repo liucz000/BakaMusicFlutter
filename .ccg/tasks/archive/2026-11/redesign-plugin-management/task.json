@@ -1,0 +1,12 @@
+{
+  "complexity": "L",
+  "createdAt": "2026-11-27T17:09:16.7731166Z",
+  "nextAction": "Archived; implementation commit 8c5120d; no push requested",
+  "title": "重新设计插件管理并修复 LX 元数据与解析源操作",
+  "branch": "main",
+  "id": "redesign-plugin-management",
+  "currentPhase": "completed",
+  "status": "completed",
+  "domain": "frontend",
+  "risk": "medium"
+}
