@@ -1,0 +1,18 @@
+{
+  "id": "plugin-dev-skill-v2",
+  "title": "集中重写 V2 插件开发教程并建立独立 skill 仓库，BakaMusic 只保留引用",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "plugin-authoring",
+  "currentPhase": "completed",
+  "nextAction": "已完成并归档；远程发布未请求",
+  "createdAt": "2026-11-28T03:00:00Z",
+  "branch": "main",
+  "externalReview": "Skipped: machine-wide user instruction prohibits all external Claude calls.",
+  "completedAt": "2026-11-27T19:28:31.542983+00:00",
+  "commits": {
+    "baka-plugin-dev": "20cd32f",
+    "BakaMusic": "f2a112b"
+  }
+}

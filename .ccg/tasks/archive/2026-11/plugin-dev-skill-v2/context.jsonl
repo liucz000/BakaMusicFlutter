@@ -1,0 +1,8 @@
+{"repository":"BakaMusicFlutter","path":"docs/design/plugin-v2/SPEC.md","purpose":"current V2 protocol"}
+{"repository":"BakaMusicFlutter","path":"docs/design/plugin-v2/CANONICAL_CONTRACT.md","purpose":"canonical package/entity/binding rules"}
+{"repository":"BakaMusicFlutter","path":"docs/design/plugin-v2/authoring","purpose":"shared authoring types/validator/vectors with preserved provenance"}
+{"repository":"BakaMusicFlutter","path":"rust/crates/baka-plugin-host/src","purpose":"real QuickJS loader, SDK and dispatch"}
+{"repository":"BakaMusicFlutter","path":"rust/crates/baka-plugin-host/examples/v2_probe.rs","purpose":"actual host verification"}
+{"repository":"baka-plugins","path":"plugins/v2","commit":"97847deac28141aa3df24fd24b94d06e5b507a2e","purpose":"seven finished public provider examples"}
+{"repository":"baka-plugin-dev","commit":"20cd32f","purpose":"new authoritative developer docs and skill"}
+{"repository":"BakaMusic","commit":"f2a112b","purpose":"remove legacy authoring docs and keep references only"}

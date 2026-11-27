@@ -129,3 +129,7 @@ stable ancestry so cosmetic toggles retain selection and scroll state.
 ## LX document admission after V2 cutover
 
 Keep the V2 execution contract strict while admitting original LX documents through the existing Rust source converter. Cover every entry (paste, local picker, URL, subscriptions, shared open-in) and explicit LX fallback for obfuscated scripts. Match historical named LX installations before initialization so replacements retain identity, settings, disabled state and resolver bindings; remote updates pin the existing ID even across header-name changes. Marked V2 documents must never fall back to LX.
+
+## Independent V2 authoring documentation
+
+Developer tutorials and the installable skill live in the sibling `baka-plugin-dev` repository; the Electron application keeps entry references only. Verify authoring claims against the actual QuickJS host and finished public `baka-plugins/plugins/v2` sources, while internal application design/history stays beside the implementation. Native source admission requires an exact first line without a UTF-8 BOM. The current native storage shim maps a missing `Option<String>` to `undefined` inside a handler even though the top-level JSON bridge can normalize it to `null`; authoring code must normalize missing values with `?? null`, and declarations/fixtures must not mask this difference.
