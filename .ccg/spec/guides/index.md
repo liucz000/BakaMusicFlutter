@@ -100,6 +100,12 @@ does not establish Apple linking, XCTest or device behavior.
 
 Public cc.baka.* and internal lyra.mesh.* providers may share sourceId catalog protocols while using different upstream request/import algorithms. Never migrate one family by copying the other. Application LX binding admission uses exact public package/source pairs and media.prepare; the generic V2 contract remains reusable. Validate generated adapters through the real SDK: strict JSON transport rejects HTML before a later parser can recover, and transformed byte-helper names must not shadow provider variables. Explicit link imports must provide a bounded snapshot/reference that collections.members can enumerate without changing imported command IDs or losing share authorization.
 
+Protocol parity must compare each family with its own final pre-rewrite source.
+Comparing only adjacent V2 normalization revisions can preserve an earlier
+regression undetected. Include legacy response alternatives such as complete
+inline playlist lists and original metadata vocabularies; fixtures modeled only
+on the replacement API do not prove preservation of the original behavior.
+
 ## User-confirmed plugin upgrade recovery
 
 Do not execute provider identity conversion merely because a new package imports or restores. Keep retired installations visible and stopped until the user selects a successor; persist the selected destination before crossing library/download/preferences stores so interrupted retries cannot split ownership. Prove typed business identity before coalescing SQLite unique rows, preserve all originals (including reused rowids), and drain/suppress old queue persistence while rewriting both native active and inactive drafts. Source-to-source LX adaptation remains a V2 artifact: initialize it in an observed revocable host before retiring enabled originals; disabled originals compile without executing, then refresh source/quality metadata on explicit enable. Preserve the original install identity across same-format remote updates.
