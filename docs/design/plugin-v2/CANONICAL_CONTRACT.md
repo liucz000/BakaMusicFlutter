@@ -82,7 +82,7 @@ manifest: {
 
 ## API 与分页
 
-现有能力分组继续适用，完整请求、结果和通用 SDK 见 [实现规格的能力表](SPEC.md#4-complete-capability-map)及 [types.d.ts](../../../plugins/v2/types.d.ts)。新增 `media.prepare` 是 provider 到 resolver 的协议准备步骤，不是新的客户端平台适配表。
+现有能力分组继续适用，完整请求、结果和通用 SDK 见 [实现规格的能力表](SPEC.md#4-complete-capability-map)及 [types.d.ts](authoring/types.d.ts)。新增 `media.prepare` 是 provider 到 resolver 的协议准备步骤，不是新的客户端平台适配表。
 
 最终只保留命名能力和请求对象；删除 `getMediaSource/getArtistWorks/getMusicSheetInfo` 等位置参数入口以及页码到游标转换层。页面直接传递不透明 `cursor`，从 `null` 开始，返回 `{items,nextCursor,total?}`。普通浏览只加载有限一页；明确的完整导入必须遍历并校验游标、总数和版本，成功后原子提交，不能把局部结果当完整歌单保存。
 
@@ -102,8 +102,8 @@ manifest: {
 
 - Rust：`baka_core::plugin_contract`，对清单、实体引用和绑定进行构造及反序列化校验。
 - Dart：[plugin_contract.dart](../../../lib/plugins/plugin_contract.dart)，不可变元数据、实体身份和绑定校验。
-- 发布工具：[contract.cjs](../../../plugins/v2/contract.cjs) 与 `check.cjs`，检查清单、handler 和页面结果。
-- [共同数据](../../../plugins/v2/contract-vectors.json)覆盖合法/非法清单及实体引用；各语言另测绑定、不可变元数据和失败路径。
-- [提供者模板](../../../plugins/v2/minimal-provider.js)、[解析器模板](../../../plugins/v2/minimal-resolver.js)与 Node 联合测试演示准备上下文和显式取流，不连接真实音乐服务。
+- 发布工具：[contract.cjs](authoring/contract.cjs) 与 `check.cjs`，检查清单、handler 和页面结果。
+- [共同数据](authoring/contract-vectors.json)覆盖合法/非法清单及实体引用；各语言另测绑定、不可变元数据和失败路径。
+- [提供者模板](authoring/minimal-provider.js)、[解析器模板](authoring/minimal-resolver.js)与 Node 联合测试演示准备上下文和显式取流，不连接真实音乐服务。
 
-当前原生运行时、Flutter 注册表及主仓库七个插件已经切换；主仓库提交为 `49cf879`。本地验证：Rust 582 项通过、23 项忽略；Flutter 2423 项通过、12 项跳过；分析无错误或警告；Android arm64 原生库与 release APK 构建通过，APK 仅含 arm64-v8a。LyraMesh 试点另行对齐最终规范。上述结果不等于线上已部署、真实音源可用或设备播放已验证；识曲、账号交互等产品接入的待办仍见实现规格。
+当前原生运行时与 Flutter 注册表使用 V2 合约。公开主插件位于独立 `baka-plugins/plugins` 仓库，V2 家族使用 `cc.baka.*`；服务端内部插件位于 `LyraMesh/assets/plugins`，使用独立的 `lyra.mesh.*` 家族，不能用其中一方覆盖另一方。此前混合两类实现的 `49cf879` 迁移已撤回，不再作为当前公开仓库的完成依据。来源和验证边界见 [来源清单](authoring/SOURCE_INVENTORY.md)。本目录的 authoring 仅保存类型、检查器、共享合约向量和合成示例，不是第三套生产插件仓库。本机合约、宿主测试及历史构建记录不等于线上部署、真实音源可用或设备播放已验证；识曲、账号交互等产品接入的待办仍见实现规格。

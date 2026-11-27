@@ -481,7 +481,7 @@ mod tests {
     fn plugin_contract_shared_authoring_vectors() {
         let vectors: Value = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../plugins/v2/contract-vectors.json"
+            "/../../../docs/design/plugin-v2/authoring/contract-vectors.json"
         )))
         .unwrap();
         for manifest in vectors["validManifests"].as_array().unwrap() {

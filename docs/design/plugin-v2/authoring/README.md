@@ -1,10 +1,12 @@
-# QuickJS V2 authoring kit
+# QuickJS V2 authoring archive
 
-The current authoring target is the [V2-only canonical contract](../../docs/design/plugin-v2/CANONICAL_CONTRACT.md). Every manifest declares `kind`, stable `id`, full author attribution, and either provider `sourceId` or resolver `sources`. The source runtime uses explicit bindings. Authoring checks do not establish installed-app or live-service validation.
+This directory preserves the Flutter contract authoring kit and synthetic test fixtures beside the canonical design. It is not the application plugin distribution repository. Public provider sources belong to `D:/Github/Music/baka-plugins/plugins`; server-only internal sources belong to `D:/Github/Music/LyraMesh/assets/plugins`. Keep these families separate. The shared vectors and checker remain executable regression tools, and the application does not install these examples automatically.
+
+The current authoring target is the [V2-only canonical contract](../CANONICAL_CONTRACT.md). Every manifest declares `kind`, stable `id`, full author attribution, and either provider `sourceId` or resolver `sources`. The source runtime uses explicit bindings. Authoring checks do not establish installed-app or live-service validation.
 
 Start with [minimal-provider.js](minimal-provider.js). Its HTTP endpoint uses `.invalid` intentionally; replace it with an authorized API and map the response to explicit pages. [full-provider.js](full-provider.js) exercises every declared V2 capability with deterministic data. It performs no real recognition, authentication, remote discovery or playable-media delivery.
 
-[types.d.ts](types.d.ts) supplies editor declarations. [SPEC.md](../../docs/design/plugin-v2/SPEC.md) defines the actual boundary, canonical capabilities, SDK and verification limits. [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md) separates real provider migration candidates from these fixtures.
+[types.d.ts](types.d.ts) supplies editor declarations. [SPEC.md](../SPEC.md) defines the actual boundary, canonical capabilities, SDK and verification limits. [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md) separates real provider migration candidates from these fixtures.
 
 For a known missing quality, throw an `Error` with `code: 'quality_unavailable'`.
 See SPEC.md's error allowlist and `PluginFailureCode` in the declarations.
@@ -15,12 +17,12 @@ logic; the native coordinator owns task identity, scheduling and recovery.
 From the repository root:
 
 ```sh
-node plugins/v2/check.cjs
-node --test plugins/v2/contract.test.cjs
-node --check plugins/v2/minimal-provider.js
-node --check plugins/v2/full-provider.js
-node --check plugins/v2/minimal-resolver.js
-node plugins/v2/check.cjs path/to/your-provider.js
+node docs/design/plugin-v2/authoring/check.cjs
+node --test docs/design/plugin-v2/authoring/contract.test.cjs
+node --check docs/design/plugin-v2/authoring/minimal-provider.js
+node --check docs/design/plugin-v2/authoring/full-provider.js
+node --check docs/design/plugin-v2/authoring/minimal-resolver.js
+node docs/design/plugin-v2/authoring/check.cjs path/to/your-provider.js
 ```
 
 With no arguments, the checker runs both examples against a deterministic fake SDK, exercises each capability and all returned cursor pages, checks authentication flag transitions, and rejects malformed page/capability examples. With file arguments, it checks only export/manifest/handler structure; it does not make unknown service calls. The checker uses only Node built-ins and needs no npm installation. It evaluates JavaScript, so use it only with trusted code. Node fixture success is separate from QuickJS/native-host tests and real device/service proof.

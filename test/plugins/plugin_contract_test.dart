@@ -41,7 +41,8 @@ Map<String, Object?> roundTrip(Map<String, Object?> json) =>
 void main() {
   test('shared cross-language manifest vectors validate through JSON', () {
     final vectors = jsonDecode(
-      File('plugins/v2/contract-vectors.json').readAsStringSync(),
+      File('docs/design/plugin-v2/authoring/contract-vectors.json')
+          .readAsStringSync(),
     ) as Map;
     for (final json in vectors['validManifests'] as List) {
       final manifest = PluginManifest.fromJson(
@@ -97,7 +98,8 @@ void main() {
     'shared entity vectors preserve normalized number and string identity',
     () {
       final vectors = jsonDecode(
-        File('plugins/v2/contract-vectors.json').readAsStringSync(),
+        File('docs/design/plugin-v2/authoring/contract-vectors.json')
+            .readAsStringSync(),
       ) as Map;
       for (final json in vectors['validEntityRefs'] as List) {
         final entity = EntityRef.fromJson(

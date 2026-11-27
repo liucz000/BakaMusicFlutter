@@ -1,6 +1,6 @@
 # Authoring contract design
 
-The [canonical specification](../../docs/design/plugin-v2/CANONICAL_CONTRACT.md) defines the V2-only execution contract. `contract.cjs` validates manifests, raw entity identity and exact bindings. `check.cjs` adds declared-handler and bounded-page checks. The checker evaluates trusted source in a Node VM for authoring; it is not a production plugin sandbox.
+The [canonical specification](../CANONICAL_CONTRACT.md) defines the V2-only execution contract. `contract.cjs` validates manifests, raw entity identity and exact bindings. `check.cjs` adds declared-handler and bounded-page checks. The checker evaluates trusted source in a Node VM for authoring; it is not a production plugin sandbox.
 
 Full JSON metadata is preserved in frozen snapshots; non-JSON objects and cyclic/sparse structures are rejected. Shared Rust/Dart/Node vectors enforce cross-language identity agreement. Tests additionally pair a provider with a resolver and preserve provider ownership when resolving media or reporting resolver failure.
 

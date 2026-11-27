@@ -37,7 +37,7 @@ The downloadable artifact is source JavaScript, independently replaceable throug
 
 Do not use `require`, npm imports, native ESM syntax, Node filesystem/process APIs, browser DOM APIs or the V1 Axios/CryptoJS compatibility modules. TypeScript declarations are editor/development support; the app loads JavaScript. Bundle your own small dependency-free helpers into the source file when needed. Do not bundle a new application framework for parsing, lyric repair or rendering.
 
-Runnable examples, declarations and a dependency-free Node checker are in [plugins/v2](../../../plugins/v2/README.md). Both examples are authoring fixtures. Neither is a migrated or publicly usable music service.
+Runnable examples, declarations and a dependency-free Node checker are in [authoring kit](authoring/README.md). Both examples are authoring fixtures. Neither is a migrated or publicly usable music service.
 
 Published providers must include a nonempty `manifest.author`; preserve original authors and contribution attribution during migration. `description`, `homepage`, `license`, `hints`, complete `userVariables` (including their help text), search/quality declarations and primary keys belong in the manifest when applicable. Do not invent missing provenance or drop metadata when changing the execution contract. The native runtime, Dart contract and publication checker all require author attribution, package kind and the appropriate source declaration. A resolver declares compatible `sources` instead of `sourceId`. Legacy `appVersion`/`cacheControl` metadata may be retained during migration, but this does not add new runtime semantics for those fields.
 
@@ -220,4 +220,4 @@ Native playback queue, local scanning, workspace switching, download paths, HPX/
 
 ## 8. Provider migration inventory
 
-See [SOURCE_INVENTORY.md](../../../plugins/v2/SOURCE_INVENTORY.md) for the locally accessible real source inventory, license boundary and migration gates. Authoring examples are synthetic. The seven primary providers have their own V2 implementations and attribution in the main baka-plugins repository. Accessible source is not permission to redistribute embedded endpoint credentials or third-party code.
+See [SOURCE_INVENTORY.md](authoring/SOURCE_INVENTORY.md) for the locally accessible real source inventory, license boundary and migration gates. Authoring examples are synthetic. The seven primary providers have their own V2 implementations and attribution in the main baka-plugins repository. Accessible source is not permission to redistribute embedded endpoint credentials or third-party code.
