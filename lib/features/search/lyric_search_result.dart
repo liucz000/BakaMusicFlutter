@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -8,35 +10,128 @@ import '../../rust/bridge.dart';
 import '../../widgets/music_track_row.dart';
 import '../../widgets/track_artwork.dart';
 
-/// Page-scoped, bounded reads. Parsing and result caching stay in Rust.
+/// Page-scoped reads. Parsing and result caching stay in Rust.
 class LyricSearchProbes {
   LyricSearchProbes(this.read);
 
   final Future<LyricText> Function(Track) read;
+  static const _maxConcurrentReads = 3;
+  static const _maxRetainedResults = 128;
+
   final _results = <String, Future<LyricText?>>{};
-  final _lanes = List<Future<void>>.generate(3, (_) => Future.value());
-  var _nextLane = 0;
+  final _pending = <String, _LyricProbeTask>{};
+  final _queue = Queue<_LyricProbeTask>();
+  final _active = <_LyricProbeTask>{};
+  var _generation = 0;
   var _disposed = false;
 
   Future<LyricText?> load(Track track, {bool retry = false}) {
+    if (_disposed) return Future.value(null);
     final key = jsonEncode([track.providerId, track.toPluginJson()]);
-    if (retry) _results.remove(key);
-    return _results.putIfAbsent(key, () {
-      final lane = _nextLane++ % _lanes.length;
-      final result = _lanes[lane].then((_) async {
-        if (_disposed) return null;
-        try {
-          return await read(track).timeout(const Duration(seconds: 30));
-        } catch (_) {
-          return null;
-        }
-      });
-      _lanes[lane] = result.then((_) {});
-      return result;
-    });
+    if (retry) {
+      _results.remove(key);
+      _pending.remove(key);
+    }
+    final pending = _pending[key];
+    if (pending != null) return pending.visible.future;
+    final cached = _results.remove(key);
+    if (cached != null) {
+      _results[key] = cached;
+      return cached;
+    }
+
+    final task = _LyricProbeTask(key, track, _generation);
+    _pending[key] = task;
+    _queue.add(task);
+    _pump();
+    return task.visible.future;
   }
 
-  void dispose() => _disposed = true;
+  void retire() {
+    if (_disposed) return;
+    _generation++;
+    _results.clear();
+    _pending.clear();
+    while (_queue.isNotEmpty) {
+      _queue.removeFirst().complete(null);
+    }
+    for (final task in _active) {
+      task.complete(null);
+    }
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    retire();
+    _disposed = true;
+  }
+
+  void _pump() {
+    while (!_disposed &&
+        _active.length < _maxConcurrentReads &&
+        _queue.isNotEmpty) {
+      final task = _queue.removeFirst();
+      if (task.generation != _generation) {
+        task.complete(null);
+        continue;
+      }
+      _active.add(task);
+      _run(task);
+    }
+  }
+
+  void _run(_LyricProbeTask task) {
+    task.timer = Timer(
+      const Duration(seconds: 30),
+      () => _complete(task, null),
+    );
+    // A visible timeout cannot cancel the provider read. Its slot is occupied
+    // across retirements until the actual read finishes.
+    unawaited(
+      Future<LyricText>.sync(() => read(task.track)).then<void>(
+        (lyric) => _finish(task, lyric),
+        onError: (Object _) => _finish(task, null),
+      ),
+    );
+  }
+
+  void _finish(_LyricProbeTask task, LyricText? lyric) {
+    _active.remove(task);
+    _complete(task, lyric);
+    _pump();
+  }
+
+  void _complete(_LyricProbeTask task, LyricText? lyric) {
+    if (task.visible.isCompleted) return;
+    if (task.generation == _generation && !_disposed) {
+      task.complete(lyric);
+      if (identical(_pending[task.key], task)) {
+        _pending.remove(task.key);
+        _results[task.key] = task.visible.future;
+        if (_results.length > _maxRetainedResults) {
+          _results.remove(_results.keys.first);
+        }
+      }
+    } else {
+      task.complete(null);
+    }
+  }
+}
+
+class _LyricProbeTask {
+  _LyricProbeTask(this.key, this.track, this.generation);
+
+  final String key;
+  final Track track;
+  final int generation;
+  final visible = Completer<LyricText?>();
+  Timer? timer;
+
+  void complete(LyricText? lyric) {
+    timer?.cancel();
+    timer = null;
+    if (!visible.isCompleted) visible.complete(lyric);
+  }
 }
 
 class LyricSearchResult extends StatefulWidget {

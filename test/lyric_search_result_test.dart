@@ -39,28 +39,148 @@ LyricText lyrics({bool word = true}) => LyricText(
 );
 
 void main() {
-  test(
-    'probes limit concurrency, reuse reads and discard queued work on close',
-    () async {
+  testWidgets(
+    'retirement drops stale results and queued probes without freeing reads',
+    (tester) async {
+      final pending = <int, Completer<LyricText>>{};
+      var active = 0;
+      var maximumActive = 0;
+      final probes = LyricSearchProbes((track) {
+        active++;
+        if (active > maximumActive) maximumActive = active;
+        final result = Completer<LyricText>();
+        pending[track.id as int] = result;
+        return result.future.whenComplete(() => active--);
+      });
+      final staleTracks = List.generate(6, candidate);
+      final staleResults = staleTracks.map(probes.load).toList();
+      expect(
+        identical(staleResults.first, probes.load(staleTracks.first)),
+        isTrue,
+      );
+      await tester.pump();
+      expect(pending.keys, unorderedEquals([0, 1, 2]));
+
+      // The foreground timeout resolves the row but the held reads still occupy
+      // all three scheduler lanes.
+      await tester.pump(const Duration(seconds: 30));
+      expect(await Future.wait(staleResults.take(3)), everyElement(isNull));
+      expect(pending, hasLength(3));
+      probes.retire();
+      expect(await Future.wait(staleResults), everyElement(isNull));
+      final currentTrack = candidate(7);
+      final currentResult = probes.load(currentTrack);
+      await tester.pump();
+      expect(pending, hasLength(3));
+
+      pending[0]!.complete(lyrics());
+      await tester.pump();
+      expect(pending.keys, contains(7));
+      expect(pending.keys, isNot(contains(3)));
+      pending[1]!.complete(lyrics());
+      pending[2]!.complete(lyrics());
+      pending[7]!.complete(lyrics());
+      expect(await currentResult, isA<LyricText>());
+      expect(maximumActive, 3);
+      probes.dispose();
+    },
+  );
+
+  testWidgets(
+    'rapid generations skip 127 queued reads and discard old values',
+    (tester) async {
+      final started = <int>[];
       final pending = <Completer<LyricText>>[];
-      final probes = LyricSearchProbes((_) {
+      final probes = LyricSearchProbes((track) {
+        started.add(track.id as int);
         final result = Completer<LyricText>();
         pending.add(result);
         return result.future;
       });
-      final tracks = List.generate(6, candidate);
-      final results = tracks.map(probes.load).toList();
-      expect(identical(results.first, probes.load(tracks.first)), isTrue);
-      await Future<void>.delayed(Duration.zero);
-      expect(pending, hasLength(3));
-      probes.dispose();
-      for (final result in pending) {
-        result.complete(lyrics());
+      final firstGeneration = List.generate(
+        100,
+        candidate,
+      ).map(probes.load).toList();
+      expect(started, [0, 1, 2]);
+      probes.retire();
+      await tester.pump();
+      expect(await Future.wait(firstGeneration), everyElement(isNull));
+
+      for (var generation = 0; generation < 3; generation++) {
+        final abandoned = List.generate(
+          10,
+          (index) => candidate(100 + generation * 10 + index),
+        ).map(probes.load).toList();
+        probes.retire();
+        await tester.pump();
+        expect(await Future.wait(abandoned), everyElement(isNull));
+        expect(started, [0, 1, 2]);
       }
-      expect((await Future.wait(results)).whereType<LyricText>(), hasLength(3));
-      expect(pending, hasLength(3));
+
+      // The same identity must read again in this generation, rather than reuse
+      // either the retired visible future or the eventual old provider value.
+      final current = probes.load(candidate(0));
+      pending[0].complete(lyrics(word: false));
+      await tester.pump();
+      expect(started, [0, 1, 2, 0]);
+      final currentValue = lyrics();
+      pending[3].complete(currentValue);
+      expect(await current, same(currentValue));
+
+      probes.dispose();
+      pending[1].complete(lyrics());
+      pending[2].complete(lyrics());
+      await tester.pump();
+      expect(started, hasLength(4));
+      expect(await probes.load(candidate(200)), isNull);
     },
   );
+
+  testWidgets('disposing resolves queued and active probes immediately', (
+    tester,
+  ) async {
+    final pending = <Completer<LyricText>>[];
+    final probes = LyricSearchProbes((_) {
+      final result = Completer<LyricText>();
+      pending.add(result);
+      return result.future;
+    });
+    final results = List.generate(6, candidate).map(probes.load).toList();
+    probes.dispose();
+    await tester.pump();
+    expect(await Future.wait(results), everyElement(isNull));
+    expect(pending, hasLength(3));
+    for (final result in pending) {
+      result.completeError(StateError('retired provider'));
+    }
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(pending, hasLength(3));
+  });
+
+  test('completed probe retention is bounded and retry bypasses it', () async {
+    var reads = 0;
+    final probes = LyricSearchProbes((_) async {
+      reads++;
+      return lyrics();
+    });
+    final tracks = List.generate(130, candidate);
+    final results = tracks.map(probes.load).toList();
+    await Future.wait(results);
+    expect(reads, 130);
+    expect(identical(probes.load(tracks.last), results.last), isTrue);
+    expect(reads, 130);
+
+    // The oldest completed summary has left the bounded cache.
+    await probes.load(tracks.first);
+    expect(reads, 131);
+    await probes.load(tracks.last, retry: true);
+    expect(reads, 132);
+    probes.retire();
+    await probes.load(tracks.last);
+    expect(reads, 133);
+    probes.dispose();
+  });
 
   for (final brightness in Brightness.values) {
     for (final width in [320.0, 900.0]) {

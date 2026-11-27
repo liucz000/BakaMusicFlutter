@@ -212,6 +212,7 @@ class _SearchPageState extends State<SearchPage> {
     if (!platforms.contains(_platform)) {
       _platform = platforms.firstOrNull ?? '';
       _generation++;
+      _lyricProbes.retire();
       _items.clear();
       _tracks.clear();
       _loading = false;
@@ -229,6 +230,7 @@ class _SearchPageState extends State<SearchPage> {
     if (!_requests.active) return;
     _selectionRevision++;
     final previous = _platform;
+    _lyricProbes.retire();
     setState(() {
       _kind = kind ?? _kind;
       final platforms = _searchablePlatforms;
@@ -297,6 +299,7 @@ class _SearchPageState extends State<SearchPage> {
 
   void _home({bool leaveSearch = true}) {
     _generation++;
+    _lyricProbes.retire();
     if (_scroll.hasClients) _scroll.jumpTo(0);
     setState(() {
       if (leaveSearch) _searchActive = false;
@@ -327,6 +330,7 @@ class _SearchPageState extends State<SearchPage> {
     if (!more) {
       _focus.unfocus();
       _generation++;
+      _lyricProbes.retire();
       _cursor = null;
       _end = false;
       _items.clear();
