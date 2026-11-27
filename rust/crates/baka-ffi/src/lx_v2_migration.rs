@@ -503,6 +503,70 @@ mod tests {
         );
     }
     #[tokio::test]
+    async fn lazy_lx_initialization_retains_current_host_settings() {
+        let original = "if(!env.token)throw Error('saved settings lost');lx.on('request',()=> 'https://fixture.invalid/'+env.token);lx.send('inited',{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});";
+        let converted = convert(
+            &json!({"source":original,"id":"settings-fixture","variables":{"token":"prepared"}}),
+            Default::default(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            converted["source"]
+                .as_str()
+                .unwrap()
+                .contains(&serde_json::to_string(original).unwrap())
+        );
+        let host = PluginHost::new(converted["id"].as_str().unwrap())
+            .await
+            .unwrap();
+        host.eval("globalThis.env={token:'loaded'}").await.unwrap();
+        host.load_v2_script(converted["source"].as_str().unwrap())
+            .await
+            .unwrap();
+        // Production revokes the temporary ambient environment after loading.
+        host.eval("delete globalThis.env").await.unwrap();
+        let result = host
+            .call_entry("media.resolve", &[json!({"quality":"128k","context":{"protocol":"lx","source":"tx","musicInfo":{"songmid":42}}})])
+            .await
+            .unwrap();
+        assert_eq!(result["url"], "https://fixture.invalid/loaded");
+        assert_eq!(
+            host.eval_json("typeof globalThis.lx").await.unwrap(),
+            "object"
+        );
+        host.shutdown();
+    }
+
+    #[tokio::test]
+    async fn obfuscated_global_lookups_run_unchanged_in_isolated_lx_contexts() {
+        for lookup in [
+            "Function('return this')().lx",
+            "Function('return lx')()",
+            "(0,eval)('lx')",
+            "({}).constructor.constructor('return lx')()",
+        ] {
+            let original = format!("const api={lookup};if(globalThis!==window||window!==self||self!==global||api!==lx)throw Error('global identity changed');if(Function('return env.token')()!=='saved')throw Error('global settings lost');setTimeout(()=>{{api.on('request',()=> 'https://fixture.invalid/unchanged');api.send('inited',{{sources:{{tx:{{actions:['musicUrl'],qualitys:['128k']}}}}}});}},1);");
+            let converted = convert(
+                &json!({"source":original,"id":"dynamic-global-fixture","variables":{"token":"saved"}}),
+                Default::default(),
+            )
+            .await
+            .unwrap();
+            assert!(
+                converted["source"]
+                    .as_str()
+                    .unwrap()
+                    .contains(&serde_json::to_string(&original).unwrap())
+            );
+        }
+        let ordinary = PluginHost::new("org.example.ordinary").await.unwrap();
+        ordinary.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'org.example.ordinary',sourceId:'fixture.v1',name:'Ordinary V2',author:'Fixture',version:'1.0.0',capabilities:['search']},handlers:{search:()=>({items:[],nextCursor:null})}};").await.unwrap();
+        assert_eq!(ordinary.eval_json("[typeof lx,typeof window,typeof self,typeof global,typeof Buffer,typeof env]").await.unwrap(), json!(["undefined","undefined","undefined","undefined","undefined","undefined"]));
+        ordinary.shutdown();
+    }
+
+    #[tokio::test]
     #[ignore = "explicit local user-source probe; reads paths from BAKA_LX_MIGRATION_SAMPLES"]
     async fn local_lx_source_conversion_probe() {
         let files: Vec<String> = serde_json::from_str(

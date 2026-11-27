@@ -1,16 +1,19 @@
-// Generated-source adapter only; the host remains V2-only and installs no LX global.
+// Generated-source adapter only. Compatibility globals belong to this converted
+// package's isolated QuickJS context; ordinary V2 packages do not install them.
 function createLegacyLxAdapter(original, info) {
   let session;
-  const evaluate = new Function('globalThis','window','self','global','lx','module','exports','require','Buffer','setTimeout','clearTimeout','setInterval','clearInterval', original);
+  // Capture the native timers before publishing LX wrappers on this context.
+  const nativeSetTimeout=setTimeout,nativeClearTimeout=clearTimeout;
+  const evaluate = new Function('globalThis','window','self','global','lx','module','exports','require','Buffer','setTimeout','clearTimeout','setInterval','clearInterval','env', original);
   function initialize(sdk) {
     let handler, initialized=false, resolveReady, rejectReady;
     const ready=new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});
     const sources=Object.create(null), pending=new Set(), timers=new Set();
     const delay=(fn,ms,...args)=>{
-      const id=setTimeout(()=>{timers.delete(id);fn(...args);},Math.max(1,Math.min(60000,Number(ms)||1)));
+      const id=nativeSetTimeout(()=>{timers.delete(id);fn(...args);},Math.max(1,Math.min(60000,Number(ms)||1)));
       timers.add(id); return id;
     };
-    const cancel=id=>{timers.delete(id);clearTimeout(id);};
+    const cancel=id=>{timers.delete(id);nativeClearTimeout(id);};
     const interval=(fn,ms,...args)=>{
       const token={active:true,id:null};
       const tick=()=>{if(token.active){fn(...args);if(token.active)token.id=delay(tick,ms);}};
@@ -98,12 +101,15 @@ function createLegacyLxAdapter(original, info) {
         aesEncrypt:(v,mode,key,iv)=>{if(!/^aes-(128|192|256)-(cbc|ecb)$/.test(mode))throw Error('Unsupported AES mode');return Bytes.from(sdk.crypto.aesEncrypt({mode:mode.endsWith('cbc')?'cbc':'ecb',keyHex:hex(key),ivHex:iv==null?'':hex(iv),dataHex:hex(v),padding:'pkcs7'}),'hex');}
       },zlib:{inflate:async v=>Bytes.from(sdk.bytes.decompress(hex(v)),'hex'),deflate:async v=>Bytes.from(sdk.bytes.compress(hex(v)),'hex')}}
     };
-    const facade=Object.create(globalThis);Object.defineProperty(facade,'lx',{value:Object.freeze(api),enumerable:true});
+    // Obfuscated LX scripts use indirect eval and Function constructors to find
+    // their global object. A lexical facade alone cannot preserve those lookups.
+    const facade=globalThis;Object.defineProperty(facade,'lx',{value:Object.freeze(api),enumerable:true});
     for(const key of ['globalThis','global','window','self'])Object.defineProperty(facade,key,{value:facade});
     Object.assign(facade,{Buffer:Bytes,setTimeout:delay,clearTimeout:cancel,setInterval:interval,clearInterval});
+    Object.defineProperty(facade,'env',{value:sdk.settings,enumerable:true});
     const module={exports:{}};
     let startupError;
-    try{evaluate.call(facade,facade,facade,facade,facade,api,module,module.exports,()=>{throw Error('LX scripts cannot import npm modules');},Bytes,delay,cancel,interval,clearInterval);}catch(error){startupError=error;rejectReady(error);}
+    try{evaluate.call(facade,facade,facade,facade,facade,api,module,module.exports,()=>{throw Error('LX scripts cannot import npm modules');},Bytes,delay,cancel,interval,clearInterval,sdk.settings);}catch(error){startupError=error;rejectReady(error);}
     const timeout=delay(()=>rejectReady(Error('LX initialization timed out')),10000);
     const initializedPromise=ready.then(()=>{cancel(timeout);if(startupError)throw startupError;if(typeof handler!=='function')throw Error('LX request handler missing');},error=>{cancel(timeout);throw error;});
     return {ready:initializedPromise,sources,call:request=>handler.call(api,request)};

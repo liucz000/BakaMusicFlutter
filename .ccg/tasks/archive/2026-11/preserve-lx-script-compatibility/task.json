@@ -1,0 +1,13 @@
+{
+  "id": "preserve-lx-script-compatibility",
+  "title": "Preserve original and obfuscated LX imports alongside strict V2",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "high",
+  "domain": "plugin-runtime",
+  "currentPhase": "completed",
+  "nextAction": "Archived with coherent plugin compatibility fix",
+  "createdAt": "2026-11-27T20:41:49.151556+00:00",
+  "branch": "main",
+  "externalReview": "Disabled by explicit user instruction; local review and tests only"
+}

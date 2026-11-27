@@ -6,7 +6,7 @@ Full JSON metadata is preserved in frozen snapshots; non-JSON objects and cyclic
 
 Types distinguish provider and resolver capabilities. `media.prepare` belongs to the provider so no source-specific conversion table is needed in Flutter. The fixture resolver only contacts `.invalid` endpoints via a fake SDK. These examples do not prove live service, authorization or device playback, and do not replace integration tests for the host, app registry and real providers.
 
-2026-11-27: introduced explicit package kinds, source compatibility, canonical entities and binding checks. Retained complete author metadata and the generic SDK. The coordinated runtime cutover removes V1/LX execution, method aliases and page-number adapters; SPEC.md describes the strict dispatch and data-migration boundary.
+2026-11-27: introduced explicit package kinds, source compatibility, canonical entities and binding checks. Retained complete author metadata and the generic SDK. The coordinated runtime cutover removes old Baka/MusicFree executors, method aliases and page-number adapters. Existing LX scripts retain unchanged-source import and scoped execution compatibility, including explicit LX admission for obfuscated scripts. SPEC.md describes the strict dispatch and data-migration boundary.
 
 Download integration transports an allowlist of explicit thrown `Error.code`
 values. Only `quality_unavailable` allows quality fallback; parsing message text

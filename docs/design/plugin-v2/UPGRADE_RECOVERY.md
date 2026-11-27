@@ -26,7 +26,7 @@
 
 ## LX 的 V1 与 V2 边界
 
-LX 的取流正文与 musicUrl 请求逻辑无需重写。V1 宿主曾直接提供全局 `lx` 及旧兼容模块；本次保持 V2-only 宿主，由生成的单文件 resolver 包装提供局部 `lx.on/send/request/utils`，转接当前 SDK。真实宿主全局不安装 `lx`，也不恢复 MusicFree/旧 require 执行器。
+LX 的取流正文与 musicUrl 请求逻辑无需重写。生成的 resolver 在该插件独占的 QuickJS 上下文安装 `lx.on/send/request/utils`、global/window/self 别名、只读设置和受控计时器，让间接 eval、Function 与 constructor 全局查找继续工作。普通 V2 包不运行此兼容初始化，不获得 LX、Buffer 或浏览器全局；不恢复 MusicFree/旧 require 执行器。
 
 转换入口为 `__pluginConvertLegacyLx`。包装使用稳定安装身份派生的包 ID，保留原作者、名称、正文及原版本记录；后续旧格式来源更新保留已经生成的包 ID。provider 的 `media.prepare` 继续提供 source/musicInfo 上下文，resolver 只返回媒体，不改变收藏/歌单实体所有权。启用来源根据实际 inited 声明生成精确协议列表，QQ 的 tx 对应 qq.v1；原 LX 五来源范围为 QQ、网易云、酷狗、酷我、咪咕。
 
@@ -42,3 +42,7 @@ LX 的取流正文与 musicUrl 请求逻辑无需重写。V1 宿主曾直接提�
 - Full `flutter analyze --no-pub --no-fatal-infos`: passed, informational lints remain; no errors/warnings.
 - Built the current host DLL using `cargo rustc -p baka-ffi --lib --crate-type cdylib -- -C link-arg=/DEBUG:NONE` for integration tests. No APK, Apple build or device verification was performed.
 - Confirmed targets remain pinned across partial durable writes; stores are recoverable and retryable, not one global transaction. Related live downloads must stop first. Public and internal families retain separate installed IDs and user-selected ownership.
+
+## 2026-11-28 LX compatibility clarification
+
+Existing original and obfuscated LX documents remain directly importable. Explicit LX selection bypasses format detection; marked V2 remains strict V2. The compatibility initializer uses only its package context, captures native timers before publishing wrappers and retains immutable SDK settings for delayed initialization and indirect global lookup. Initialization tests do not establish live remote media availability or device playback.

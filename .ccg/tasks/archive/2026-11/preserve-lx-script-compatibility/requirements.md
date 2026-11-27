@@ -1,0 +1,1 @@
+Existing LX scripts, including obfuscated source, remain directly importable without rewriting. Only old Baka/MusicFree execution is retired. Preserve source, identity, settings, disabled state and bindings. Keep ordinary V2 packages lean. Correct conflicting authoritative docs and verify real native initialization separately from playback/device claims.
