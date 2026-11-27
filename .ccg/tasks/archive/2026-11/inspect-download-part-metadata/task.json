@@ -1,0 +1,13 @@
+{
+  "id": "inspect-download-part-metadata",
+  "title": "确认歌曲下载是否留下 part.json 记录",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "download",
+  "currentPhase": "completed",
+  "nextAction": "已完成源码核对与原生下载测试，无产品代码修改",
+  "createdAt": "2026-11-27T22:11:08Z",
+  "branch": "main",
+  "completedAt": "2026-11-27T22:12:42Z"
+}
