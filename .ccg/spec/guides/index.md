@@ -61,11 +61,18 @@ position-lookup timings from compact commands, serialization and actual playback
 
 V2 provider IDs remain stable across filename, URL and display-name changes.
 Validate replacement identity before publication, including disabled metadata and
-lazy snapshots. Keep legacy ID coercion inside its adapter; V2 full imports retain
-JSON ID types and source identity. Browsing fetches one bounded page; explicit
+lazy snapshots. V2 full imports retain JSON ID types and source identity; old
+identity mappings belong only in a versioned storage migration. Browsing fetches one bounded page; explicit
 imports validate cursor progress and supplied totals/revisions before committing.
 Account transitions retire in-flight page results as well as cached cursor tokens.
-Test marked V2 sources in the lean runtime without npm globals, and keep legacy
-compatibility tests separate. Native host tests do not constitute device evidence.
+Test marked V2 sources in the lean runtime without npm globals. The final V2-only
+cutover must test rejection of old formats and remove compatibility execution.
+Native host tests do not constitute device evidence.
 
 Provider-specific encrypted packet framing, lyric formatting and custom key-envelope rules remain in independently updatable plugin code. Native SDK additions should be reusable primitives (bytes, text, compression, hash/cipher), not mandatory platform business methods. Test provider protocol vectors in the actual lean host as well as Node fixtures.
+
+## Canonical V2 cutover contracts
+
+Provider package IDs, source protocol namespaces and typed entity references are separate concepts. Display names, URLs and resolver selections never alter entity ownership. V2-only replacement must remove runtime aliases; old user records can use an explicit versioned one-time mapping without keeping old script execution.
+
+Native, Dart and authoring validators share positive/negative JSON vectors. Normalize safe integral JSON numbers (including decimal/exponent notation) to integers while keeping strings distinct. Count display text limits by Unicode scalar, preserve complete immutable metadata, reject cycles/non-JSON values, and validate duplicate package IDs across the entire binding registry. A provider must supply media.prepare before an explicit resolver binding can be used.

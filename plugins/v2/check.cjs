@@ -7,33 +7,14 @@ const path = require('node:path');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
-const capabilities = ['search', 'entities.get', 'collections.get', 'collections.members',
-  'discovery.charts', 'discovery.chartTags', 'discovery.playlistTags', 'discovery.playlists',
-  'discovery.hotSearch', 'discovery.recommendations', 'discovery.daily',
-  'discovery.similar', 'discovery.searchSuggestions', 'media.resolve',
-  'media.video', 'media.license', 'lyrics.get', 'comments.list', 'links.resolve', 'links.share',
-  'recognition.identify', 'auth.login', 'auth.callback', 'auth.logout', 'auth.status'];
+const { capabilities, validateManifest } = require('./contract.cjs');
 const paged = new Set(['search', 'collections.members', 'comments.list',
   ...capabilities.filter(name => name.startsWith('discovery.'))]);
 function getHandler(provider, name) {
   return name.split('.').reduce((value, key) => value && value[key], provider.handlers);
 }
 function validate(provider) {
-  const m = provider.manifest;
-  assert.equal(m?.apiVersion, 2, 'manifest.apiVersion must be 2');
-  assert.match(m.id, /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/, 'stable reverse-domain provider id');
-  assert.ok(m.id.length <= 128, 'id length');
-  assert.equal(typeof m.name, 'string');
-  assert.ok(m.name.trim(), 'nonempty display name');
-  assert.ok(m.name.length <= 128, 'name length');
-  assert.equal(typeof m.author, 'string', 'published manifest.author is required');
-  assert.ok(m.author.trim() && m.author.length <= 256, 'nonempty author attribution (max 256 characters)');
-  assert.match(m.version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/, 'semver');
-  const prerelease = m.version.split('+')[0].split('-').slice(1).join('-');
-  assert.ok(!prerelease.split('.').some(part => /^\d+$/.test(part) && part.length > 1 && part[0] === '0'),
-    'numeric prerelease identifiers cannot have leading zeros');
-  assert.ok(Array.isArray(m.capabilities), 'declared capabilities array');
-  assert.equal(new Set(m.capabilities).size, m.capabilities.length, 'duplicate capability');
+  const m = validateManifest(provider.manifest);
   for (const name of m.capabilities) {
     assert.ok(capabilities.includes(name), 'unknown capability ' + name);
     assert.equal(typeof getHandler(provider, name), 'function', 'missing handler ' + name);

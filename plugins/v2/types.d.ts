@@ -3,14 +3,14 @@ export type Capability = 'search' | 'entities.get' | 'collections.get' | 'collec
   | 'discovery.charts' | 'discovery.chartTags' | 'discovery.playlistTags'
   | 'discovery.playlists' | 'discovery.hotSearch' | 'discovery.recommendations'
   | 'discovery.daily' | 'discovery.similar' | 'discovery.searchSuggestions'
-  | 'media.resolve' | 'media.video' | 'media.license' | 'lyrics.get'
+  | 'media.prepare' | 'media.resolve' | 'media.video' | 'media.license' | 'lyrics.get'
   | 'comments.list' | 'links.resolve' | 'links.share' | 'recognition.identify'
   | 'auth.login' | 'auth.callback' | 'auth.logout' | 'auth.status';
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Kind = 'music' | 'album' | 'artist' | 'sheet' | 'lyric';
-export interface Manifest {
+export interface ManifestMetadata {
   apiVersion: 2;
-  /** Stable installation identity; independent of display name. */
+  /** Canonical package identity; never derived from URL or display name. */
   id: string;
   name: string;
   /** Preserve the original author/attribution when migrating an existing provider. */
@@ -25,13 +25,27 @@ export interface Manifest {
   supportedVideoQualities?: string[];
   primaryKey?: string[];
   version: string;
-  capabilities: Capability[];
   [key: string]: unknown;
 }
-/** Transitional normalized entity: retain provider fields for subsequent calls. */
+export type ProviderManifest = ManifestMetadata & {
+  kind: 'provider'; sourceId: string; sources?: never; capabilities: Capability[];
+};
+export type ResolverManifest = ManifestMetadata & {
+  kind: 'resolver'; sources: string[]; sourceId?: never;
+  capabilities: Array<'media.resolve' | 'media.video' | 'media.license'>;
+};
+export type Manifest = ProviderManifest | ResolverManifest;
+/** Host-owned reference. Resolver changes never change this ownership. */
+export interface EntityRef {
+  providerId: string;
+  kind: Kind | 'chart';
+  /** Nonempty string or JS-safe integer. String and numeric IDs are distinct. */
+  id: string | number;
+}
+export interface ResolverBinding { providerId: string; resolverId: string }
+/** Provider payload: metadata and context never act as alternative routing IDs. */
 export interface Entity {
   id: string | number;
-  platform?: string;
   type?: string;
   title?: string;
   name?: string;
@@ -147,6 +161,8 @@ export interface Handlers {
     searchSuggestions?: Handler<PageRequest & { query: string }, Page<Json>>;
   };
   media?: {
+    /** Provider-owned protocol conversion, required before explicit binding. */
+    prepare?: Handler<{ entity: Entity; quality: string | null }, Json>;
     resolve?: Handler<{ entity: Entity; quality: string | null }, MediaSource | null>;
     video?: Handler<{ entity: Entity; quality?: string | null }, MediaSource | null>;
     /** Dedicated Apple native callback envelope; not auth.callback. */
@@ -163,4 +179,21 @@ export interface Handlers {
   /** Protocol transport only: these declarations do not create a login UI. */
   auth?: Partial<Record<'login' | 'callback' | 'logout' | 'status', Handler<{ payload: Json }, Json>>>;
 }
-export interface Provider { manifest: Manifest; handlers: Handlers }
+export interface Provider { manifest: ProviderManifest; handlers: Handlers }
+export interface ResolverMediaRequest {
+  providerId: string;
+  sourceId: string;
+  entity: Entity;
+  quality: string | null;
+  /** Produced by the bound provider's media.prepare. */
+  context: Json;
+}
+export interface Resolver {
+  manifest: ResolverManifest;
+  handlers: { media: {
+    resolve: Handler<ResolverMediaRequest, MediaSource | null>;
+    video?: Handler<ResolverMediaRequest, MediaSource | null>;
+    license?: Handler<{ payload: Json }, Json>;
+  } };
+}
+export type Plugin = Provider | Resolver;

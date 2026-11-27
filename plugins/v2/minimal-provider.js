@@ -6,11 +6,13 @@
 module.exports = {
   manifest: {
     apiVersion: 2,
+    kind: 'provider',
+    sourceId: 'example',
     id: 'example.v2.minimal',
     name: 'V2 HTTP authoring example',
     author: 'Example author',
     version: '1.0.0',
-    capabilities: ['search', 'media.resolve'],
+    capabilities: ['search', 'media.prepare', 'media.resolve'],
   },
   handlers: {
     async search(request, sdk) {
@@ -26,6 +28,8 @@ module.exports = {
       return { items: body.items, nextCursor: body.nextCursor, total: body.total };
     },
     media: {
+      // Only this provider knows the external resolver's protocol fields.
+      prepare: ({ entity }) => ({ musicId: entity.id }),
       async resolve(request, sdk) {
         const response = await sdk.http.request({
           url: 'https://example.invalid/v2/source?id=' + encodeURIComponent(request.entity.id)

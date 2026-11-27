@@ -1,5 +1,7 @@
 # QuickJS provider V2 contract
 
+> 2026-11-27：后续设计改为完全移除旧运行时。新的身份、清单和显式解析器规范见 [CANONICAL_CONTRACT.md](CANONICAL_CONTRACT.md)。本文仍记录正在替换的过渡实现；其中保留 V1/LX、平台别名和位置参数适配的描述不是最终设计。契约代码已实现，应用整体切换尚未完成。
+
 Implementation contract, 2026-11-26. This supersedes the execution-language and packaging suggestions in [PROPOSAL.md](PROPOSAL.md) for the implemented V2 path. V2 uses the existing Rust QuickJS host, with a new explicit provider contract. Wasm, Luau and dynamic Dart are not V2 execution targets. Existing MusicFree-style JS and LX scripts remain separate compatibility paths.
 
 This document describes the implemented protocol and its limits. Defining a callable handler does not create a corresponding Flutter screen or prove playback on a device. In particular, recognition and account interaction still need product integration. Source-service availability, media decoding, operating-system policy and license authorization require independent verification.
