@@ -1,0 +1,12 @@
+{
+  "id": "fix-0-5-6-build",
+  "title": "Diagnose and repair Android/iOS 0.5.6 build gates",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "release",
+  "currentPhase": "completed",
+  "nextAction": "Original failures verified fixed in CI run 46174598714; await native compilation and package publication",
+  "createdAt": "2026-11-28T18:06:30.0220628Z",
+  "branch": "main"
+}
