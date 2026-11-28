@@ -89,6 +89,15 @@ void main() {
         find.byKey(const ValueKey('plugin-import-local-file')),
         Platform.isAndroid ? findsOneWidget : findsNothing,
       );
+      Navigator.of(
+        tester.element(find.byKey(const ValueKey('plugin-import-submit'))),
+      ).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('循声而来，遇见所爱'), findsOneWidget);
+      await tester.tap(find.text('解析插件 0'));
+      await tester.pumpAndSettle();
+      expect(find.text('让每一份热爱，都有回响'), findsOneWidget);
+      expect(find.text('循声而来，遇见所爱'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -162,7 +171,7 @@ void main() {
     },
   );
 
-  for (final kind in ['V2', 'LX 音源']) {
+  for (final kind in ['音乐插件', 'LX 音源']) {
     testWidgets(
       '$kind selection keeps marked V2 files in the provider section',
       (tester) async {
@@ -175,6 +184,14 @@ void main() {
         addTearDown(() => directory.delete(recursive: true));
         await openPanel(tester);
         await selectKind(tester, kind);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('plugin-import-kind')),
+            matching: find.text(kind),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('V2'), findsNothing);
         await tester.enterText(
           find.byKey(const ValueKey('plugin-import-input')),
           file.path,

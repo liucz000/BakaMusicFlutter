@@ -784,7 +784,7 @@ class _PluginsPageState extends State<PluginsPage> {
                         ),
                         BakaMenuItem(
                           'v2',
-                          'V2',
+                          tr('音乐插件'),
                           icon: Icons.extension_outlined,
                         ),
                         BakaMenuItem(
@@ -807,7 +807,7 @@ class _PluginsPageState extends State<PluginsPage> {
                             Text(
                               {
                                 'auto': tr('自动识别'),
-                                'v2': 'V2',
+                                'v2': tr('音乐插件'),
                                 'lx': tr('LX 音源'),
                               }[_importKind]!,
                             ),
@@ -1490,8 +1490,8 @@ class _PluginsPageState extends State<PluginsPage> {
                                         if (!compact && !_selecting) ...[
                                           Text(
                                             (_sectionKind == 'resolver'
-                                                ? tr('解析插件')
-                                                : tr('你的音乐来源')),
+                                                ? tr('让每一份热爱，都有回响')
+                                                : tr('循声而来，遇见所爱')),
                                             style: const TextStyle(
                                               fontSize: 30,
                                               height: 1.2,

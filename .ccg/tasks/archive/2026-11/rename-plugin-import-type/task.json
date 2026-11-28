@@ -1,0 +1,12 @@
+{
+  "id": "rename-plugin-import-type",
+  "title": "Refine plugin import type naming and management hero copy",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived with the atomic plugin copy change",
+  "createdAt": "2026-11-28T14:50:15.132093+00:00",
+  "branch": "main"
+}

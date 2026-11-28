@@ -1506,6 +1506,8 @@ const english = <String, String>{
   "复制失败，请使用二维码。": "Copy failed. Use the QR code.",
   "复制手机访问链接": "Copy phone access link",
   "剩余 {0} 秒": "{0} seconds remaining",
+  "循声而来，遇见所爱": "Follow the music. Find what you love.",
+  "让每一份热爱，都有回响": "Let every love of music find its echo.",
 };
 const traditionalChinese = <String, String>{
   "来源暂不可用，请检查插件后重试": "來源暫時無法使用，請檢查插件後重試",
@@ -2951,4 +2953,6 @@ const traditionalChinese = <String, String>{
   "复制失败，请使用二维码。": "複製失敗，請使用二維碼。",
   "复制手机访问链接": "複製手機存取連結",
   "剩余 {0} 秒": "剩餘 {0} 秒",
+  "循声而来，遇见所爱": "循聲而來，遇見所愛",
+  "让每一份热爱，都有回响": "讓每一份熱愛，都有迴響",
 };
