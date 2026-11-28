@@ -1,0 +1,14 @@
+{
+  "id": "fix-expanded-comment-replies",
+  "title": "Fix gray quoted-reply bodies and restore comments heading",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Deliver signed client fix and arm64 build",
+  "createdAt": "2026-11-28T12:05:07.229210+00:00",
+  "branch": "main",
+  "completedAt": "2026-11-28T12:15:45.676910+00:00",
+  "implementationCommit": "9658ab8"
+}
