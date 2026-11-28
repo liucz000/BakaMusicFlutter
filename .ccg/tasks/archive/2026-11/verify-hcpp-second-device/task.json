@@ -1,0 +1,12 @@
+{
+  "id": "verify-hcpp-second-device",
+  "title": "Verify HCPP behavior on replacement Android device",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "android",
+  "currentPhase": "completed",
+  "nextAction": "No code change; actual Vulkan/HCPP-capable second-device evidence still absent",
+  "createdAt": "2026-11-28T20:08:28.903197+00:00",
+  "branch": "main"
+}
