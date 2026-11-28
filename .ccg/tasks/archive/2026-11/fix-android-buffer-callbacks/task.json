@@ -1,0 +1,12 @@
+{
+  "branch": "main",
+  "title": "Diagnose and fix repeated Android graphics buffer release errors",
+  "currentPhase": "completed",
+  "domain": "android",
+  "nextAction": "Archived; upstream HCPP/HyperOS callback defect remains outside this presentation-policy fix",
+  "createdAt": "2026-11-28T19:24:18.4965009Z",
+  "risk": "medium",
+  "id": "fix-android-buffer-callbacks",
+  "complexity": "M",
+  "status": "completed"
+}

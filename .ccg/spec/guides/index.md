@@ -218,3 +218,13 @@ Both playback and disposable download key providers must call media.license with
 ## Runtime ownership in media callbacks
 
 A callback retained by a media proxy must not own the Tokio Runtime scheduling that proxy. Hold the prepared plugin host and its registered-generation/workspace guards instead. Test callback release on an async worker after the synchronous engine owner is gone, and assert runtime/context reclamation plus listener closure after HLS teardown. A detached worker panic does not necessarily fail the caller or the test harness; observe the worker JoinHandle or clean subprocess stderr explicitly.
+
+## Android presentation feature defaults
+
+Keep the application EnableHcpp manifest policy explicit: Flutter host feature
+configuration can inject HCPP into otherwise identical source builds. Compare
+packaged metadata and executable hashes before attributing buffer callbacks to
+Dart or Rust. HCPP/SurfaceControl and the main SurfaceView/TextureView selection
+are separate controls. Preserve SurfaceView + Impeller Vulkan for the verified
+policy; any future HCPP re-enable needs same-payload device callback regression
+checks. Zero callback logs alone do not prove absence of GPU buffer leaks.

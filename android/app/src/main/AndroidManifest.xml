@@ -25,6 +25,12 @@
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/tv_banner"
         android:usesCleartextTraffic="true">
+        <!-- Pin the presentation path independently of the build host's Flutter
+             feature flags. HCPP's SurfaceControl swapchain reproduces missing
+             release-buffer callbacks on HyperOS; retain SurfaceView + Vulkan. -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableHcpp"
+            android:value="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
