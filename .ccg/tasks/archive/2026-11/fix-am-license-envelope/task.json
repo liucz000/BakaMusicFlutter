@@ -1,0 +1,12 @@
+{
+  "status": "completed",
+  "domain": "native",
+  "nextAction": "客户端播放/下载参数修复、回归、本机原始插件验证与本地审查完成；待构建安装 APK 后验证设备播放",
+  "title": "修复 AM 原生媒体密钥回调的 V2 payload 封装",
+  "id": "fix-am-license-envelope",
+  "currentPhase": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "createdAt": "2026-11-28T17:08:27.4679961Z",
+  "branch": "main"
+}

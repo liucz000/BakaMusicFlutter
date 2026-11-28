@@ -38,7 +38,11 @@ impl Provider {
 }
 impl baka_proxy::apple::KeyProvider for Provider {
     fn key(&self, request: Value) -> BoxFuture<'_, Result<Value, String>> {
-        async move { self.call("media.license", &[request]).await }.boxed()
+        async move {
+            self.call("media.license", &[serde_json::json!({"payload": request})])
+                .await
+        }
+        .boxed()
     }
     fn refresh(&self) -> BoxFuture<'_, Result<Value, String>> {
         async move { self.call("media.resolve", &self.args).await }.boxed()
@@ -236,7 +240,7 @@ mod tests {
         let key = json!({"ctx":STANDARD.encode((0..0x8000).map(|i|((i*37+11)%256) as u8).collect::<Vec<_>>()),"state":STANDARD.encode((0..0x2000).map(|i|((i*13+7)%256) as u8).collect::<Vec<_>>()),"rdx":"0","rcx":"0","rax":"0","r9":"0","rbp":"0"});
         let descriptor = json!({"type":"apple-hls","appleMusic":{"version":1,"playlistUrl":url,"adamId":"123","keyEndpoint":"/music/key"}});
         let source = format!(
-            "// @baka-provider 2\nmodule.exports={{manifest:{{apiVersion:2,kind:'provider',id:'test.apple',sourceId:'apple.v1',name:'Apple',author:'Tests',version:'1.0.0',capabilities:['media.resolve','media.license']}},handlers:{{media:{{resolve:async()=>({descriptor}),license:async()=>({key})}}}}}}"
+            "// @baka-provider 2\nmodule.exports={{manifest:{{apiVersion:2,kind:'provider',id:'test.apple',sourceId:'apple.v1',name:'Apple',author:'Tests',version:'1.0.0',capabilities:['media.resolve','media.license']}},handlers:{{media:{{resolve:async()=>({descriptor}),license:async({{payload}})=>{{if(payload.adamId!=='123'||payload.uri!=='skd://itunes.apple.com/P123/s1/e1'||payload.keyEndpoint!=='/music/key')throw Error('invalid license payload');return {key};}}}}}}}}"
         );
         let payload = CString::new(json!({"test.apple":source}).to_string()).unwrap();
         let engine = Engine(unsafe { baka_engine_new(payload.as_ptr()) });
@@ -281,7 +285,7 @@ mod tests {
     }
     #[test]
     fn apple_key_callbacks_retain_the_owning_plugin_and_stop_with_its_generation() {
-        let payload=CString::new(json!({"test.apple":script("test.apple","let calls=0","async()=>({type:'apple-hls',appleMusic:{version:2}})","async r=>{calls++;return {id:r.adamId}}","()=>calls"),
+        let payload=CString::new(json!({"test.apple":script("test.apple","let calls=0","async r=>({entity:r.entity,quality:r.quality})","async ({payload})=>{calls++;if(!payload)throw Error('missing payload');return payload}","()=>calls"),
             "test.other":script("test.other","","()=>{throw Error('wrong owner')}","()=>{throw Error('wrong owner')}","()=>0")}).to_string()).unwrap();
         let engine = Engine(unsafe { baka_engine_new(payload.as_ptr()) });
         assert!(!engine.0.is_null());
@@ -302,21 +306,16 @@ mod tests {
         };
         native.rt.block_on(async {
             use baka_proxy::apple::KeyProvider;
-            assert_eq!(
-                provider
-                    .key(json!({"adamId":"123","uri":"skd://itunes.apple.com/a"}))
-                    .await
-                    .unwrap()["id"],
-                "123"
-            );
+            let request = json!({"adamId":"123","uri":"skd://itunes.apple.com/a","keyEndpoint":"/music/key","payload":{"nested":true}});
+            assert_eq!(provider.key(request.clone()).await.unwrap(), request);
             let host = slot.get(native.rt.clone()).await.unwrap();
             assert_eq!(
                 host.call_entry("auth.status", &[json!({})]).await.unwrap(),
                 1
             );
             assert_eq!(
-                provider.refresh().await.unwrap()["appleMusic"]["version"],
-                2
+                provider.refresh().await.unwrap(),
+                json!({"entity":{"id":"123"},"quality":"flac"})
             );
             native.plugin_lifecycle.stop();
             assert!(provider.check().is_err());

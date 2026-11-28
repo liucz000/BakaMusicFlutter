@@ -1,0 +1,5 @@
+# Related iOS status update
+
+## 2026-11-29: Shared AM media license envelope (implemented; Apple/device verification pending)
+
+This commit corrects shared Rust playback and download media.license calls to the V2 {payload} contract. Actual lean-host regressions check complete payload preservation, unchanged refresh arguments, owner/revocation guards and HLS key callback fields. Before the fix, three affected regressions failed; after the fix, cargo test -p baka-ffi --lib passed 503 tests with 17 ignored, cargo build -p baka-ffi --lib passed, and scoped rustfmt/diff checks passed. Windows native FFI with the user-supplied unmodified AM 1.0.1 plugin resolved a source in 3941 ms and FFmpeg decoded two seconds to 352800 nonzero PCM bytes. Engine cleanup still emitted the previously observed Tokio runtime-drop worker panic; this is outside the envelope fix and prevents claiming a clean complete playback lifecycle. No Swift or ABI changes, APK, Android speaker playback, Apple build, XCTest or iOS-device proof were produced. Existing parity and free-account signing/renewal limits remain open. Full sanitized evidence is archived with fix-am-license-envelope.

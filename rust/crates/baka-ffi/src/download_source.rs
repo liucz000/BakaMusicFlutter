@@ -322,7 +322,11 @@ impl AppleDownloadProvider {
 }
 impl baka_proxy::apple::KeyProvider for AppleDownloadProvider {
     fn key(&self, request: Value) -> BoxFuture<'_, Result<Value, String>> {
-        async move { self.call("media.license", &[request]).await }.boxed()
+        async move {
+            self.call("media.license", &[serde_json::json!({"payload": request})])
+                .await
+        }
+        .boxed()
     }
     fn refresh(&self) -> BoxFuture<'_, Result<Value, String>> {
         async move { self.call("media.resolve", &self.args).await }.boxed()
@@ -592,6 +596,45 @@ mod snapshot_tests {
             engine.hosts.lock().unwrap().insert(id.into(), slot.clone());
             slot
         }
+    }
+    #[test]
+    fn apple_download_license_uses_v2_payload_and_preserves_refresh_request() {
+        use baka_core::workspace::NetworkCapability;
+        use baka_proxy::apple::KeyProvider;
+
+        let source = r#"// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.apple',sourceId:'am.v1',name:'Apple',author:'Tests',version:'1.0.0',capabilities:['media.resolve','media.license']},handlers:{media:{resolve:async request=>request,license:async({payload})=>{if(!payload)throw Error('missing payload');return payload;}}}};"#;
+        let sources = CString::new(json!({"test.apple":source}).to_string()).unwrap();
+        let fixture = Fixture(unsafe { baka_engine_new(sources.as_ptr()) });
+        assert!(!fixture.0.is_null(), "{}", take_last_error());
+        let engine = unsafe { &*fixture.0 };
+        let root = engine
+            .plugin_network
+            .workspace
+            .admit_platform(NetworkCapability::Download, None)
+            .unwrap()
+            .guard();
+        let scope = Arc::new(Scope(plugin_lifecycle::Owner::for_task(root.clone())));
+        let snapshot = Arc::new(capture(engine, "test.apple", "audio").unwrap().unwrap());
+        let slot = snapshot.provider.deferred_for(scope.0.capture().unwrap());
+        let args = json!({"entity":{"id":"123"},"quality":"flac"});
+        engine.rt.block_on(async {
+            let host = slot.get(engine.rt.clone()).await.unwrap();
+            let provider = AppleDownloadProvider {
+                host,
+                scope,
+                root,
+                args: vec![args.clone()],
+                snapshot: snapshot.clone(),
+            };
+            let request = json!({"adamId":"123","uri":"skd://itunes.apple.com/a","keyEndpoint":"/music/key","payload":{"nested":true}});
+            assert_eq!(provider.key(request.clone()).await.unwrap(), request);
+            assert_eq!(provider.refresh().await.unwrap(), args);
+            snapshot
+                .revoked
+                .store(true, std::sync::atomic::Ordering::Release);
+            assert!(provider.key(json!({"adamId":"123"})).await.is_err());
+        });
     }
     #[test]
     fn frozen_binding_rejects_later_registry_selection_and_old_requests() {

@@ -210,3 +210,7 @@ Failure UI resolves the in-memory effective locale without restoring preferences
 ## Legacy SQL ownership admission
 
 Inspect actual owner columns during versioned library upgrades; a NULL row lookup cannot distinguish absent columns from NULL stored values. Reject missing or ambiguous owner schemas transactionally. After preserving recovery rows, isolate unreadable entity SQL ownership/snapshot values before casts; never invent SQL identity from JSON to hide a missing owner. Keep canonical/legacy column selection consistent in duplicate queries and local-key repair.
+
+## V2 native media-license callback admission
+
+Both playback and disposable download key providers must call media.license with {payload: request}. Preserve the complete payload, including any nested payload field; media.resolve refresh keeps its entity/quality request unchanged. Integration fixtures must read and validate actual callback fields before returning a key envelope. An argument-ignoring license stub cannot establish V2 contract parity.
