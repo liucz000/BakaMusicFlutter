@@ -1,0 +1,12 @@
+{
+  "createdAt": "2026-11-28T17:04:06.7628516Z",
+  "currentPhase": "completed",
+  "branch": "main",
+  "title": "本机原生宿主追踪 AM 插件播放失败",
+  "domain": "native",
+  "complexity": "S",
+  "risk": "low",
+  "id": "trace-am-native-playback",
+  "nextAction": "已通过实际线上插件和本机原生完整解析确认参数封装缺失；正式修复与设备播放验证尚未执行",
+  "status": "completed"
+}
