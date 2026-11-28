@@ -9,6 +9,10 @@ use std::time::Duration;
 const MAX_SOURCE: usize = 5 * 1024 * 1024;
 const ADAPTER: &str = include_str!("lx_v2_adapter.js");
 
+#[cfg(test)]
+#[path = "lx_contract_tests.rs"]
+mod contract_tests;
+
 fn header(source: &str, key: &str) -> Option<String> {
     let body = source.trim_start_matches('\u{feff}').trim_start();
     let header = body.strip_prefix("/*")?.split_once("*/")?.0;
@@ -172,7 +176,7 @@ fn generated(
         "version":header(original,"version").unwrap_or_else(||"1.0.0".into()),"sources":sources,"capabilities":["media.resolve"],
         "description":info["description"],"homepage":info["homepage"],"supportedQualities":qualities,
         "conversion":{"format":"lx-to-v2","version":1,"initializationVerified":request["enabled"] != false,"originalId":identity,"originalVersion":info["version"],
-            "limitations":["per-request cancellation suppresses callbacks; native transport abort follows call/workspace cancellation",
+            "limitations":["legacy local lyric/pic actions have no V2 resolver binding",
                 "update alerts and configuration views have no V2 UI callback", "background intervals follow V2 call lifecycle; persistent background parity is not guaranteed"]}});
     if baka_core::plugin_contract::PackageManifest::from_value(manifest.clone()).is_err() {
         // LX headers permit display versions; retain them in provenance while
@@ -198,9 +202,11 @@ pub(super) async fn convert(
     network: PluginNetwork,
     lease: &Lease,
 ) -> Result<Value, String> {
-    let protocols = ["qq.v1", "wy.v1", "kg.v1", "kw.v1", "mg.v1"]
-        .map(str::to_owned)
-        .to_vec();
+    let protocols = [
+        "qq.v1", "wy.v1", "kg.v1", "kw.v1", "mg.v1", "git.v1", "local.v1",
+    ]
+    .map(str::to_owned)
+    .to_vec();
     let (source, manifest) = generated(request, protocols, vec![])?;
     if request["enabled"] == false {
         let variables = request
@@ -744,7 +750,7 @@ console.assert(false,cycle);console.count();console.countReset();console.time();
         let app = Router::new().route(
             "/update",
             get(|| async {
-                tokio::time::sleep(Duration::from_secs(60)).await;
+                tokio::time::sleep(Duration::from_secs(90)).await;
                 "{}"
             }),
         );
@@ -754,7 +760,7 @@ console.assert(false,cycle);console.count();console.countReset();console.time();
         let original = format!(
             r#"
 lx.on('request',()=> 'https://fixture.invalid/long-startup');
-lx.request('http://{address}/update',{{timeout:31000}},async(error)=>{{
+lx.request('http://{address}/update',{{timeout:60000}},async(error)=>{{
  if(!error)throw Error('expected update timeout');
  await lx.send('inited',{{sources:{{tx:{{type:'music',actions:['musicUrl'],qualitys:['128k']}}}}}});
 }});
@@ -768,7 +774,7 @@ lx.request('http://{address}/update',{{timeout:31000}},async(error)=>{{
             vec!["128k".into()],
         )
         .unwrap();
-        let result=tokio::time::timeout(Duration::from_secs(40),tokio::task::spawn_blocking(move || {
+        let result=tokio::time::timeout(Duration::from_secs(70),tokio::task::spawn_blocking(move || {
             let rt=tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
             let owner=Arc::new(crate::plugin_lifecycle::Owner::default());
             let host=crate::load_host(&rt,manifest["id"].as_str().unwrap(),&source,"","{}",Default::default(),&owner.capture().unwrap()).unwrap();

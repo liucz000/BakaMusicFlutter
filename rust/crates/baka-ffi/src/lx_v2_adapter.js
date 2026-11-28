@@ -9,12 +9,24 @@ function createLegacyLxAdapter(original, info) {
   function initialize(sdk) {
     let handler, initialized=false, resolveReady, rejectReady;
     const ready=new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});
-    const sources=Object.create(null), pending=new Set(), timers=new Set();
-    const delay=(fn,ms,...args)=>{
-      const id=nativeSetTimeout(()=>{timers.delete(id);fn(...args);},Math.max(1,Math.min(60000,Number(ms)||1)));
-      timers.add(id); return id;
+    const sources=Object.create(null), pending=new Set(), timers=new Map();
+    let timerSequence=0;
+    const delay=(fn,ms=0,...args)=>{
+      if(typeof fn!=='function')throw Error('callback required a function');
+      if(typeof ms!=='number'||ms<0||!Number.isFinite(ms))throw Error('timeout required a number');
+      if(timerSequence>90000000000)throw Error('max timeout');
+      const id=timerSequence++,token={native:null};
+      const schedule=remaining=>{
+        const chunk=Math.min(60000,remaining);
+        token.native=nativeSetTimeout(()=>{
+          if(!timers.has(id))return;
+          if(remaining>chunk){schedule(remaining-chunk);return;}
+          timers.delete(id);fn(...args);
+        },chunk);
+      };
+      timers.set(id,token);schedule(parseInt(ms));return id;
     };
-    const cancel=id=>{timers.delete(id);nativeClearTimeout(id);};
+    const cancel=id=>{const token=timers.get(id);if(token){timers.delete(id);nativeClearTimeout(token.native);}};
     const interval=(fn,ms,...args)=>{
       const token={active:true,id:null};
       const tick=()=>{if(token.active){fn(...args);if(token.active)token.id=delay(tick,ms);}};
@@ -66,6 +78,73 @@ function createLegacyLxAdapter(original, info) {
       slice(start,end){return Bytes.from(Uint8Array.prototype.slice.call(this,start,end));}
     }
     const bytes=v=>Bytes.from(v), hex=v=>bytes(v).toString('hex');
+    const checkLength=(value,limit=1048576)=>{if(typeof value==='string'&&value.length>limit)throw Error('Input too long');return value;};
+    // These small codecs are part of LX's published JS contract, including its
+    // UTF-16-unit encoder and permissive three-byte decoder. Keep Buffer (the
+    // extra compatibility global) and the V2 native SDK standards compliant.
+    const lxStringToBytes=text=>{
+      const out=[];
+      for(let i=0;i<text.length;i++){
+        const c=text.charCodeAt(i);
+        if(c<128)out.push(c);
+        else if(c<2048)out.push((c>>6)|192,(c&63)|128);
+        else out.push((c>>12)|224,((c>>6)&63)|128,(c&63)|128);
+      }
+      return new Bytes(out);
+    };
+    const lxBytesToString=input=>{
+      const data=Array.from(input),out=[];
+      for(let i=0;i<data.length;){
+        const b=data[i];
+        if(b<128){out.push(String.fromCharCode(b));i++;}
+        else if(b>=192&&b<224){out.push(String.fromCharCode(((b&31)<<6)|(data[i+1]&63)));i+=2;}
+        else{out.push(String.fromCharCode(((b&15)<<12)|((data[i+1]&63)<<6)|(data[i+2]&63)));i+=3;}
+      }
+      return out.join('');
+    };
+    // Java String.getBytes(UTF_8) replaces isolated UTF-16 surrogates with '?'.
+    const javaText=text=>text.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g,value=>value.length===2?value:'?');
+    const lxBuffer={
+      from(input,encoding){
+        if(typeof input==='string'){
+          if(encoding==='binary')throw Error('Binary encoding is not supported for input strings');
+          if(encoding==='base64'){
+            checkLength(input);
+            // Android's standard decoder skips nonalphabet bytes and ignores
+            // unused pad bits. Canonicalize that contract for native decoding.
+            let clean=input.replace(/[^A-Za-z0-9+/=]/g,'');
+            const padding=clean.indexOf('='),alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+            if(padding>=0){
+              if(!/^={1,2}$/.test(clean.slice(padding))||clean.length%4!==0)throw Error('Invalid base64');
+              const count=clean.length-padding;
+              if((count===2&&padding%4!==2)||(count===1&&padding%4!==3))throw Error('Invalid base64');
+              clean=clean.slice(0,padding);
+            }
+            const remainder=clean.length%4;
+            if(remainder===1)throw Error('Invalid base64');
+            if(remainder===2||remainder===3)clean=clean.slice(0,-1)+alphabet[alphabet.indexOf(clean[clean.length-1])&(remainder===2?48:60)];
+            return Bytes.from(clean+'='.repeat((4-clean.length%4)%4),'base64');
+          }
+          if(encoding==='hex')return new Bytes(input.match(/.{1,2}/g).map(value=>parseInt(value,16)));
+          return lxStringToBytes(input);
+        }
+        if(Array.isArray(input))return new Bytes(input);
+        throw Error('Unsupported input type');
+      },
+      bufToString(input,format){
+        if(!Array.isArray(input)&&!ArrayBuffer.isView(input))throw Error('Input is not a valid buffer');
+        if(format==='binary')return input;
+        if(format==='hex')return new Bytes(input).toString('hex');
+        const text=lxBytesToString(input);
+        if(format==='base64')return Bytes.from(javaText(checkLength(text))).toString('base64');
+        return text;
+      }
+    };
+    const lxDataBytes=value=>{
+      if(typeof value==='string')return Bytes.from(javaText(checkLength(value)));
+      if(Array.isArray(value)||ArrayBuffer.isView(value))return Bytes.from(lxBuffer.bufToString(value,'base64'),'base64');
+      throw Error('data type error: '+typeof value);
+    };
     function rsaEncrypt(value,pem){
       const der=Bytes.from(pem.replace(/-----[^-]+-----/g,'').replace(/\s/g,''),'base64');
       function tlv(start){const tag=der[start++];let length=der[start++];if(length&128){const count=length&127;length=0;if(count>4)throw Error('Invalid RSA key');for(let i=0;i<count;i++)length=length*256+der[start++];}if(!Number.isFinite(length)||start+length>der.length)throw Error('Invalid RSA key');return {tag,start,end:start+length};}
@@ -87,11 +166,12 @@ function createLegacyLxAdapter(original, info) {
         if(event==='showConfigView'||event==='updateAlert')return Promise.resolve();
         if(event!=='inited'||initialized)throw Error('Invalid LX initialization event');
         if(!data||!data.sources||typeof data.sources!=='object'||Array.isArray(data.sources))throw Error('LX plugin sources are invalid');
-        for(const source of ['kw','kg','tx','wy','mg']){
+        const allowed={kw:['128k','320k','flac','hires','atmos','atmos_plus','master'],kg:['128k','320k','flac','hires','atmos','master'],tx:['128k','320k','flac','hires','atmos','atmos_plus','master'],wy:['128k','320k','flac','hires','atmos','master'],mg:['128k','320k','flac','hires'],git:['128k','320k','flac'],local:[]};
+        for(const source of Object.keys(allowed)){
           const d=data.sources[source];
           if(!d||typeof d!=='object'||Array.isArray(d)||(d.type!==undefined&&d.type!=='music')||!Array.isArray(d.actions)||!d.actions.includes('musicUrl'))continue;
           const q=d.qualitys||d.qualities;
-          if(Array.isArray(q)){const qualities=[...new Set(q.filter(v=>typeof v==='string'&&v.length>0&&v.length<64))];if(qualities.length)sources[source]={qualities};}
+          if(Array.isArray(q)){const qualities=allowed[source].filter(value=>q.includes(value));if(qualities.length||source==='local')sources[source]={qualities};}
         }
         if(!Object.keys(sources).length)throw Error('LX has no musicUrl sources');
         initialized=true;resolveReady();return Promise.resolve();
@@ -100,6 +180,7 @@ function createLegacyLxAdapter(original, info) {
       request(url,options,callback){
         if(typeof url!=='string'||typeof callback!=='function')throw Error('Invalid LX request');
         options=options&&typeof options==='object'?options:{};
+        checkLength(JSON.stringify({requestKey:Math.random().toString(),url,options:{method:options.method||'get',timeout:typeof options.timeout==='number'&&options.timeout>0?Math.min(60000,options.timeout):undefined,headers:options.headers,body:options.body,form:options.form,formData:options.formData,binary:options.binary===true}}),2097152);
         const headers={};for(const [key,value] of Object.entries(options.headers||{})){if(!['string','number','boolean'].includes(typeof value))throw Error('Invalid LX header');headers[key]=String(value);}
         const hasHeader=name=>Object.keys(headers).some(k=>k.toLowerCase()===name);
         if(!hasHeader('accept'))headers.Accept='application/json';
@@ -117,19 +198,31 @@ function createLegacyLxAdapter(original, info) {
           else body=typeof options.body==='string'?options.body:JSON.stringify(options.body);
         }
         const operation={active:true};pending.add(operation);
-        // Cancellation suppresses the callback. Native call/workspace cancellation still
-        // owns transport shutdown; the current SDK has no per-request abort primitive.
-        sdk.http.request({url,method:typeof options.method==='string'?options.method:'GET',headers,body,bodyHex,responseType:'bytes',timeoutMs:typeof options.timeout==='number'&&options.timeout>0?Math.min(60000,options.timeout):13000}).then(response=>{
+        const transport=sdk.http.start({url,method:typeof options.method==='string'?options.method:'GET',headers,body,bodyHex,responseType:'bytes',timeoutMs:typeof options.timeout==='number'&&options.timeout>0?Math.trunc(Math.min(60000,options.timeout)):13000});
+        transport.promise.then(response=>{
           if(!operation.active)return;
           const raw=Bytes.from(response.body,'hex');let result=options.binary===true?raw:raw.toString('utf8');
           if(options.binary!==true){try{result=JSON.parse(result);}catch(_){}}
           callback(null,{statusCode:response.status,status:response.status,statusMessage:response.statusMessage||'',headers:response.headers,raw,bytes:raw.length,body:result},result);
         },error=>{if(operation.active)callback(error,null,null);}).catch(error=>sdk.log.error('LX callback failed',String(error))).finally(()=>{operation.active=false;pending.delete(operation);});
-        return ()=>{operation.active=false;pending.delete(operation);};
+        return ()=>{if(!operation.active||operation.aborted)return;operation.aborted=true;transport.abort();};
       },
-      utils:{buffer:{from:(v,e)=>Bytes.from(v,e),bufToString:(v,e='utf8')=>Bytes.from(v).toString(e)},crypto:{
-        rsaEncrypt,md5:v=>sdk.crypto.hash('md5',hex(v)),randomBytes:n=>Bytes.from(sdk.crypto.randomBytes(n),'hex'),
-        aesEncrypt:(v,mode,key,iv)=>{if(!/^aes-(128|192|256)-(cbc|ecb)$/.test(mode))throw Error('Unsupported AES mode');return Bytes.from(sdk.crypto.aesEncrypt({mode:mode.endsWith('cbc')?'cbc':'ecb',keyHex:hex(key),ivHex:iv==null?'':hex(iv),dataHex:hex(v),padding:'pkcs7'}),'hex');}
+      utils:{buffer:lxBuffer,crypto:{
+        rsaEncrypt:(v,key)=>{if(typeof key!=='string')throw Error('Invalid RSA key');key=key.replace('-----BEGIN PUBLIC KEY-----','').replace('-----END PUBLIC KEY-----','');checkLength(key);const data=lxDataBytes(v);checkLength(data.toString('base64'));try{return rsaEncrypt(data,key);}catch(_){return new Bytes(0);}},
+        md5:v=>{if(typeof v!=='string')throw Error('param required a string');checkLength(encodeURIComponent(v));return sdk.crypto.hash('md5',hex(v));},
+        randomBytes:n=>Bytes.from(sdk.crypto.randomBytes(n),'hex'),
+        aesEncrypt:(v,mode,key,iv)=>{
+          if(!['aes-128-cbc','aes-128-ecb'].includes(mode))throw Error('Binary encoding is not supported for input strings');
+          const data=lxDataBytes(v),keyBytes=lxDataBytes(key);
+          checkLength(data.toString('base64'));checkLength(keyBytes.toString('base64'));
+          let ivHex='';
+          if(mode==='aes-128-cbc'){
+            const input=lxDataBytes(iv);checkLength(input.toString('base64'));
+            const padded=input.length?Bytes.alloc(16):Bytes.from(sdk.crypto.randomBytes(16),'hex');
+            if(input.length)padded.set(input.subarray(0,16));ivHex=padded.toString('hex');
+          }
+          try{return Bytes.from(sdk.crypto.aesEncrypt({mode:mode.endsWith('cbc')?'cbc':'ecb',keyHex:keyBytes.toString('hex'),ivHex,dataHex:data.toString('hex'),padding:'pkcs7'}),'hex');}catch(_){return new Bytes(0);}
+        }
       },zlib:{inflate:async v=>Bytes.from(sdk.bytes.decompress(hex(v)),'hex'),deflate:async v=>Bytes.from(sdk.bytes.compress(hex(v)),'hex')}}
     };
     // Obfuscated LX scripts use indirect eval and Function constructors to find
@@ -146,7 +239,7 @@ function createLegacyLxAdapter(original, info) {
     // startup request is still legitimately waiting for its error callback.
     // The shared V2 timer primitive caps each individual wait at 60s.
     let timeout=nativeSetTimeout(()=>{timeout=nativeSetTimeout(()=>rejectReady(Error('LX initialization timed out before inited')),5000);},60000);
-    const initializedPromise=ready.then(()=>{cancel(timeout);if(startupError)throw startupError;if(typeof handler!=='function')throw Error('LX request handler missing');},error=>{cancel(timeout);throw error;});
+    const initializedPromise=ready.then(()=>{nativeClearTimeout(timeout);if(startupError)throw startupError;if(typeof handler!=='function')throw Error('LX request handler missing');},error=>{nativeClearTimeout(timeout);throw error;});
     return {ready:initializedPromise,sources,call:request=>handler.call(api,request)};
   }
   return async function resolve(request,sdk){
@@ -155,15 +248,17 @@ function createLegacyLxAdapter(original, info) {
     const context=request.context;
     if(!context||context.protocol!=='lx'||typeof context.source!=='string'||!context.musicInfo||typeof context.musicInfo!=='object')throw Error('LX resolver requires provider-prepared context');
     const source=context.source==='qq'?'tx':context.source,quality=request.quality||context.quality;
-    if(!session.sources[source]||!session.sources[source].qualities.includes(quality)){const e=Error('LX source or quality unsupported');e.code='quality_unavailable';throw e;}
+    if(!session.sources[source]||(source!=='local'&&!session.sources[source].qualities.includes(quality))){const e=Error('LX source or quality unsupported');e.code='quality_unavailable';throw e;}
     const result=await session.call({source,action:'musicUrl',info:{type:quality,musicInfo:context.musicInfo}});
     const payload=typeof result==='string'?{url:result}:result;
     const value=payload&&payload.data&&typeof payload.data.url==='string'?payload.data:payload;
-    if(!value||typeof value.url!=='string'||value.url.length>8192)throw Error('LX returned invalid media URL');
+    if(!value||typeof value.url!=='string'||value.url.length>2048)throw Error('LX returned invalid media URL');
     const url=new URL(value.url);if(!['http:','https:'].includes(url.protocol)||!url.hostname)throw Error('LX returned invalid media URL');
     const ekey=[value,payload,value.extra,payload.extra].map(v=>v&&(v.ekey||v.eKey)).find(v=>typeof v==='string'&&v.length>=32);
     const format=[value,payload].map(v=>v&&v.format).find(v=>typeof v==='string'&&v);
     const qualityValue=typeof value.quality==='string'?value.quality:typeof value.type==='string'?value.type:undefined;
-    return {...value,url:url.href,...(ekey?{ekey}:{}),...(format?{format}:{}),...(qualityValue?{extra:{...value.extra,quality:qualityValue}}:{})};
+    const normalized={...value,url:url.href,...(ekey?{ekey}:{}),...(format?{format}:{}),...(qualityValue?{extra:{...value.extra,quality:qualityValue}}:{})};
+    if(JSON.stringify({source,action:'musicUrl',data:{type:quality,url:url.href,ekey,format,extra:qualityValue?{quality:qualityValue}:undefined}}).length>2097152)throw Error('Input too long');
+    return normalized;
   };
 }

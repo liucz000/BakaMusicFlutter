@@ -4,8 +4,11 @@
 
 use std::time::Duration;
 
+use super::cancellation::Cancellations;
+use futures_util::future::Abortable;
 use rquickjs::function::{Async, Func};
 use serde::Deserialize;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Sites routinely 403 default/empty user agents. The scripts set their own
@@ -122,13 +125,15 @@ impl HttpShim {
         scopes: crate::call_scope::CallScopes,
     ) -> rquickjs::Result<()> {
         let shim = self.clone();
+        let legacy_scopes = scopes.clone();
         let native = Func::from(Async(move |ctx: rquickjs::Ctx<'_>, config_json: String| {
             let shim = shim.clone();
             // Capture ownership synchronously, before QuickJS polls the future.
-            let task = scopes.start(
-                &ctx,
-                async move { shim.request_envelope(config_json).await },
-            );
+            let task =
+                legacy_scopes.start(
+                    &ctx,
+                    async move { shim.request_envelope(config_json).await },
+                );
             async move {
                 task.await
                     .unwrap_or_else(|error| error_envelope(error.into()))
@@ -138,6 +143,60 @@ impl HttpShim {
         let globals = ctx.globals();
         let baka: rquickjs::Object = globals.get("__baka")?;
         baka.set("http", native)?;
+        // Native allocation survives SDK reinstallation. String tokens avoid
+        // JavaScript number precision loss and are never reused in a context.
+        let next = AtomicU64::new(0);
+        baka.set(
+            "http_allocate",
+            Func::from(move || -> rquickjs::Result<String> {
+                next.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+                    .map(|id| (id + 1).to_string())
+                    .map_err(|_| {
+                        rquickjs::Error::new_from_js_message(
+                            "HTTP",
+                            "request",
+                            "request id exhausted",
+                        )
+                    })
+            }),
+        )?;
+        let requests = Cancellations::default();
+        let cancel = requests.clone();
+        baka.set(
+            "http_abort",
+            Func::from(move |id: String| {
+                if let Some(id) = request_id(&id) {
+                    cancel.cancel(id);
+                }
+            }),
+        )?;
+        baka.set(
+            "http_start",
+            Func::from(Async(
+                move |ctx: rquickjs::Ctx<'_>, id: String, config_json: String| {
+                    // This callback runs before QuickJS polls its returned future, so
+                    // an immediate JS abort cannot race cancellation registration.
+                    let task = request_id(&id).map(|id| {
+                        let (guard, registration) = requests.register(id);
+                        let shim = self.clone();
+                        scopes.start(&ctx, async move {
+                            let _guard = guard;
+                            Abortable::new(shim.request_envelope(config_json), registration)
+                                .await
+                                .unwrap_or_else(|_| error_envelope("http_request_cancelled".into()))
+                        })
+                    });
+                    async move {
+                        match task {
+                            Some(task) => task
+                                .await
+                                .unwrap_or_else(|error| error_envelope(error.into())),
+                            None => error_envelope("invalid_http_request_id".into()),
+                        }
+                    }
+                },
+            )),
+        )?;
         Ok(())
     }
 
@@ -301,6 +360,11 @@ fn error_envelope(message: String) -> String {
     serde_json::json!({ "kind": "error", "message": message }).to_string()
 }
 
+fn request_id(raw: &str) -> Option<u64> {
+    let id = raw.parse::<u64>().ok()?;
+    (id != 0 && id.to_string() == raw).then_some(id)
+}
+
 /// Conservative sniffing: only bodies that unambiguously start as a JSON
 /// document. HTML pages and base64 lyric payloads never match.
 fn looks_like_json(bytes: &[u8]) -> bool {
@@ -313,6 +377,28 @@ fn looks_like_json(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn request_ids_require_nonzero_canonical_u64_strings() {
+        for invalid in [
+            "",
+            "0",
+            "00",
+            "01",
+            "+1",
+            "-1",
+            " 1",
+            "1 ",
+            "1.0",
+            "1e0",
+            "18446744073709551616",
+            "invalid",
+        ] {
+            assert_eq!(request_id(invalid), None, "{invalid}");
+        }
+        assert_eq!(request_id("1"), Some(1));
+        assert_eq!(request_id("18446744073709551615"), Some(u64::MAX));
+    }
 
     #[test]
     fn clients_are_lazy_and_scoped_to_one_plugin() {

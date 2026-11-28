@@ -20,6 +20,15 @@ shutdown guards. `plugin_network::PluginNetwork` shares proxy/workspace transpor
 policy; probing is an explicit caller operation. Native lyrics retain parsing,
 repair, decryption and export; provider protocol rules remain plugin-owned.
 
+For independent HTTP cancellation, use
+`const transfer = sdk.http.start(options)`, await `transfer.promise`, and call
+`transfer.abort()` when needed. Abort closes the native request, rejects its
+pending promise and is idempotent; other requests continue. Registration happens
+before the native future is polled, including immediate abort. Existing
+`sdk.http.request(options)` retains its promise API and call/workspace ownership.
+Tokens are allocated as opaque native strings; stale registration cleanup cannot
+remove a later request reusing a raw internal ID.
+
 Call `configure_storage` with an absolute application-support directory. Native
 storage is bound only after manifest identity validates. Use `examples/v2_probe`
 for canonical package diagnostics. Run `cargo test -p baka-core -p baka-plugin-host`

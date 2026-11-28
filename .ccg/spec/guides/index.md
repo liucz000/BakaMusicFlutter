@@ -2,6 +2,13 @@
 
 ## LX initialization and generated compatibility packages
 
+LX utility encodings are not interchangeable with the global Buffer or generic
+V2 SDK. The original buffer encoder uses UTF-16 code units, while crypto strings
+use Java UTF-8 and crypto arrays pass through the legacy decoder first. Preserve
+those paths with fixed byte vectors. Request abort must both close transport and
+settle the callback once. Register native cancellation before returning a promise,
+and remove registrations by identity so an old guard cannot remove a successor.
+
 LX startup HTTP deadlines, adapter inited watchdog, native JS interrupt budget
 and deferred media caller budget must agree; a 60s HTTP timeout cannot complete
 inside a 10s readiness or 30s native budget. Mark hosts ready only after observed

@@ -1,5 +1,12 @@
 # Contract design
 
+2026-11-28: the next LX alignment implements per-request native transport abort
+with one error callback, ordered quality filtering and prepared git/local
+musicUrl contexts. LX byte tools retain reference CESU-8, permissive Base64,
+binary identity, MD5 guards and Java crypto IV behavior. Long script timers
+chain bounded native waits without shortening the requested delay; ordinary V2
+byte behavior remains standard. Product/UI boundaries stay in the parity matrix.
+
 2026-11-28: LX initialization and playback compatibility repairs are recorded in
 [the native parity matrix](../../docs/design/plugin-v2/LX_COMPATIBILITY.md).
 Production loading waits for observed `inited`; recognized historical generated

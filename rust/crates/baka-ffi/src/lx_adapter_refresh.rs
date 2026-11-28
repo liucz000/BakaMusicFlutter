@@ -8,9 +8,11 @@ const EXPORT: &str = "\nmodule.exports={manifest:";
 const HANDLER: &str = ",handlers:{media:{resolve:createLegacyLxAdapter(";
 const ADAPTER: &str = include_str!("lx_v2_adapter.js");
 
-// Bundled adapters from 29ae339, 4d06895 and 78345b7. Both Git LF and Windows
+// Bundled adapters from 29ae339, 4d06895, 78345b7 and fcdebc3. Both Git LF and Windows
 // checkout CRLF forms have shipped; no user-controlled adapter code is trusted.
 const HISTORICAL: &[&str] = &[
+    "e9884caa1c0de63a28ae4e8d2589b38d21b1e3943ca53084d7c922d18d2639d8",
+    "fe6f3407622e3b79171aa669b07fa144ba4d1616d1af2d501967c145a219e118",
     "9935e1d115c0a01bf5c98b9125164d8468e035726c5d0ce600cd70d301c2dc10",
     "9206af0d77bc4189fa3a62c16989fae87cdb1cdd465d11eac509bc973a4404e1",
     "06ea2ca28fae09e17683d25f7501c7e9986a045e928c0720e734e9e6fdd7fdd4",

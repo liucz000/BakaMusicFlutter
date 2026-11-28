@@ -102,7 +102,10 @@ export interface AesRequest {
 export interface SDK {
   /** Frozen host environment snapshot configured before loading this source. */
   settings: Readonly<Record<string, unknown>>;
-  http: { request(request: HttpRequest): Promise<{ status: number; headers: Record<string, string>; body: Json }> };
+  http: {
+    request(request: HttpRequest): Promise<HttpResponse>;
+    start(request: HttpRequest): HttpTransfer;
+  };
   bytes: {
     /** Returns hex bytes from UTF-8 text, base64 or hex input. */
     encode(value: string, encoding?: 'utf8' | 'utf-8' | 'base64' | 'hex'): string;
@@ -129,6 +132,17 @@ export interface SDK {
   log: Record<'debug' | 'info' | 'warn' | 'error', (...args: unknown[]) => void>;
 }
 export type Handler<I, O> = (request: I, sdk: SDK) => O | Promise<O>;
+export interface HttpResponse {
+  status: number;
+  statusMessage: string;
+  headers: Record<string, string>;
+  body: Json;
+}
+export interface HttpTransfer {
+  promise: Promise<HttpResponse>;
+  /** Idempotent; closes native transport and rejects the pending promise. */
+  abort(): void;
+}
 export interface MediaSource {
   url?: string;
   headers?: Record<string, string>;
