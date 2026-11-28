@@ -160,7 +160,18 @@ charts:()=>{charts++;return {items:Array.from({length:30},(_,i)=>({id:i,title:'C
         expect(tester.state(find.byType(HomePage)), same(state));
         expect(carouselController(tester), same(controller));
         expect(selected(tester), first);
-        final extent = size.height < 480 ? 126 : 178;
+        final extent =
+            tester
+                .widget<TrackArtwork>(
+                  find
+                      .descendant(
+                        of: carousel,
+                        matching: find.byType(TrackArtwork),
+                      )
+                      .first,
+                )
+                .size +
+            14;
         expect(controller.offset / extent, closeTo(anchor, .02));
         expect(tester.takeException(), isNull);
       }
@@ -173,7 +184,22 @@ charts:()=>{charts++;return {items:Array.from({length:30},(_,i)=>({id:i,title:'C
       await mount(tester, const Size(390, 844));
       tester.state<ScrollableState>(mainScroll()).position.jumpTo(0);
       await tester.pumpAndSettle();
-      expect(carouselController(tester).offset / 178, closeTo(anchor, .02));
+      final portraitExtent =
+          tester
+              .widget<TrackArtwork>(
+                find
+                    .descendant(
+                      of: carousel,
+                      matching: find.byType(TrackArtwork),
+                    )
+                    .first,
+              )
+              .size +
+          14;
+      expect(
+        carouselController(tester).offset / portraitExtent,
+        closeTo(anchor, .02),
+      );
       expect(await counts(tester, first), (before.$1 + 1, before.$2 + 1));
       await tester.tap(find.byTooltip('切换推荐平台'));
       await tester.pumpAndSettle();

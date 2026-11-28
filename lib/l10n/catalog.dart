@@ -1529,6 +1529,11 @@ const english = <String, String>{
   "剩余 {0} 秒": "{0} seconds remaining",
   "循声而来，遇见所爱": "Follow the music. Find what you love.",
   "让每一份热爱，都有回响": "Let every love of music find its echo.",
+  "{0}亿": "{0} hundred million",
+  "{0}万": "{0} ten thousand",
+  "{0}人听过": "{0} listeners",
+  "{0}次播放": "{0} plays",
+  "热度 {0}": "Popularity {0}",
 };
 const traditionalChinese = <String, String>{
   "启动遇到了一点问题": "啟動遇到了一點問題",
@@ -2994,4 +2999,9 @@ const traditionalChinese = <String, String>{
   "剩余 {0} 秒": "剩餘 {0} 秒",
   "循声而来，遇见所爱": "循聲而來，遇見所愛",
   "让每一份热爱，都有回响": "讓每一份熱愛，都有迴響",
+  "{0}亿": "{0}億",
+  "{0}万": "{0}萬",
+  "{0}人听过": "{0}人聽過",
+  "{0}次播放": "{0}次播放",
+  "热度 {0}": "熱度 {0}",
 };

@@ -142,6 +142,140 @@ class DiscoveryTags extends StatelessWidget {
   );
 }
 
+/// Presentation of optional provider metadata; raw references remain untouched.
+class DiscoveryMetadata {
+  DiscoveryMetadata(MusicEntity entity) {
+    final raw = entity.raw;
+    int? count(List<String> keys) {
+      for (final key in keys) {
+        final value = raw[key];
+        if (value is! num && value is! String) continue;
+        final number = num.tryParse(
+          value.toString().replaceAll(',', '').trim(),
+        );
+        if (number != null &&
+            number.isFinite &&
+            number >= 0 &&
+            number == number.truncateToDouble() &&
+            number <= 9007199254740991) {
+          return number.toInt();
+        }
+      }
+      return null;
+    }
+
+    String shortCount(int value) {
+      if (activeLanguage == 'en') {
+        final divisor = value >= 1000000000
+            ? 1000000000
+            : value >= 1000000
+            ? 1000000
+            : value >= 1000
+            ? 1000
+            : 1;
+        if (divisor == 1) return '$value';
+        final number = (value / divisor)
+            .toStringAsFixed(1)
+            .replaceFirst(RegExp(r'\.0$'), '');
+        return '$number${divisor == 1000000000
+            ? 'B'
+            : divisor == 1000000
+            ? 'M'
+            : 'K'}';
+      }
+      final divisor = value >= 100000000
+          ? 100000000
+          : value >= 10000
+          ? 10000
+          : 1;
+      if (divisor == 1) return '$value';
+      final number = (value / divisor)
+          .toStringAsFixed(1)
+          .replaceFirst(RegExp(r'\.0$'), '');
+      return divisor == 100000000 ? tr('{0}亿', [number]) : tr('{0}万', [number]);
+    }
+
+    final listeners = count(['listenCount', 'listenerCount']);
+    final plays = count(['playCount', 'play_count', 'listennum', 'playcnt']);
+    countLabel = listeners != null
+        ? shortCount(listeners)
+        : plays != null
+        ? shortCount(plays)
+        : null;
+    popularity = listeners != null
+        ? tr('{0}人听过', [shortCount(listeners)])
+        : plays != null
+        ? tr('{0}次播放', [shortCount(plays)])
+        : null;
+    // Some providers already supply a compact count or a chart heat label.
+    final heat = raw['playCount'];
+    if (popularity == null &&
+        heat is String &&
+        heat.trim().isNotEmpty &&
+        heat.length <= 40 &&
+        num.tryParse(heat.trim().replaceAll(',', '')) == null &&
+        !const ['NaN', 'Infinity', '-Infinity'].contains(heat.trim())) {
+      countLabel = heat.trim();
+      popularity = tr('热度 {0}', [heat.trim()]);
+    }
+  }
+
+  String? popularity, countLabel;
+}
+
+class _DiscoveryCover extends StatelessWidget {
+  const _DiscoveryCover({
+    required this.entity,
+    required this.size,
+    required this.radius,
+  });
+  final MusicEntity entity;
+  final double size, radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final metadata = DiscoveryMetadata(entity);
+    return Stack(
+      children: [
+        TrackArtwork(url: entity.artwork, size: size, radius: radius),
+        if (metadata.countLabel != null)
+          Positioned(
+            right: 6,
+            bottom: 6,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: size - 12),
+              child: Tooltip(
+                message: metadata.popularity!,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0x73000000),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    metadata.countLabel!,
+                    textScaler: MediaQuery.textScalerOf(context)
+                        .clamp(maxScaleFactor: 1.3),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      height: 1.2,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class DiscoverySheetCard extends StatelessWidget {
   const DiscoverySheetCard({
     super.key,
@@ -156,38 +290,36 @@ class DiscoverySheetCard extends StatelessWidget {
   final bool compact;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: entity.title,
-    child: Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TrackArtwork(
-              url: entity.artwork,
-              size: size,
-              radius: compact ? 16 : 22,
-            ),
-            SizedBox(height: compact ? 8 : 10),
-            Text(
-              entity.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 14,
-                height: 1.3,
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: entity.title,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _DiscoveryCover(entity: entity, size: size, radius: 12),
+              SizedBox(height: compact ? 8 : 10),
+              Text(
+                entity.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                  height: 1.3,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class DiscoveryChartTile extends StatelessWidget {
@@ -231,8 +363,8 @@ class DiscoveryChartTile extends StatelessWidget {
                     ),
                   ),
                 ),
-                TrackArtwork(
-                  url: entity.artwork,
+                _DiscoveryCover(
+                  entity: entity,
                   size: compact ? 48 : 64,
                   radius: 14,
                 ),

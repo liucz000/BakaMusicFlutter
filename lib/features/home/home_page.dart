@@ -568,15 +568,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return LayoutBuilder(
       builder: (context, bounds) => _content(
         context,
+        availableWidth: bounds.maxWidth,
         compact:
             AdaptiveLayout.of(context).compactHeight || bounds.maxHeight < 480,
       ),
     );
   }
 
-  Widget _content(BuildContext context, {required bool compact}) {
+  Widget _content(
+    BuildContext context, {
+    required bool compact,
+    required double availableWidth,
+  }) {
     final colors = MiuixTheme.of(context).colors;
-    final artworkSize = compact ? 112.0 : 164.0;
+    final width = availableWidth - widget.padding.horizontal - 44;
+    final artworkSize = compact ? 112.0 : ((width - 28) / 3).clamp(72.0, 164.0);
     final titleGap = compact ? 8.0 : 10.0;
     _resizeCarousel(artworkSize + 14);
     return MiuixPullToRefresh(

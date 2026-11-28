@@ -39,6 +39,19 @@ class DiscoveryBrowsePage extends StatefulWidget {
 
 class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
   final _bridge = RustBridge.instance;
+  final _scroll = ScrollController();
+
+  void _maybeLoadMore() {
+    if (!mounted || !_scroll.hasClients || _busy || _end || _error != null) {
+      return;
+    }
+    if (_scroll.position.extentAfter < 240) {
+      unawaited(_load());
+    }
+  }
+
+  void _checkViewport() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) => _maybeLoadMore());
   late final _discovery = PluginDiscovery(_bridge);
   late final WorkspacePageRequests _requests;
   late List<MusicEntity> _items;
@@ -46,6 +59,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
   RecommendationSession? _session;
   int _generation = 0;
   String? _cursor;
+  final _visitedCursors = <String>{};
   int? _group;
   bool _busy = false, _end = false, _retryReset = true;
   String? _error;
@@ -53,6 +67,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_maybeLoadMore);
     _session = widget.session;
     _items = List.of(widget.initialItems);
     _groups = List.of(widget.initialGroups);
@@ -77,6 +92,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
   @override
   void dispose() {
     _generation++;
+    _scroll.dispose();
     _bridge.catalogRevision.removeListener(_catalogChanged);
     _requests.dispose();
     super.dispose();
@@ -123,8 +139,14 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
             for (final item in page.items)
               if (seen.add(item['id'])) item,
           ]);
+          if (reset) _visitedCursors.clear();
+          if (cursor != null) _visitedCursors.add(cursor);
           _cursor = page.nextCursor;
-          _end = page.isEnd;
+          _end =
+              page.isEnd ||
+              page.items.isEmpty ||
+              (!reset && seen.length == existing.length) ||
+              (_cursor != null && _visitedCursors.contains(_cursor));
           if (reset) _group = null;
         });
       } else {
@@ -163,7 +185,10 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
               result.isEnd ||
               result.items.isEmpty ||
               (!reset && _items.length == previous.length);
+          if (reset) _visitedCursors.clear();
+          if (cursor != null) _visitedCursors.add(cursor);
           _cursor = result.nextCursor;
+          _end = _end || (_cursor != null && _visitedCursors.contains(_cursor));
         });
       }
     } catch (_) {
@@ -173,6 +198,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
     } finally {
       if (mounted && request.current && generation == _generation) {
         setState(() => _busy = false);
+        _checkViewport();
       }
     }
   }
@@ -226,6 +252,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
                 onRefresh: () => _load(reset: true),
                 child: CustomScrollView(
                   key: const PageStorageKey('discovery-browser'),
+                  controller: _scroll,
                   physics: const AlwaysScrollableScrollPhysics(),
                   slivers: [
                     SliverPadding(
@@ -340,9 +367,12 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
                         padding: const EdgeInsets.symmetric(horizontal: 22),
                         sliver: SliverLayoutBuilder(
                           builder: (context, bounds) {
-                            final columns = (bounds.crossAxisExtent / 150)
-                                .floor()
-                                .clamp(2, 6);
+                            final columns = bounds.crossAxisExtent < 600
+                                ? 3
+                                : (bounds.crossAxisExtent / 150).floor().clamp(
+                                    3,
+                                    6,
+                                  );
                             final size =
                                 (bounds.crossAxisExtent - (columns - 1) * 14) /
                                 columns;
@@ -385,11 +415,18 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
                                     ? _groups.isEmpty
                                     : _items.isEmpty))
                               Text(tr('这里暂时没有内容，换个分类试试'))
-                            else if (!_end && !_busy)
-                              TextButton(
-                                onPressed: () => _load(),
-                                child: Text(tr('加载更多')),
+                            else if (_busy)
+                              const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: SizedBox.square(
+                                  dimension: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
                               )
+                            else if (!_end)
+                              const SizedBox(height: 48)
                             else if (_end &&
                                 (widget.charts
                                     ? _groups.isNotEmpty

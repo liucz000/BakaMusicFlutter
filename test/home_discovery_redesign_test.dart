@@ -75,9 +75,9 @@ playlists:async({tag,cursor},sdk)=>{
  if(slow){slow=false;await sdk.http.request({url:sdk.settings.delayUrl,responseType:'text'});}
  if(fail){fail=false;throw Error('fixture failure');}
  const key=String(tag.id);
- if(page===1)return {items:Array.from({length:16},(_,index)=>({id:key+'-'+index,title:key+' · 歌单 '+index})),nextCursor:'next-page'};
+ if(page===1)return {items:Array.from({length:16},(_,index)=>({id:key+'-'+index,title:key+' · 歌单 '+index,playCount:125000,worksNums:32,createAt:1730981418})),nextCursor:'next-page'};
  return {items:[{id:key+'-15',title:key+' · 歌单 15'},{id:key+'-next',title:'第二页歌单'}],nextCursor:null};
-},charts:async()=>({items:[...Array.from({length:8},(_,index)=>({id:index,type:'chart',group:'官方榜',title:'官方榜 '+index})),{id:'007',type:'chart',group:'特色榜',title:'独立音乐榜'}],nextCursor:null})}
+},charts:async()=>({items:[...Array.from({length:8},(_,index)=>({id:index,type:'chart',group:'官方榜',title:'官方榜 '+index,playCount:45000,updateTime:'2026-11-28'})),{id:'007',type:'chart',group:'特色榜',title:'独立音乐榜'}],nextCursor:null})}
 }};
 ''');
     await bridge.setPluginVariables(platform, {
@@ -321,14 +321,13 @@ playlists:async({tag,cursor},sdk)=>{
         'Discovery redesign',
       );
       expect(find.text(platform), findsNothing);
-      await tester.scrollUntilVisible(
-        find.text('加载更多'),
-        400,
-        scrollable: find
-            .descendant(of: browser, matching: find.byType(Scrollable))
-            .first,
+      expect(find.text('加载更多'), findsNothing);
+      final cards = find.byType(DiscoverySheetCard);
+      expect(
+        tester.getTopLeft(cards.at(0)).dy,
+        tester.getTopLeft(cards.at(2)).dy,
       );
-      await tester.tap(find.text('加载更多'));
+      await tester.drag(browser, const Offset(0, -1200));
       await settle(tester);
       await tester.ensureVisible(find.text('第二页歌单'));
       expect(find.text('第二页歌单'), findsOneWidget);
@@ -466,16 +465,14 @@ playlists:async({tag,cursor},sdk)=>{
         'limit': 100,
       }),
     );
-    await tester.scrollUntilVisible(
-      find.text('加载更多'),
-      400,
-      scrollable: find
-          .descendant(of: browser, matching: find.byType(Scrollable))
-          .first,
-    );
-    await tester.tap(find.text('加载更多'));
+    await tester.drag(browser, const Offset(0, -1200));
     await settle(tester);
     expect(find.text('暂时没能加载，请重试'), findsOneWidget);
+    await Scrollable.ensureVisible(
+      tester.element(find.text('重试')),
+      alignment: .5,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('重试'));
     await settle(tester);
     await tester.scrollUntilVisible(
@@ -528,6 +525,11 @@ playlists:async({tag,cursor},sdk)=>{
           .descendant(of: browser, matching: find.byType(Scrollable))
           .first,
     );
+    await Scrollable.ensureVisible(
+      tester.element(find.text('重试')),
+      alignment: .5,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('重试'));
     await settle(tester);
     final calls = await tester.runAsync(
@@ -541,9 +543,9 @@ playlists:async({tag,cursor},sdk)=>{
     final requests = (calls as Map)['items'] as List;
     expect(
       requests
-          .sublist(requests.length - 2)
+          .sublist(requests.length - 3)
           .map((entry) => (entry as Map)['page']),
-      [1, 1],
+      [1, 1, 2],
     );
     expect(find.text('暂时没能加载，请重试'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -730,4 +732,40 @@ charts:()=>({items:[{id:'chart',title:'Provider chart',type:'chart'}],nextCursor
       await tester.pumpWidget(const SizedBox());
     });
   }
+  testWidgets(
+    'chart automatic pagination stops duplicate pages and keeps cards',
+    (tester) async {
+      const id = 'test.discovery.cursor-guard';
+      await tester.runAsync(
+        () => bridge.importPlugin('cursor-guard.js', r'''// @baka-provider 2
+let calls = 0;
+module.exports = {manifest:{apiVersion:2,kind:'provider',id:'test.discovery.cursor-guard',sourceId:'discovery.v1',name:'Cursor guard',author:'Tests',version:'2.0.0',capabilities:['search','discovery.charts']},handlers:{
+search:()=>({items:[{id:'stats',title:String(calls)}],nextCursor:null}),
+discovery:{charts:({cursor})=>{calls++;return {items:[{id:'chart',title:'Retained chart',type:'chart'}],nextCursor:'page-'+calls};}}
+}};
+'''),
+      );
+      addTearDown(() => bridge.removePlugin(id));
+      await mount(
+        tester,
+        page: const DiscoveryBrowsePage(providerId: id, charts: true),
+      );
+      await settle(tester);
+      expect(find.text('Retained chart'), findsOneWidget);
+      await tester.drag(browser, const Offset(0, -300));
+      await settle(tester);
+      expect(find.text('已加载全部'), findsOneWidget);
+      final stats = await tester.runAsync(
+        () => bridge.callProviderCapability(id, 'search', {
+          'query': 'stats',
+          'kind': 'music',
+          'cursor': null,
+          'limit': 1,
+        }),
+      );
+      expect(((stats as Map)['items'] as List).single['title'], '2');
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
