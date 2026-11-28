@@ -1,0 +1,12 @@
+{
+  "status": "completed",
+  "domain": "android",
+  "title": "检查 AM 插件歌曲播放失败日志",
+  "id": "inspect-am-playback-errors",
+  "branch": "main",
+  "risk": "low",
+  "complexity": "S",
+  "nextAction": "已定位回调失败及本地源码参数契约不匹配；尚未修改代码或验证修复播放",
+  "currentPhase": "completed",
+  "createdAt": "2026-11-28T17:01:46.523468Z"
+}
