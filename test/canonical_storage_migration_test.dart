@@ -143,6 +143,18 @@ void main() {
           'track_json': jsonEncode({'platform': provider, 'id': '999'}),
           'played_at': 205,
         });
+        await db.insert('history', {
+          'platform': null,
+          'track_key': '["music","missing-owner"]',
+          'track_json': '{"id":"missing-owner"}',
+          'played_at': 206,
+        });
+        await db.insert('history', {
+          'platform': provider,
+          'track_key': '["music","missing-snapshot"]',
+          'track_json': null,
+          'played_at': 207,
+        });
         await db.execute(
           "CREATE TRIGGER interrupt_upgrade BEFORE UPDATE OF track_json ON favorites BEGIN SELECT RAISE(ABORT,'fixture interruption'); END",
         );
@@ -163,7 +175,7 @@ void main() {
           .map((r) => r['name']),
       contains('platform'),
     );
-    expect(await retry.query('history'), hasLength(6));
+    expect(await retry.query('history'), hasLength(8));
     expect(
       await retry.rawQuery(
         "SELECT name FROM sqlite_master WHERE name='canonical_storage_migration_backup'",
@@ -274,14 +286,14 @@ void main() {
       {'integrity_check': 'ok'},
     ]);
     final recovery = await db.query('canonical_storage_migration_backup');
-    expect(recovery, hasLength(14));
+    expect(recovery, hasLength(16));
     final quarantined = recovery.where((row) => row['error'] != null);
-    expect(quarantined, hasLength(4));
+    expect(quarantined, hasLength(6));
     expect(
       quarantined
           .map((r) => jsonDecode(r['original_json'] as String)['played_at'])
           .toSet(),
-      {202, 203, 204, 205},
+      {202, 203, 204, 205, 206, 207},
     );
   });
 }

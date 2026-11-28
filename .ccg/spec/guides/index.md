@@ -206,3 +206,7 @@ Selectable comment bodies inside an ExpansionTile need their own PageStorageKey,
 ## Last-resort startup diagnostics
 
 Failure UI resolves the in-memory effective locale without restoring preferences. Use a passive system-bar annotation, never retry platform startup calls while presenting their failure. Keep the caught stack in memory and export it even when native diagnostics are unavailable or time out; distinguish fallback exports from complete logs and cancelled saves from failures.
+
+## Legacy SQL ownership admission
+
+Inspect actual owner columns during versioned library upgrades; a NULL row lookup cannot distinguish absent columns from NULL stored values. Reject missing or ambiguous owner schemas transactionally. After preserving recovery rows, isolate unreadable entity SQL ownership/snapshot values before casts; never invent SQL identity from JSON to hide a missing owner. Keep canonical/legacy column selection consistent in duplicate queries and local-key repair.

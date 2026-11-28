@@ -61,6 +61,7 @@ class LibraryDb {
           await batch.commit(noResult: true);
         }
         await _backupLegacyRows(db);
+        await _quarantineUnreadableEntities(db);
         if (oldVersion < 6) await _migrateTypedKeys(db);
         if (oldVersion < 7) await _migrateCanonicalStorage(db);
       },
@@ -148,9 +149,10 @@ class LibraryDb {
   }
 
   static Future<void> _migrateTypedKeys(DatabaseExecutor db) async {
-    // This versioned reader intentionally uses the old platform column. Stage
-    // every old key before publishing typed keys, including numeric/string IDs.
+    // Read ownership from the actual versioned schema. Stage every old key
+    // before publishing typed keys, including numeric/string IDs.
     for (final table in _entityTables) {
+      final ownerColumn = await _ownerColumn(db, table);
       final rows = await db.rawQuery(
         'SELECT rowid AS migration_rowid, * FROM $table',
       );
@@ -167,7 +169,7 @@ class LibraryDb {
             if (entity is Map &&
                 entity['id'] == null &&
                 entity['assetId'] is String &&
-                row['platform'] == '__local_library__') {
+                row[ownerColumn] == '__local_library__') {
               entity['id'] = row['track_key'];
             }
           } on FormatException {
@@ -176,7 +178,7 @@ class LibraryDb {
           entities.add(entity);
         }
         final normalized = _normalizeLegacy(entities, [
-          for (final row in chunk) row['platform'] as String,
+          for (final row in chunk) row[ownerColumn] as String,
         ]);
         for (var i = 0; i < chunk.length; i++) {
           final row = chunk[i];
@@ -197,10 +199,10 @@ class LibraryDb {
         final rowid = row['migration_rowid'] as int;
         final key = keys[rowid]!;
         final previous = await db.rawQuery(
-          'SELECT rowid AS migration_rowid, * FROM $table WHERE platform = ? AND track_key = ?'
+          'SELECT rowid AS migration_rowid, * FROM $table WHERE $ownerColumn = ? AND track_key = ?'
           '${table == 'playlist_tracks' ? ' AND playlist_id = ?' : ''}',
           [
-            row['platform'],
+            row[ownerColumn],
             key,
             if (table == 'playlist_tracks') row['playlist_id'],
           ],
@@ -290,6 +292,52 @@ class LibraryDb {
     'playlist_tracks',
   ];
 
+  /// Version alone cannot establish which SQL ownership column is present.
+  /// Reject ambiguous/missing schemas instead of guessing ownership or treating
+  /// an absent column as a table full of corrupt records.
+  static Future<String> _ownerColumn(DatabaseExecutor db, String table) async {
+    final columns = (await db.rawQuery('PRAGMA table_info($table)'))
+        .map((column) => column['name'])
+        .toSet();
+    final current = table == 'playlists' ? 'owner_id' : 'provider_id';
+    final legacy = columns.contains('platform');
+    final canonical = columns.contains(current);
+    if (legacy == canonical) {
+      throw StateError('library_migration_owner_schema_invalid:$table');
+    }
+    return canonical ? current : 'platform';
+  }
+
+  static Future<void> _quarantineUnreadableEntities(DatabaseExecutor db) async {
+    for (final table in _entityTables) {
+      final ownerColumn = await _ownerColumn(db, table);
+      final rows = await db.rawQuery(
+        'SELECT rowid AS migration_rowid, * FROM $table',
+      );
+      for (final row in rows) {
+        final error = row[ownerColumn] is! String
+            ? 'entity_snapshot_invalid_sql_owner'
+            : row['track_json'] is! String
+            ? 'entity_snapshot_invalid_json_storage'
+            : null;
+        if (error == null) continue;
+        // The full row was backed up before any staging. JSON cannot supply a
+        // replacement SQL owner: that would change uniqueness and attribution.
+        await db.update(
+          'canonical_storage_migration_backup',
+          {'error': error},
+          where: 'table_name = ? AND original_rowid = ?',
+          whereArgs: [table, row['migration_rowid']],
+        );
+        await db.delete(
+          table,
+          where: 'rowid = ?',
+          whereArgs: [row['migration_rowid']],
+        );
+      }
+    }
+  }
+
   static Future<void> _backupLegacyRows(DatabaseExecutor db) async {
     await db.execute(
       '''CREATE TABLE IF NOT EXISTS canonical_storage_migration_backup (
@@ -352,6 +400,7 @@ class LibraryDb {
     // onUpgrade already owns SQLite's transaction. Native normalization is pure:
     // no engine initialization, plugin restoration or second SQLite writer.
     for (final table in _entityTables) {
+      final ownerColumn = await _ownerColumn(db, table);
       final rows = await db.rawQuery(
         'SELECT rowid AS migration_rowid, * FROM $table',
       );
@@ -367,7 +416,7 @@ class LibraryDb {
             if (entity is Map &&
                 entity['id'] == null &&
                 entity['assetId'] is String &&
-                row['platform'] == '__local_library__') {
+                row[ownerColumn] == '__local_library__') {
               final key = jsonDecode(row['track_key'] as String);
               if (key is List &&
                   key.length == 2 &&
@@ -382,7 +431,7 @@ class LibraryDb {
           entities.add(entity);
         }
         final normalized = _normalizeLegacy(entities, [
-          for (final row in chunk) row['platform'] as String,
+          for (final row in chunk) row[ownerColumn] as String,
         ]);
         for (var i = 0; i < chunk.length; i++) {
           final row = chunk[i];
@@ -417,6 +466,7 @@ class LibraryDb {
       }
       await _renameOwnerColumn(db, table, 'provider_id');
     }
+    final playlistOwnerColumn = await _ownerColumn(db, 'playlists');
     final playlists = await db.rawQuery(
       'SELECT rowid AS migration_rowid, * FROM playlists',
     );
@@ -428,11 +478,13 @@ class LibraryDb {
         value = jsonDecode(original as String);
       } on FormatException {
         value = null;
+      } on TypeError {
+        value = null;
       }
       final result =
           _normalizeLegacy(
                 [value],
-                [row['platform'] as String],
+                [row[playlistOwnerColumn] as String],
                 collections: true,
               ).single
               as Map;
@@ -465,6 +517,7 @@ class LibraryDb {
     String table,
     String destination,
   ) async {
+    if (await _ownerColumn(db, table) == destination) return;
     final schema = await db.rawQuery(
       'SELECT type, sql FROM sqlite_master WHERE tbl_name = ? AND sql IS NOT NULL',
       [table],

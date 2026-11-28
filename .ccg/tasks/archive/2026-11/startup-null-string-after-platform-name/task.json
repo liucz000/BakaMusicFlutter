@@ -1,0 +1,12 @@
+{
+  "id": "startup-null-string-after-platform-name",
+  "title": "修复旧曲库迁移所有者字段空值导致的启动失败",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "high",
+  "domain": "startup",
+  "currentPhase": "completed",
+  "nextAction": "Archived; verify affected installation by preserving app data during upgrade",
+  "createdAt": "2026-11-28T08:00:00Z",
+  "branch": "main"
+}
