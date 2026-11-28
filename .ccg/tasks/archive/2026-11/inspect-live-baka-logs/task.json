@@ -1,0 +1,12 @@
+{
+  "risk": "low",
+  "createdAt": "2026-11-28T19:22:42.9603268Z",
+  "id": "inspect-live-baka-logs",
+  "nextAction": "Live ADB capture remains active in temporary storage; await reproduction if further diagnosis is requested",
+  "domain": "android",
+  "title": "Inspect real-device Baka logs via ADB",
+  "currentPhase": "completed",
+  "status": "completed",
+  "branch": "main",
+  "complexity": "S"
+}
