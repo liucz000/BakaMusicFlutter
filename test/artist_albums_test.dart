@@ -113,6 +113,8 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.artist.fixture',
         const MaterialApp(home: CollectionPage(entity: artist)),
       );
       await settle();
+      expect(view().subtitle, 'ArtistFixture · ${SearchKind.artist.label}');
+      expect(find.text(artist.providerId), findsNothing);
       expect(view().count, 603);
       expect(view().countKnown, isTrue);
       expect(view().itemCount, 1);
@@ -122,6 +124,12 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.artist.fixture',
       await settle();
       expect(view().count, 125);
       expect(view().itemCount, 1);
+      expect(
+        tester
+            .widget<ListTile>(find.widgetWithText(ListTile, 'Album 1'))
+            .subtitle,
+        isA<Text>().having((text) => text.data, 'creator', 'Singer'),
+      );
       final loadMore = tester
           .widget<TextButton>(find.widgetWithText(TextButton, '加载更多'))
           .onPressed!;

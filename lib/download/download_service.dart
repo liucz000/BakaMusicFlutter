@@ -15,6 +15,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/model/models.dart';
+import '../plugins/plugin_display_name.dart';
 import '../data/model/music_video.dart';
 import 'video_download.dart';
 import 'audio_download.dart';
@@ -830,6 +831,7 @@ class DownloadService {
       template: settingsNotifier.value.fileNameTemplate,
       track: track,
       quality: quality,
+      providerName: pluginDisplayName(track.providerId),
     );
     return p.join(musicDir.path, name);
   }
@@ -902,7 +904,7 @@ class DownloadService {
             (video
                 ? p.join(
                     musicDir.path,
-                    '${formatDownloadFileName(template: '${settingsNotifier.value.fileNameTemplate} [MV {quality}]', track: track, quality: quality)}.mp4',
+                    '${formatDownloadFileName(template: '${settingsNotifier.value.fileNameTemplate} [MV {quality}]', track: track, quality: quality, providerName: pluginDisplayName(track.providerId))}.mp4',
                   )
                 : _basePathFor(track)),
         if (qualityLabel != null) 'qualityLabel': qualityLabel,
@@ -1818,6 +1820,7 @@ class DownloadService {
                   settingsNotifier.value.fileNameTemplate,
               track: task.track,
               quality: resolved.quality,
+              providerName: pluginDisplayName(task.track.providerId),
             ),
           );
     task = task.copyWith(
@@ -2044,6 +2047,7 @@ class DownloadService {
             settingsNotifier.value.fileNameTemplate,
         track: task.track,
         quality: resolved.quality,
+        providerName: pluginDisplayName(task.track.providerId),
       ),
     );
     task = task.copyWith(

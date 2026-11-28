@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/model/models.dart';
 import '../core/app_log.dart';
+import '../plugins/plugin_display_name.dart';
 import '../rust/bridge.dart';
 import '../player/flowing_background.dart';
 import '../player/artwork_network.dart';
@@ -190,7 +191,52 @@ class BakaAudioHandler extends BaseAudioHandler {
   bool _videoSuspended = false;
   MvPlaybackController? _video;
   Track? _videoTrack;
+  // Keep presentation identity available while metadataTrack awaits source load.
+  Track? _publishedMusicTrack;
   MediaItem? _musicMediaItem;
+  ValueNotifier<int>? _sourceCatalog;
+  bool _mediaMetadataClosed = false;
+
+  void _observeSourceCatalog() {
+    if (_mediaMetadataClosed || _sourceCatalog != null || !RustBridge.isReady) {
+      return;
+    }
+    _sourceCatalog = RustBridge.instance.catalogRevision
+      ..addListener(_refreshSourceDisplayNames);
+  }
+
+  void _closeSourceCatalog() {
+    _mediaMetadataClosed = true;
+    _sourceCatalog?.removeListener(_refreshSourceDisplayNames);
+    _sourceCatalog = null;
+  }
+
+  void _refreshSourceDisplayNames() {
+    final musicTrack = metadataTrack.value ?? _publishedMusicTrack;
+    final musicItem = _videoSuspended ? _musicMediaItem : mediaItem.value;
+    if (musicTrack != null && musicTrack.album == null && musicItem != null) {
+      final name = pluginDisplayName(musicTrack.providerId);
+      if (musicItem.album != name) {
+        final updated = musicItem.copyWith(album: name);
+        if (_videoSuspended) {
+          _musicMediaItem = updated;
+        } else {
+          mediaItem.add(updated);
+        }
+      }
+    }
+    final videoTrack = _videoTrack;
+    final videoItem = mediaItem.value;
+    if (_videoSuspended &&
+        videoTrack != null &&
+        videoTrack.album == null &&
+        videoItem != null) {
+      final name = pluginDisplayName(videoTrack.providerId);
+      if (videoItem.album != name) {
+        mediaItem.add(videoItem.copyWith(album: name));
+      }
+    }
+  }
 
   final Future<Directory> Function()? mediaArtworkDirectory;
 
@@ -224,11 +270,13 @@ class BakaAudioHandler extends BaseAudioHandler {
   /// Application owner shutdown, after native policy revocation. Ordinary pause
   /// or stop keeps the bounded artifacts for the next notification update.
   Future<void> closeMediaArtwork() async {
+    _closeSourceCatalog();
     await Future.wait([_musicArtwork.close(), _videoArtwork.close()]);
   }
 
   void attachVideo(MvPlaybackController video, Track track) {
     assert(_videoSuspended);
+    _observeSourceCatalog();
     _video?.removeListener(_broadcastVideoState);
     _video = video;
     _videoTrack = track;
@@ -254,7 +302,7 @@ class BakaAudioHandler extends BaseAudioHandler {
           id: id,
           title: track.title,
           artist: track.artists.join(', '),
-          album: track.album ?? track.providerId,
+          album: track.album ?? pluginDisplayName(track.providerId),
           artUri: artwork == null ? null : Uri.tryParse(artwork),
           artHeaders: kArtworkRequestHeaders,
           duration: duration,
@@ -385,6 +433,7 @@ class BakaAudioHandler extends BaseAudioHandler {
         // just_audio closes this stream after disposing its native players.
         // Outstanding preparations must never republish a lease after shutdown.
         _playerClosed = true;
+        _closeSourceCatalog();
         _sourceEpoch++;
         _ac4Recovery = null;
         unawaited(_installApplePlaybackLease(null));
@@ -537,12 +586,14 @@ class BakaAudioHandler extends BaseAudioHandler {
   void updateTrackMetadata(Track track) {
     final item = _videoSuspended ? _musicMediaItem : mediaItem.value;
     if (item == null) return;
+    _observeSourceCatalog();
+    _publishedMusicTrack = track;
     publishMusicMediaItem(
       item.copyWith(
         title: _bluetoothLyric ?? track.title,
         extras: {...?item.extras, '_bakaOriginalTitle': track.title},
         artist: track.artists.join(', '),
-        album: track.album ?? track.providerId,
+        album: track.album ?? pluginDisplayName(track.providerId),
         artUri: _artworkUri(track),
         artHeaders: kArtworkRequestHeaders,
       ),
@@ -566,12 +617,14 @@ class BakaAudioHandler extends BaseAudioHandler {
     _recoveringAc4 = false;
     await player.pause().timeout(_controlTimeout);
     if (isCurrent != null && !isCurrent()) return;
+    _observeSourceCatalog();
+    _publishedMusicTrack = track;
     final item = MediaItem(
       id: systemMediaId(track),
       extras: {'_bakaOriginalTitle': track.title},
       title: track.title,
       artist: track.artists.join(', '),
-      album: track.album ?? track.providerId,
+      album: track.album ?? pluginDisplayName(track.providerId),
       artUri: _artworkUri(track),
       artHeaders: kArtworkRequestHeaders,
       duration: track.durationMs == null || track.durationMs! <= 0

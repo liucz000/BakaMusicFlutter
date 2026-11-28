@@ -33,9 +33,12 @@ void main() {
       expect(menu.artists.length, 2);
       expect(jsonDecode(menu.data['song']['copy'] as String), {
         'providerId': 'missing-plugin',
+        'providerName': '音乐插件',
         'name': 'Song',
         'id': '42',
       });
+      expect(menu.items.first.label, 'ID: 音乐插件 (id: 42)');
+      expect(menu.providerId, 'missing-plugin');
       expect(menu.items.length, 3);
     },
   );

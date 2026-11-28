@@ -5,6 +5,7 @@ import 'package:flutter_miuix/miuix.dart';
 
 import '../../l10n/app_locale.dart';
 import '../../rust/bridge.dart';
+import '../../plugins/plugin_display_name.dart';
 import '../../services/plugin_discovery.dart';
 import '../../services/workspace_application.dart';
 import '../../services/workspace_page_requests.dart';
@@ -234,10 +235,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              _bridge
-                                      .installedPluginInfo(widget.providerId)
-                                      ?.displayName ??
-                                  '',
+                              pluginDisplayName(widget.providerId),
                               key: const ValueKey('discovery-platform-label'),
                               style: TextStyle(
                                 color: colors.onSurfaceVariantSummary,

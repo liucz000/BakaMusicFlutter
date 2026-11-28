@@ -17,6 +17,7 @@ import '../../widgets/baka_menu.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
 
 import '../../data/model/models.dart';
+import '../../plugins/plugin_display_name.dart';
 import '../../rust/bridge.dart';
 import '../../services/plugin_discovery.dart';
 import '../../services/provider_selection_preferences.dart';
@@ -85,8 +86,7 @@ class _SearchPageState extends State<SearchPage> {
   List<String> get _searchablePlatforms =>
       _discovery.searchablePlatforms(_kind, forLyrics: widget.selectLyric);
 
-  String _platformLabel(String platform) =>
-      _bridge.pluginFor(platform)?.displayName ?? platform;
+  String _platformLabel(String platform) => pluginDisplayName(platform);
   @override
   void initState() {
     super.initState();

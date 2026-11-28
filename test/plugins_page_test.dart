@@ -308,7 +308,11 @@ void main() {
       expect(find.textContaining('LX解析'), findsWidgets);
       expect(find.textContaining('版本：1.2.0'), findsOneWidget);
       expect(find.textContaining('作者：Baka'), findsOneWidget);
-      expect(find.textContaining('支持来源：QQ'), findsOneWidget);
+      expect(
+        find.textContaining('支持来源：Metadata Provider · Metadata Other'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('qq.v1'), findsNothing);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
       final before = tester.getTopLeft(find.text('1.2.0 · Baka · 已停用'));
@@ -485,12 +489,18 @@ void main() {
             'kind': 'musicfree',
             'source': 'old',
           },
+          {
+            'platform': 'test.ui-nameless',
+            'kind': 'musicfree',
+            'source': 'old nameless',
+          },
         ]),
       );
       await bridge.restorePlugins();
     });
     addTearDown(() async {
       await bridge.removeLegacyPlugin('test.ui-same');
+      await bridge.removeLegacyPlugin('test.ui-nameless');
       await bridge.removePlugin('test.ui-same');
     });
     tester.view.physicalSize = const Size(430, 1200);
@@ -502,6 +512,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('New installation'), findsOneWidget);
     expect(find.text('Old installation'), findsOneWidget);
+    expect(find.text('音乐插件'), findsWidgets);
+    expect(find.textContaining('test.ui-nameless'), findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey('plugin-upgrade-test.ui-nameless')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('请选择与“音乐插件”对应'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('plugin-upgrade-target-test.ui-same')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('将“音乐插件”的'), findsOneWidget);
+    expect(find.textContaining('test.ui-nameless'), findsNothing);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 
@@ -566,15 +591,20 @@ void main() {
     );
     Navigator.of(tester.element(find.byType(SimpleDialog))).pop();
     await tester.pumpAndSettle();
-    await tester.runAsync(
-      () => bridge.setPluginEnabled('test.ui-locked', false),
-    );
+    await tester.runAsync(() async {
+      await bridge.importPlugin(
+        'locked.js',
+        _package('test.ui-locked', 'Renamed successor', 'provider'),
+        expectedId: 'test.ui-locked',
+      );
+      await bridge.setPluginEnabled('test.ui-locked', false);
+    });
     await tester.pumpAndSettle();
     await tester.ensureVisible(upgrade);
     await tester.pumpAndSettle();
     await tester.tap(upgrade);
     await tester.pumpAndSettle();
-    expect(find.textContaining('请重新添加并启用“Locked successor”'), findsOneWidget);
+    expect(find.textContaining('请重新添加并启用“Renamed successor”'), findsOneWidget);
     expect(find.byType(SimpleDialog), findsNothing);
     expect(bridge.legacyPlugins.single['id'], 'old-locked-ui');
     expect(tester.takeException(), isNull);

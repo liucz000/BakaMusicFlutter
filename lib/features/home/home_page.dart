@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../widgets/baka_menu.dart';
 
 import '../../rust/bridge.dart';
+import '../../plugins/plugin_display_name.dart';
 import '../../services/plugin_discovery.dart';
 import '../../services/provider_selection_preferences.dart';
 import '../../services/workspace_application.dart';
@@ -493,8 +494,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     enabled: _restored,
     onSelected: _selectPlatform,
     items: [
-      for (final p in _bridge.platforms)
-        BakaMenuItem(p, _bridge.pluginFor(p)?.displayName ?? p),
+      for (final p in _bridge.platforms) BakaMenuItem(p, pluginDisplayName(p)),
     ],
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
@@ -506,7 +506,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 112),
               child: Text(
-                _bridge.pluginFor(_platform)?.displayName ?? _platform,
+                pluginDisplayName(_platform),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

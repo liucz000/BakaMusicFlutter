@@ -33,7 +33,7 @@ void main() {
       entity({'artist': '', 'date': '2026-09-11'}).searchSubtitle,
       '2026-09-11',
     );
-    expect(entity({'date': '2026-09-11'}).searchSubtitle, '平台 · 2026-09-11');
+    expect(entity({'date': '2026-09-11'}).searchSubtitle, '音乐插件 · 2026-09-11');
   });
 
   test('other search kinds do not display album dates', () {

@@ -20,6 +20,7 @@ import 'local_plugin_import.dart';
 import 'plugin_network_dialog.dart';
 import '../../services/external_document_inbox.dart';
 import '../../plugins/plugin_import_content.dart';
+import '../../plugins/plugin_display_name.dart';
 import '../../plugins/phone_plugin_import.dart';
 import 'phone_plugin_import_panel.dart';
 
@@ -249,6 +250,14 @@ class _PluginsPageState extends State<PluginsPage> {
     }
   });
 
+  // Retired/current installations can share an ID, so use this record's name.
+  String _legacyPluginName(Map<String, String> item) {
+    final name = item['name'];
+    return name != null && name.trim().isNotEmpty && name.trim() != item['id']
+        ? name
+        : tr('音乐插件');
+  }
+
   Future<void> _upgradeLegacy(Map<String, String> item) async {
     final replacementId = item['replacementId'];
     final targets = _bridge.pluginCatalog
@@ -267,7 +276,10 @@ class _PluginsPageState extends State<PluginsPage> {
             replacementId == null
                 ? tr('请先添加对应的新版音乐插件，再回到旧插件选择“迁移到新版”。旧插件已停用，收藏和歌单仍然保留。')
                 : tr('上次迁移尚未完成。请重新添加并启用“{0}”，再继续迁移；关联记录将继续使用上次选择的插件。', [
-                    item['replacementName'] ?? replacementId,
+                    pluginDisplayName(
+                      replacementId,
+                      fallbackName: item['replacementName'],
+                    ),
                   ]),
           ),
           actions: [
@@ -288,9 +300,7 @@ class _PluginsPageState extends State<PluginsPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
             child: Text(
-              tr('请选择与“{0}”对应的音乐插件，收藏、歌单等记录会改用它。', [
-                item['name'] ?? item['id']!,
-              ]),
+              tr('请选择与“{0}”对应的音乐插件，收藏、歌单等记录会改用它。', [_legacyPluginName(item)]),
             ),
           ),
           for (final target in targets)
@@ -312,7 +322,7 @@ class _PluginsPageState extends State<PluginsPage> {
         content: Text(
           tr(
             '将“{0}”的收藏、歌单和其他关联记录迁移到所选插件。迁移成功后删除旧插件文件。若未完成，请保留旧插件并重试。请确认两个插件对应同一个音乐来源。',
-            [item['name'] ?? item['id']!],
+            [_legacyPluginName(item)],
           ),
         ),
         actions: [
@@ -485,10 +495,10 @@ class _PluginsPageState extends State<PluginsPage> {
             succeeded++;
             if (mounted) _selected.remove(item['id']);
           } else {
-            failures.add('${item['name']}: ${result.failures.join('\n')}');
+            failures.add('${item['id']}: ${result.failures.join('\n')}');
           }
         } catch (error) {
-          failures.add('${item['name']}: $error');
+          failures.add('${item['id']}: $error');
         }
       }
       if (!mounted) return;
@@ -895,7 +905,7 @@ class _PluginsPageState extends State<PluginsPage> {
           BakaMenuItem(
             resolver.id,
             resolver.displayName,
-            summary: resolver.displaySourceNames.join(' · '),
+            summary: pluginSourceDisplayNames(resolver).join(' · '),
             enabled: _bridge.installedPlugins.any(
               (item) => item['id'] == resolver.id && item['enabled'] != 'false',
             ),
@@ -942,7 +952,7 @@ class _PluginsPageState extends State<PluginsPage> {
     final enabled =
         !legacy && (_optimisticEnabled[id] ?? (item['enabled'] != 'false'));
     final isResolver = item['kind'] == 'resolver';
-    final name = p?.displayName ?? item['name'] ?? id;
+    final name = legacy ? _legacyPluginName(item) : pluginDisplayName(id);
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 24),
       padding: const EdgeInsets.fromLTRB(0, 20, 0, 10),
@@ -1119,7 +1129,9 @@ class _PluginsPageState extends State<PluginsPage> {
               Expanded(
                 child: isResolver
                     ? Text(
-                        p?.displaySourceNames.join(' · ') ?? tr("LX解析"),
+                        p == null
+                            ? tr("LX解析")
+                            : pluginSourceDisplayNames(p).join(' · '),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -1210,7 +1222,7 @@ class _PluginsPageState extends State<PluginsPage> {
                                     : item['srcUrl']!,
                                 if (p?.sources.isNotEmpty ?? false)
                                   tr('支持来源：{0}', [
-                                    p!.displaySourceNames.join(' · '),
+                                    pluginSourceDisplayNames(p!).join(' · '),
                                   ]),
                                 if (p?.description.isNotEmpty ?? false)
                                   p!.description,

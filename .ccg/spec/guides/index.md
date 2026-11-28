@@ -124,6 +124,19 @@ Do not execute provider identity conversion merely because a new package imports
 
 ## Plugin display metadata and binding-policy upgrades
 
+Use the shared plugin display-name resolver for all ordinary source captions,
+including entity fallbacks, system media metadata and filename variables. Read
+current installed metadata even for disabled plugins; missing metadata falls
+back to localized generic text, never package IDs or source protocols. Resolve
+resolver compatibility protocols to installed provider names without assuming a
+protocol uniquely identifies a package. Retired/current plugin records can share
+an ID, so retired management cards use their own saved name. Observe catalog
+revision changes for mounted details while retaining rows and scroll state.
+Keep canonical source IDs in logs and error messages. Active audio/video metadata
+also observes catalog changes while preserving real albums and playback state;
+restore notifications must follow installed metadata readiness, including a
+failed checkpoint after runtime activation.
+
 Keep LX original display versions separate from validated runtime semantic
 versions. Narrowing binding eligibility must retire known formerly valid saved
 selections before native activation; do not discard the entire installed registry

@@ -112,6 +112,7 @@ class _CollectionPageState extends State<CollectionPage> {
   final _albumKeys = <Object?>{};
   double _songOffset = 0, _albumOffset = 0;
   WorkspacePageRequests? _requests;
+  ValueListenable<int>? _catalogRevision;
   bool _initialized = false, _resumeTracks = false, _resumeAlbums = false;
 
   Future<void> _loadAlbums({bool reset = false}) async {
@@ -222,6 +223,10 @@ class _CollectionPageState extends State<CollectionPage> {
   @override
   void initState() {
     super.initState();
+    if (RustBridge.isReady) {
+      _catalogRevision = RustBridge.instance.catalogRevision
+        ..addListener(_pluginMetadataChanged);
+    }
     if (widget.localLoader == null) {
       _requests = WorkspacePageRequests(
         bridge: RustBridge.instance,
@@ -232,6 +237,11 @@ class _CollectionPageState extends State<CollectionPage> {
     _scroll.addListener(_onScroll);
     widget.localRevision?.addListener(_refreshLocal);
     unawaited(_initialize());
+  }
+
+  void _pluginMetadataChanged() {
+    // Refresh presentation only; loaded tracks, pagination and scroll stay put.
+    if (mounted) setState(() {});
   }
 
   @override
@@ -362,6 +372,7 @@ class _CollectionPageState extends State<CollectionPage> {
 
   @override
   void dispose() {
+    _catalogRevision?.removeListener(_pluginMetadataChanged);
     widget.localRevision?.removeListener(_refreshLocal);
     _generation++;
     _albumGeneration++;

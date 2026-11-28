@@ -591,12 +591,19 @@ class RustBridge {
           .toList();
       final restored = await _activate(
         list,
+        notify: false,
         bindings: bindings,
         workspacePermit: permit,
         acquirePermit: false,
       );
       _installed = _withPluginMetadata(restored);
-      await _saveRegistry(prefs, _installed);
+      try {
+        await _saveRegistry(prefs, _installed);
+      } finally {
+        // Activation has applied even if the metadata checkpoint fails. Notify
+        // once installed names (including disabled providers) are ready.
+        catalogRevision.value++;
+      }
       startupPluginError = legacyError;
       await _upgradeLegacyLxPlugins();
     } catch (error) {
@@ -1526,6 +1533,30 @@ class RustBridge {
       ? (pluginFor(id) ?? _pluginMetadata[id])
       : null;
 
+  /// Names are presentation metadata; package IDs remain request owners.
+  String pluginDisplayName(String id, {String? fallbackName}) {
+    if (id == Track.localProviderId) return tr('本地音乐');
+    final manifestName = installedPluginInfo(id)?.displayName;
+    if (manifestName != null && manifestName.trim().isNotEmpty) {
+      return manifestName;
+    }
+    final savedName = _installed
+        .followedBy(_legacyPlugins)
+        .where((plugin) => plugin['id'] == id)
+        .firstOrNull?['name'];
+    if (savedName != null &&
+        savedName.trim().isNotEmpty &&
+        savedName.trim() != id) {
+      return savedName;
+    }
+    if (fallbackName != null &&
+        fallbackName.trim().isNotEmpty &&
+        fallbackName.trim() != id) {
+      return fallbackName;
+    }
+    return tr('音乐插件');
+  }
+
   void _restorePluginMetadata(List<Map<String, String>> plugins) {
     for (final plugin in plugins) {
       if (plugin['lazySnapshot'] case final snapshot?) {
@@ -2441,21 +2472,6 @@ class PluginCatalogItem {
     return version;
   }
 
-  List<String> get displaySourceNames => [?sourceId, ...sources]
-      .map((source) {
-        return switch (source) {
-          'wy.v1' => 'WY',
-          'qq.v1' || 'tx.v1' => 'QQ',
-          'kg.v1' => 'KG',
-          'kw.v1' => 'KW',
-          'mg.v1' => 'MG',
-          'am.v1' => 'AM',
-          'bilibili.v1' => 'BILIBILI',
-          _ => source,
-        };
-      })
-      .toSet()
-      .toList();
   String? get sourceId => contractManifest.sourceId;
   List<String> get sources => contractManifest.sources;
   List<String> get capabilities => contractManifest.capabilities;

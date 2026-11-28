@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../data/model/models.dart';
 import '../features/collections/collection_page.dart';
+import '../plugins/plugin_display_name.dart';
 import '../rust/bridge.dart';
 import '../services/plugin_discovery.dart';
 import '../services/library_service.dart';
@@ -56,9 +57,7 @@ class TrackIdentityMenu {
         'id': track.id,
         // Registry IDs route requests; catalog names label public identity.
         // Disabled plugins retain display metadata without executing scripts.
-        'providerName':
-            bridge.installedPluginInfo(track.providerId)?.displayName ??
-            track.providerId,
+        'providerName': pluginDisplayName(track.providerId),
       },
     ]);
     return TrackIdentityMenu(

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/model/models.dart';
 import '../plugins/plugin_contract.dart' show normalizeEntityId;
+import '../plugins/plugin_display_name.dart';
 import '../rust/bridge.dart';
 
 enum SearchKind {
@@ -69,10 +70,9 @@ class MusicEntity {
           )
           .join(' / ');
     }
-    return _displayCreator(
-      creator ??
-          (providerId == Track.localProviderId ? tr("本地音乐") : providerId),
-    );
+    return creator == null
+        ? pluginDisplayName(providerId)
+        : _displayCreator(creator);
   }
 
   /// Search-only presentation of the provider's album date.

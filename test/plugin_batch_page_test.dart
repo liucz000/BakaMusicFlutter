@@ -250,6 +250,7 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(requests, ['/bad.js', '/good.js']);
+    expect(find.textContaining('test.bad:'), findsOneWidget);
     expect(bridge.installedPlugins, hasLength(3));
     expect(bridge.installedPlugins[1]['enabled'], 'false');
     expect(

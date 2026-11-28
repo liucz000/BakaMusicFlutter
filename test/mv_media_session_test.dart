@@ -3,14 +3,17 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/data/model/music_video.dart';
+import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/mv_playback_controller.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'mv_playback_controller_test.dart' show FakeVideoPlatform, source;
 import 'playback_loading_test.dart' show ControlledAudioPlayer;
+import 'support/v2_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -54,6 +57,7 @@ void main() {
     handler.setVideoSuspended(false);
     await video.close();
     video.dispose();
+    await handler.closeMediaArtwork();
     await audio.dispose();
   });
 
@@ -63,6 +67,7 @@ void main() {
     expect(handler.mediaItem.value!.id, 'video:fixture:vid2');
     expect(handler.mediaItem.value!.title, 'MV title');
     expect(handler.mediaItem.value!.artist, 'MV artist');
+    expect(handler.mediaItem.value!.album, '音乐插件');
     expect(
       handler.mediaItem.value!.artUri.toString(),
       'https://video.test/cover.jpg',
@@ -104,6 +109,123 @@ void main() {
     await video.play(); // Detached video events cannot replace restored music.
     expect(handler.mediaItem.value, songItem);
   });
+
+  test('MV source label uses enabled and disabled manifest names', () async {
+    SharedPreferences.setMockInitialValues({});
+    final bridge = await RustBridge.ensure({});
+    const providerId = 'test.mv-source-name';
+    await bridge.importPlugin(
+      'mv-source-name.js',
+      v2Fixture(
+        id: providerId,
+        name: 'Video Library',
+        capabilities: ['search'],
+        handlers: 'search:()=>({items:[],nextCursor:null})',
+      ),
+    );
+    addTearDown(() => bridge.removePlugin(providerId));
+    for (final enabled in [true, false]) {
+      if (!enabled) {
+        await bridge.setPluginEnabled(providerId, false);
+        await bridge.restorePlugins();
+        expect(bridge.pluginFor(providerId), isNull);
+      }
+      handler.setVideoSuspended(true);
+      handler.attachVideo(
+        video,
+        Track(providerId: providerId, id: 17, title: 'Video'),
+      );
+      expect(handler.mediaItem.value!.album, 'Video Library');
+      expect(handler.mediaItem.value!.id, 'video:$providerId:17');
+      handler.setVideoSuspended(false);
+    }
+  });
+
+  test(
+    'catalog changes refresh active MV and its retained music metadata',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final bridge = await RustBridge.ensure({});
+      const providerId = 'test.active-mv-source';
+      Future<void> install(String name) => bridge
+          .importPlugin(
+            'active-mv-source.js',
+            v2Fixture(
+              id: providerId,
+              name: name,
+              capabilities: ['search'],
+              handlers: 'search:()=>({items:[],nextCursor:null})',
+            ),
+          )
+          .then((_) {});
+      await install('Original Library');
+      addTearDown(() => bridge.removePlugin(providerId));
+      final music = Track(providerId: providerId, id: 1, title: 'Song');
+      await handler.playTrack(
+        music,
+        MediaSource(url: 'https://music.example.test/song.mp3'),
+        autoPlay: false,
+      );
+      handler.setBluetoothLyric('Current music lyric');
+      handler.setOriginLyric('[00:01.000]Current music lyric');
+      final musicId = handler.mediaItem.value!.id;
+      final videoTrack = Track(providerId: providerId, id: 2, title: 'Video');
+      handler.setVideoSuspended(true);
+      handler.attachVideo(video, videoTrack);
+      await video.load();
+      await handler.seek(const Duration(seconds: 42));
+      final playback = handler.playbackState.value;
+      final videoId = handler.mediaItem.value!.id;
+
+      await install('Renamed Library');
+      expect(handler.mediaItem.value!.album, 'Renamed Library');
+      expect(handler.mediaItem.value!.title, 'Video');
+      expect(handler.mediaItem.value!.id, videoId);
+      expect(handler.playbackState.value.playing, playback.playing);
+      expect(
+        handler.playbackState.value.processingState,
+        playback.processingState,
+      );
+      expect(
+        handler.playbackState.value.updatePosition,
+        playback.updatePosition,
+      );
+      expect(handler.playbackState.value.speed, playback.speed);
+      expect(video.player!.value.position, const Duration(seconds: 42));
+      expect(video.player!.value.isPlaying, isTrue);
+      handler.setVideoSuspended(false);
+      expect(handler.mediaItem.value!.album, 'Renamed Library');
+      expect(handler.mediaItem.value!.title, 'Current music lyric');
+      expect(handler.mediaItem.value!.id, musicId);
+
+      handler.setVideoSuspended(true);
+      handler.attachVideo(video, videoTrack);
+      await bridge.removePlugin(providerId);
+      expect(handler.mediaItem.value!.album, '音乐插件');
+      handler.setVideoSuspended(false);
+      expect(handler.mediaItem.value!.album, '音乐插件');
+      expect(handler.mediaItem.value!.title, 'Current music lyric');
+      expect(handler.mediaItem.value!.id, musicId);
+      expect(
+        handler.mediaItem.value!.extras!['_bakaOriginLyric'],
+        '[00:01.000]Current music lyric',
+      );
+
+      await install('Another Library');
+      handler.setVideoSuspended(true);
+      handler.attachVideo(
+        video,
+        Track(
+          providerId: providerId,
+          id: 3,
+          title: 'Video',
+          album: 'Video Album',
+        ),
+      );
+      await install('Last Library');
+      expect(handler.mediaItem.value!.album, 'Video Album');
+    },
+  );
 
   test('late music metadata, lyrics and state do not overwrite MV', () async {
     handler.setVideoSuspended(true);

@@ -31,9 +31,48 @@ void main() {
             '{artist} - {title} - {album} - {quality} - {platform} - {id}',
         track: track,
         quality: '320k',
+        providerName: 'QQ音乐',
       ),
-      '郁欢 - 烟火里的尘埃 - 烟火里的尘埃 - 320k - qq - 1',
+      '郁欢 - 烟火里的尘埃 - 烟火里的尘埃 - 320k - QQ音乐 - 1',
     );
+  });
+
+  test('source names are sanitized while ownership stays unchanged', () {
+    expect(
+      formatDownloadFileName(
+        template: '{platform} - {id}',
+        track: track,
+        providerName: ' 云/音乐:收藏 ',
+      ),
+      '云_音乐_收藏 - 1',
+    );
+    expect(track.providerId, 'qq');
+    expect(track.id, '1');
+  });
+
+  test('missing source metadata and preview never expose provider IDs', () {
+    for (final providerName in [null, '', '  ']) {
+      expect(
+        formatDownloadFileName(
+          template: '{platform}',
+          track: track,
+          providerName: providerName,
+        ),
+        '音乐插件',
+      );
+    }
+    expect(
+      formatDownloadFileName(
+        template: '{platform}',
+        track: Track(
+          providerId: Track.localProviderId,
+          id: 'local-song',
+          title: 'Song',
+        ),
+      ),
+      '本地音乐',
+    );
+    expect(previewDownloadFileName('{platform}'), '音乐插件');
   });
 
   test('cleans illegal characters and dangling separators', () {

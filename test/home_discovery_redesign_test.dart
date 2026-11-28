@@ -723,7 +723,7 @@ charts:()=>({items:[{id:'chart',title:'Provider chart',type:'chart'}],nextCursor
 
       await tester.runAsync(() => bridge.removePlugin(providerId));
       await settle(tester);
-      expectLabel('');
+      expectLabel('音乐插件');
       expect(find.text('Renamed provider'), findsNothing);
       expect(find.text(providerId), findsNothing);
       expect(tester.takeException(), isNull);

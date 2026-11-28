@@ -1,5 +1,25 @@
 # Contract design
 
+2026-11-28: source presentation uses `pluginDisplayName`, resolving the current
+installed manifest, retained disabled metadata and saved installation name before
+a localized generic fallback. Package IDs and source protocols never become
+ordinary fallback captions. Shared collection/search subtitles, home/discovery,
+song identity headings, system audio/video metadata and download `{platform}`
+filenames use this policy. Creator/album text and typed ownership/copy payloads
+retain their original meaning. Mounted collection pages observe catalog changes
+without refetching or discarding their rows. Resolver compatibility descriptions
+match source protocols to every installed provider name, including disabled
+providers; unmatched protocols are omitted with a generic fallback when none
+match. Retired plugin cards retain their own saved names even when a current
+installation reuses the same ID. Logs, source URLs and identity clipboard JSON
+remain technical metadata; logs and error messages retain canonical IDs. Active
+audio/video source captions and retained music metadata observe catalog changes
+without altering actual albums, lyrics, media identity or playback. Restore
+publishes its revision after installed metadata is ready, including when the
+already-applied runtime cannot checkpoint the registry; parse/activation failures
+do not publish a new catalog. Host regressions cover these boundaries; device
+verification remains separate.
+
 2026-11-28: evaluate original LX documents without injecting named function
 parameters, which conflict with scripts declaring lexical bindings such as
 `const { env, lx } = globalThis`. Publish the module/exports facade and rejecting

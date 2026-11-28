@@ -1,5 +1,13 @@
 # Plugin contracts
 
+User-facing source captions use `plugin_display_name.dart`, including collection
+and search fallbacks, playback metadata and download filename templates. Names
+come from the current installed manifest (also when disabled); missing names use
+localized generic text. Resolver compatibility labels show matching installed
+providers' full names. Keep package IDs/protocols for ownership and routing.
+Logs and error messages retain diagnostic IDs. Active audio/video metadata follows
+catalog changes without replacing real albums or changing playback identity.
+
 `plugin_contract.dart` validates the target V2-only manifest, owned entity references and explicit provider/resolver bindings. It preserves complete immutable metadata and exact package identity so the client cannot route by an install URL or display name.
 
 Rust's authoritative contract counterpart is `baka_core::plugin_contract`; the authoring checker and all three suites share `docs/design/plugin-v2/authoring/contract-vectors.json`. The application runtime uses this V2 contract.

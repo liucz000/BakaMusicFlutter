@@ -55,6 +55,7 @@ String formatDownloadFileName({
   required String template,
   required Track track,
   String quality = '',
+  String? providerName,
   int maxCharacters = 200,
   int maxUtf8Bytes = 200,
 }) {
@@ -63,7 +64,11 @@ String formatDownloadFileName({
     'artist': track.artists.where((value) => value.trim().isNotEmpty).join('、'),
     'album': track.album?.trim() ?? '',
     'quality': quality.trim(),
-    'platform': track.providerId.trim(),
+    'platform': providerName?.trim().isNotEmpty == true
+        ? providerName!.trim()
+        : track.isLocal
+        ? tr('本地音乐')
+        : tr('音乐插件'),
     'id': track.id?.toString() ?? '',
   };
   if (values['artist']!.isEmpty) values['artist'] = 'Unknown';
@@ -107,6 +112,7 @@ String previewDownloadFileName(String template) {
   return formatDownloadFileName(
     template: template,
     quality: '320k',
+    providerName: tr('音乐插件'),
     track: Track(
       providerId: 'qq',
       id: '204422126',

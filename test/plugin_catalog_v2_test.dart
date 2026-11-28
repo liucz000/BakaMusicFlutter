@@ -80,7 +80,6 @@ void main() {
     expect(restored.displayName, 'Example Music');
     expect(restored.author, 'Original author');
     expect(restored.displayVersion, '2.1.0');
-    expect(restored.displaySourceNames, ['example.v1']);
     expect(restored.apiVersion, 2);
     expect(restored.capabilities, ['search', 'media.prepare', 'media.resolve']);
     expect(restored.manifest, manifest);
@@ -130,7 +129,6 @@ void main() {
     final restored = PluginCatalogItem.fromJson(item.toJson());
     expect(restored.version, '1.0.0');
     expect(restored.displayVersion, 'v3.2 beta');
-    expect(restored.displaySourceNames, ['WY', 'QQ', 'KG', 'KW', 'MG']);
     expect(restored.sources, ['wy.v1', 'qq.v1', 'kg.v1', 'kw.v1', 'mg.v1']);
     expect(restored.manifest, manifest);
   });
