@@ -15,13 +15,13 @@ runs:
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ runner.temp }}/baka-flutter
-        key: flutter-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.platform }}-abaf9c523780a608bd46686fd5e53740a07077f8
+        key: flutter-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.platform }}-ae9b586f34a8443573f82ef57c3bf914a908cbf7
     - name: Install and verify Flutter
       shell: bash
       env:
         TARGET_PLATFORM: ${{ inputs.platform }}
-        FLUTTER_VERSION: '3.47.7'
-        FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8
+        FLUTTER_VERSION: '3.50.1'
+        FLUTTER_REVISION: ae9b586f34a8443573f82ef57c3bf914a908cbf7
       run: |
         set -euo pipefail
         case "$TARGET_PLATFORM" in android|ios) ;; *) exit 1 ;; esac
@@ -39,5 +39,5 @@ runs:
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ runner.temp }}/baka-pub
-        key: pub-v1-${{ runner.os }}-${{ runner.arch }}-abaf9c5237-${{ hashFiles('pubspec.lock') }}
-        restore-keys: pub-v1-${{ runner.os }}-${{ runner.arch }}-abaf9c5237-
+        key: pub-v1-${{ runner.os }}-${{ runner.arch }}-ae9b586f34-${{ hashFiles('pubspec.lock') }}
+        restore-keys: pub-v1-${{ runner.os }}-${{ runner.arch }}-ae9b586f34-

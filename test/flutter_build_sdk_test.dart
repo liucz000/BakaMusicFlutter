@@ -52,10 +52,10 @@ void main() {
       fixture = Directory.systemTemp.createTempSync('baka build sdk ');
       Directory('${fixture.path}/android').createSync();
       File('${fixture.path}/pubspec.yaml').writeAsStringSync(
-        "environment:\n  sdk: ^3.13.5\n  flutter: '>=3.47.7'\n",
+        "environment:\n  sdk: ^3.14.0\n  flutter: '>=3.50.1'\n",
       );
-      currentSdk = createSdk('current sdk', '3.47.7', '3.13.5');
-      oldSdk = createSdk('old sdk', '3.47.2', '3.13.2');
+      currentSdk = createSdk('current sdk', '3.50.1', '3.14.0');
+      oldSdk = createSdk('old sdk', '3.47.7', '3.13.5');
     });
 
     tearDown(() => fixture.deleteSync(recursive: true));
@@ -91,7 +91,7 @@ void main() {
       () async {
         final result = await resolve();
         expect(result.exitCode, isNonZero);
-        expect(result.stderr, contains('Flutter 3.47.2 / Dart 3.13.2'));
+        expect(result.stderr, contains('Flutter 3.47.7 / Dart 3.13.5'));
         expect(result.stderr, contains('BAKA_FLUTTER_SDK'));
         expect('${result.stdout}'.trim(), isEmpty);
       },
@@ -100,7 +100,7 @@ void main() {
     test(
       'incompatible Dart and nonexistent configured SDK cannot pass',
       () async {
-        final wrongDart = createSdk('wrong dart', '3.47.7', '3.13.2');
+        final wrongDart = createSdk('wrong dart', '3.50.1', '3.13.5');
         expect((await resolve(explicit: wrongDart.path)).exitCode, isNonZero);
         expect(
           (await resolve(explicit: '${fixture.path}/missing')).exitCode,
@@ -112,7 +112,7 @@ void main() {
     test(
       'prerelease SDK does not satisfy stable release requirements',
       () async {
-        final prerelease = createSdk('preview', '3.48.0-0.1.pre', '3.14.0');
+        final prerelease = createSdk('preview', '3.51.0-0.1.pre', '3.15.0');
         final result = await resolve(explicit: prerelease.path);
         expect(result.exitCode, isNonZero);
         expect(result.stderr, contains('stable Flutter SDK'));
@@ -133,7 +133,7 @@ void main() {
         environment: {'BAKA_FLUTTER_SDK': oldSdk.path},
       );
       expect(result.exitCode, 4, reason: '${result.stdout}\n${result.stderr}');
-      expect(result.stderr, contains('Flutter 3.47.2 / Dart 3.13.2'));
+      expect(result.stderr, contains('Flutter 3.47.7 / Dart 3.13.5'));
       expect(result.stdout, isNot(contains('[1/3]')));
     });
   }, skip: !Platform.isWindows);

@@ -49,9 +49,9 @@ class IosCiTests(unittest.TestCase):
         )
         self.assertIn("timeout-minutes: 120", self.workflow)
         flutter = (ROOT / '.github/actions/setup-flutter/action.yml').read_text()
-        self.assertIn("FLUTTER_VERSION: '3.47.7'", flutter)
+        self.assertIn("FLUTTER_VERSION: '3.50.1'", flutter)
         self.assertIn(
-            "FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8",
+            "FLUTTER_REVISION: ae9b586f34a8443573f82ef57c3bf914a908cbf7",
             flutter,
         )
         self.assertIn(
@@ -59,6 +59,37 @@ class IosCiTests(unittest.TestCase):
             flutter,
         )
         self.assertIn("rust/rust-toolchain.toml", self.workflow)
+
+    def test_flutter_requirements_and_cache_keys_match_the_pinned_sdk(self):
+        flutter = (ROOT / '.github/actions/setup-flutter/action.yml').read_text(
+            encoding="utf-8"
+        )
+        version = re.search(r"FLUTTER_VERSION: '([^']+)'", flutter).group(1)
+        revision = re.search(r"FLUTTER_REVISION: ([0-9a-f]{40})", flutter).group(1)
+        pubspec = (ROOT / 'pubspec.yaml').read_text(encoding="utf-8")
+        lock = (ROOT / 'pubspec.lock').read_text(encoding="utf-8")
+        readme = (ROOT / 'README.md').read_text(encoding="utf-8")
+        sdk_tests = (ROOT / 'test/flutter_build_sdk_test.dart').read_text(
+            encoding="utf-8"
+        )
+        dart = re.search(r"(?m)^  sdk: \^([0-9.]+)$", pubspec).group(1)
+
+        self.assertEqual(dart, '3.14.0')
+        self.assertIn(f"  flutter: '>={version}'", pubspec)
+        self.assertIn(f'  dart: ">={dart} <4.0.0"', lock)
+        self.assertIn(f'  flutter: ">={version}"', lock)
+        self.assertIn(f'Flutter-{version}-', readme)
+        self.assertIn(f'Flutter **{version}**, including Dart **{dart}**', readme)
+        self.assertIn(f"createSdk('current sdk', '{version}', '{dart}')", sdk_tests)
+        self.assertIn(f"sdk: ^{dart}\\n  flutter: '>={version}'", sdk_tests)
+        self.assertIn(
+            'key: flutter-v1-${{ runner.os }}-${{ runner.arch }}-'
+            '${{ inputs.platform }}-' + revision,
+            flutter,
+        )
+        pub_prefix = 'pub-v1-${{ runner.os }}-${{ runner.arch }}-' + revision[:10]
+        self.assertIn('key: ' + pub_prefix + "-${{ hashFiles('pubspec.lock') }}", flutter)
+        self.assertIn('restore-keys: ' + pub_prefix + '-', flutter)
 
     def test_checks_precede_build_and_packaging_precedes_ipa_upload(self):
         positions = [
@@ -74,7 +105,9 @@ class IosCiTests(unittest.TestCase):
             )
         ]
         self.assertEqual(positions, sorted(positions))
-        self.assertIn("flutter analyze --no-pub lib test", self.workflow)
+        for workflow in (self.workflow, (ROOT / '.github/workflows/android-release.yml').read_text()):
+            self.assertIn("flutter analyze --no-pub --no-fatal-infos lib test", workflow)
+            self.assertNotIn("--no-fatal-warnings", workflow)
         upload = self.workflow.split("name: Upload unsigned IPA directly", 1)[
             1
         ].split("name: Save Cargo progress", 1)[0]

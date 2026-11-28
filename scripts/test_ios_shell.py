@@ -181,7 +181,13 @@ class IosShellTests(unittest.TestCase):
             'reused',
             'existingGeneration',
             'didFinishDownloadingTo',
-            'replaceItemAt',
+            'guard !FileManager.default.fileExists(atPath: destination.path)',
+            'FileManager.default.moveItem(at: location, to: destination)',
+            'Self.canonicalGeneration(args["generation"])',
+            '"version": 2',
+            'case "stopAll": stopAll(result: finish)',
+            'case "acknowledge": acknowledge(call.arguments, result: finish)',
+            'self.callbacks.addBarrierBlock { result(true) }',
             'containedDestination',
             'applicationSupportDirectory',
             'documentDirectory',
@@ -209,13 +215,14 @@ class IosShellTests(unittest.TestCase):
             "_backgroundEventChain",
             "_enqueueIosBackgroundEvent",
             "_reconcileIosBackgroundTasks",
-            "matchedTaskIds",
-            "Requeue only locally active tasks",
+            "NativeDownloadCoordinator",
+            "event.generation != task.generation",
+            "await IosBackgroundDownload.acknowledge(event.eventId!)",
             "handleIosBackgroundEvent",
             "_backgroundEventsSubscription",
             "_runIosBackgroundTask",
-            "IosBackgroundDownload.cancel(taskId)",
-            "generation: task.generation + 1",
+            "IosBackgroundDownload.cancel(taskId, generation: task.generation)",
+            "generation: task.generation",
             "waitingForForeground",
             "MissingPluginException",
             "PlatformException",
@@ -223,6 +230,16 @@ class IosShellTests(unittest.TestCase):
             "Platform.isIOS",
         ):
             self.assertIn(contract, service)
+        # Rust opens the durable restore barrier after platform writers exit;
+        # terminal acknowledgements follow a durable ledger checkpoint.
+        self.assertLess(
+            service.index("if (Platform.isIOS) await IosBackgroundDownload.stopActive();"),
+            service.index("await _ledger.send('restore', {'ready': true})"),
+        )
+        enqueue = service[service.index("void _enqueueIosBackgroundEvent"):
+                          service.index("Future<void> _reconcileIosBackgroundTasks")]
+        self.assertLess(enqueue.index("await _ledger.flush()"),
+                        enqueue.index("await IosBackgroundDownload.acknowledge"))
 
     def test_background_download_submission_uses_rust_policy_without_ambient_credentials(self):
         adapter = (ROOT / "lib/download/ios_background_download.dart").read_text(encoding="utf-8")

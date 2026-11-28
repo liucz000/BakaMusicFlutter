@@ -10,8 +10,8 @@ version: 0.5.6+5006
 
 environment:
   # Keep developer builds aligned with the tested stable SDK and CI.
-  sdk: ^3.13.5
-  flutter: '>=3.47.7'
+  sdk: ^3.14.0
+  flutter: '>=3.50.1'
 
 dependencies:
   flutter:

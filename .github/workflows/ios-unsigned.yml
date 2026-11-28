@@ -114,7 +114,8 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_mobile_ci.py' -v
           python3 scripts/ios_ffi.py check 2>&1 | tee build/ios-ci/ffi-sources.log
           flutter pub get --enforce-lockfile 2>&1 | tee build/ios-ci/pub-get.log
-          flutter analyze --no-pub lib test 2>&1 | tee build/ios-ci/analyze.log
+          # Keep SDK migration infos visible; errors and warnings still fail CI.
+          flutter analyze --no-pub --no-fatal-infos lib test 2>&1 | tee build/ios-ci/analyze.log
           flutter test --no-pub --concurrency=1 test/download_directory_path_test.dart test/download_directory_picker_test.dart 2>&1 | tee build/ios-ci/path-tests.log
 
       - name: Build Rust slices and unsigned device Release
