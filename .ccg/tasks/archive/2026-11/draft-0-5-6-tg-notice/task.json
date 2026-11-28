@@ -1,0 +1,12 @@
+{
+  "id": "draft-0-5-6-tg-notice",
+  "title": "Draft Telegram update notice since 0.5.5 with V2 breaking changes and migration",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "low",
+  "domain": "documentation",
+  "currentPhase": "completed",
+  "nextAction": "Deliver verified Telegram-ready text in chat",
+  "createdAt": "2026-11-28T18:23:40.9648809Z",
+  "branch": "main"
+}
