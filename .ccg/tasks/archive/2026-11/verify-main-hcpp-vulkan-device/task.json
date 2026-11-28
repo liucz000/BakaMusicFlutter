@@ -1,0 +1,12 @@
+{
+  "id": "verify-main-hcpp-vulkan-device",
+  "title": "Verify latest main HCPP build on original affected Vulkan device",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "android",
+  "currentPhase": "completed",
+  "nextAction": "Residual error confirmed on main; investigate 3 startup callback errors before production HCPP re-enable",
+  "createdAt": "2026-11-28T20:21:32.882438+00:00",
+  "branch": "main"
+}

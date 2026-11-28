@@ -1,0 +1,1 @@
+Install the already-built main SDK HCPP arm64 APK on the original SM8850 device, verify actual Vulkan/SurfaceControl activation, repeat cold starts and lifecycle transitions, and report residual failures without claiming a complete repair. Preserve user data and production policy.
