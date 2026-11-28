@@ -230,25 +230,41 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
                                 top: compact ? 12 : 24,
                                 bottom: 8,
                               ),
-                              child: Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
+                              child: Row(
                                 children: [
-                                  for (final sort in MusicCommentSort.values)
-                                    ChoiceChip(
-                                      label: Text(
-                                        tr(
-                                          sort == MusicCommentSort.hot
-                                              ? '最热'
-                                              : '最新',
-                                        ),
-                                      ),
-                                      selected: _sort == sort,
-                                      showCheckmark: false,
-                                      onSelected: _supported
-                                          ? (_) => _changeSort(sort)
-                                          : null,
+                                  Text(
+                                    tr('评论'),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Wrap(
+                                      alignment: WrapAlignment.end,
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: [
+                                        for (final sort
+                                            in MusicCommentSort.values)
+                                          ChoiceChip(
+                                            label: Text(
+                                              tr(
+                                                sort == MusicCommentSort.hot
+                                                    ? '最热'
+                                                    : '最新',
+                                              ),
+                                            ),
+                                            selected: _sort == sort,
+                                            showCheckmark: false,
+                                            onSelected: _supported
+                                                ? (_) => _changeSort(sort)
+                                                : null,
+                                          ),
+                                      ],
                                     ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -663,6 +679,12 @@ class _CommentQuote extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           _CommentBody(
+            // SelectableText must not restore ExpansionTile's bool as an offset.
+            key: PageStorageKey((
+              'comment-quote-body',
+              comment.id,
+              comment.content,
+            )),
             content: comment.content,
             style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
           ),

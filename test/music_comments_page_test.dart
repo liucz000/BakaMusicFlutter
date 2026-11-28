@@ -247,6 +247,49 @@ void main() {
     );
   }
 
+  for (final (size, scale) in [
+    (const Size(320, 740), 2.0),
+    (const Size(800, 600), 1.0),
+  ]) {
+    testWidgets('comments heading stays left and sort chips right at $size', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: MusicCommentsPage(
+            track: track,
+            loader: (_, _, _, {replyContext}) async =>
+                const MusicCommentPage([], null),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final heading = tester.getRect(find.text('评论'));
+      final hot = tester.getRect(find.widgetWithText(ChoiceChip, '最热'));
+      final latest = tester.getRect(find.widgetWithText(ChoiceChip, '最新'));
+      final viewport = tester.getRect(find.byType(ListView));
+      expect(heading.left, closeTo(viewport.left + 24, .1));
+      expect(hot.left, greaterThanOrEqualTo(heading.right + 12));
+      expect(latest.left, greaterThanOrEqualTo(heading.right + 12));
+      expect(latest.right, closeTo(viewport.right - 24, .1));
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '最热'))
+            .selected,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('hot is default; sorting resets rows, ids and cursors', (
     tester,
   ) async {
@@ -651,6 +694,77 @@ void main() {
     expect(find.text('Real preview'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'loaded reply quotations keep text state separate from expansion',
+    (tester) async {
+      Map<String, dynamic> item(String id, String body) => {
+        'id': id,
+        'nickName': 'Author $id',
+        'avatar': '',
+        'comment': body,
+        'like': null,
+        'createAt': null,
+        'location': '',
+        'replies': [],
+      };
+      final replies = Completer<MusicCommentPage>();
+      final longQuote = List.generate(9, (i) => '引用第 $i 行 🎵').join('\n');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MusicCommentsPage(
+            track: track,
+            loader: (_, _, _, {replyContext}) async => replyContext == null
+                ? MusicCommentPage([
+                    comment(
+                      'root',
+                      'Root body',
+                      replyCount: 2,
+                      replyContext: {'thread': 'root'},
+                    ),
+                  ], null)
+                : replies.future,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('2 条回复'));
+      await tester.pump(const Duration(milliseconds: 300));
+      replies.complete(
+        MusicCommentPage([
+          for (var i = 0; i < 2; i++)
+            MusicComment.fromJson({
+              ...item('reply-$i', 'Reply body $i'),
+              'quote': item('parent-$i', i == 0 ? 'Quoted body 0' : longQuote),
+            }),
+        ], null),
+      );
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 2; i++) {
+        expect(find.text(i == 0 ? 'Quoted body 0' : longQuote), findsOneWidget);
+        expect(find.text('Author parent-$i'), findsOneWidget);
+      }
+      expect(find.byType(ErrorWidget), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('展开全文'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('展开全文'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(SelectableText, longQuote), findsOneWidget);
+      expect(find.byType(ErrorWidget), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('2 条回复'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('2 条回复'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('2 条回复'));
+      await tester.pumpAndSettle();
+      expect(find.text('Quoted body 0'), findsOneWidget);
+      expect(find.text('收起全文'), findsOneWidget);
+      expect(find.byType(ErrorWidget), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('nested replies retain readable width with large text', (
     tester,
