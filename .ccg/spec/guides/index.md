@@ -214,3 +214,7 @@ Inspect actual owner columns during versioned library upgrades; a NULL row looku
 ## V2 native media-license callback admission
 
 Both playback and disposable download key providers must call media.license with {payload: request}. Preserve the complete payload, including any nested payload field; media.resolve refresh keeps its entity/quality request unchanged. Integration fixtures must read and validate actual callback fields before returning a key envelope. An argument-ignoring license stub cannot establish V2 contract parity.
+
+## Runtime ownership in media callbacks
+
+A callback retained by a media proxy must not own the Tokio Runtime scheduling that proxy. Hold the prepared plugin host and its registered-generation/workspace guards instead. Test callback release on an async worker after the synchronous engine owner is gone, and assert runtime/context reclamation plus listener closure after HLS teardown. A detached worker panic does not necessarily fail the caller or the test harness; observe the worker JoinHandle or clean subprocess stderr explicitly.

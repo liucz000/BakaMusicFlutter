@@ -1,0 +1,12 @@
+{
+  "complexity": "M",
+  "nextAction": "根因修复、504项本机回归及三轮原始 AM 解码/无 panic 清理验证完成；设备验证另行进行",
+  "status": "completed",
+  "createdAt": "2026-11-28T17:12:27.8828655Z",
+  "id": "fix-tokio-runtime-drop",
+  "domain": "native",
+  "risk": "medium",
+  "title": "诊断并修复引擎清理时 Tokio runtime-drop panic",
+  "branch": "main",
+  "currentPhase": "completed"
+}

@@ -8,7 +8,9 @@ use std::time::Duration;
 
 struct Provider {
     slot: Arc<RegisteredPlugin>,
-    rt: Arc<tokio::runtime::Runtime>,
+    // Proxy tasks retain this callback. Keep its plugin context, never the
+    // runtime running those tasks: its final drop must stay with the engine.
+    host: Arc<PluginHost>,
     guard: WorkspaceRequestGuard,
     args: Vec<Value>,
 }
@@ -18,12 +20,13 @@ impl Provider {
         let request = self.guard.admit_followup()?;
         request
             .run(async {
-                let host = self.slot.get(self.rt.clone()).await?;
-                let result =
-                    tokio::time::timeout(Duration::from_secs(15), host.call_entry(entry, args))
-                        .await
-                        .map_err(|_| "apple_plugin_callback_timed_out")?
-                        .map_err(|_| "apple_plugin_callback_failed".to_owned())?;
+                let result = tokio::time::timeout(
+                    Duration::from_secs(15),
+                    self.host.call_entry(entry, args),
+                )
+                .await
+                .map_err(|_| "apple_plugin_callback_timed_out")?
+                .map_err(|_| "apple_plugin_callback_failed".to_owned())?;
                 self.slot.publish(|| Ok(result))
             })
             .await
@@ -64,9 +67,10 @@ pub(super) async fn resolve(
     {
         return Err("apple_plugin_missing_key_callback".into());
     }
+    let host = slot.get(engine.rt.clone()).await?;
     let provider = Arc::new(Provider {
         slot,
-        rt: engine.rt.clone(),
+        host,
         guard: guard.clone(),
         args: args.to_vec(),
     });
@@ -106,6 +110,44 @@ mod tests {
         }
     }
     #[test]
+    fn apple_callback_release_on_async_worker_does_not_drop_engine_runtime() {
+        let sources = CString::new(
+            json!({"test.apple":script("test.apple","","async r=>r","async ({payload})=>payload","()=>0")})
+                .to_string(),
+        )
+        .unwrap();
+        let engine = Engine(unsafe { baka_engine_new(sources.as_ptr()) });
+        assert!(!engine.0.is_null(), "{}", take_last_error());
+        let native = unsafe { &*engine.0 };
+        let runtime = Arc::downgrade(&native.rt);
+        let slot = native.hosts.lock().unwrap()["test.apple"].clone();
+        let guard = native
+            .plugin_network
+            .workspace
+            .admit_platform(NetworkCapability::Plugin, None)
+            .unwrap()
+            .guard();
+        let provider = Provider {
+            slot: slot.clone(),
+            host: native.rt.block_on(slot.get(native.rt.clone())).unwrap(),
+            guard,
+            args: vec![json!({"entity":{"id":"123"},"quality":"flac"})],
+        };
+        // A proxy/session can retain its callback until a worker drops it after
+        // the synchronous engine owner has gone away. Use a separate executor
+        // so a regression is observable as a failed JoinHandle, not a detached
+        // panic in the very runtime being destroyed.
+        drop(engine);
+        let executor = tokio::runtime::Runtime::new().unwrap();
+        let released =
+            executor.block_on(async move { tokio::spawn(async move { drop(provider) }).await });
+        assert!(
+            released.is_ok(),
+            "callback dropped a runtime on an async worker"
+        );
+        assert!(runtime.upgrade().is_none(), "engine runtime leaked");
+    }
+    #[test]
     fn apple_workspace_bound_provider_checks_and_callbacks_do_not_deadlock() {
         // A Tokio timeout cannot interrupt a synchronous mutex deadlock. Keep
         // the watchdog on a separate OS thread, outside the engine/runtime.
@@ -126,8 +168,8 @@ mod tests {
             let slot =
                 native.hosts.lock().unwrap()["test.apple"].deferred_for(owner.capture().unwrap());
             let provider = Provider {
-                slot,
-                rt: native.rt.clone(),
+                slot: slot.clone(),
+                host: native.rt.block_on(slot.get(native.rt.clone())).unwrap(),
                 guard,
                 args: vec![json!({"entity":{"id":"123"},"quality":"flac"})],
             };
@@ -255,7 +297,8 @@ mod tests {
             .guard();
         let owner = plugin_lifecycle::Owner::for_task(guard.clone());
         let slot = slot.deferred_for(owner.capture().unwrap());
-        native.rt.block_on(async {
+        let runtime = Arc::downgrade(&native.rt);
+        let (prepared_url, context) = native.rt.block_on(async {
             let args = vec![json!({"entity":{"id":"123"},"quality":"320k"})];
             let host = slot.get(native.rt.clone()).await.unwrap();
             let source = host.call_entry("media.resolve", &args).await.unwrap();
@@ -280,7 +323,19 @@ mod tests {
             .await
             .unwrap();
             assert_eq!(&bytes[bytes.len() - 3..], &[80, 81, 82]);
+            (
+                reqwest::Url::parse(prepared["url"].as_str().unwrap()).unwrap(),
+                Arc::downgrade(&host),
+            )
         });
+        drop(engine);
+        assert!(runtime.upgrade().is_none(), "proxy retained engine runtime");
+        assert!(context.upgrade().is_none(), "proxy retained plugin context");
+        let address = std::net::SocketAddr::from(([127, 0, 0, 1], prepared_url.port().unwrap()));
+        assert!(
+            std::net::TcpStream::connect_timeout(&address, Duration::from_millis(100)).is_err(),
+            "proxy listener survived engine teardown"
+        );
         server.abort();
     }
     #[test]
@@ -300,7 +355,7 @@ mod tests {
             .guard();
         let provider = Provider {
             slot: slot.clone(),
-            rt: native.rt.clone(),
+            host: native.rt.block_on(slot.get(native.rt.clone())).unwrap(),
             guard: guard.clone(),
             args: vec![json!({"entity":{"id":"123"},"quality":"flac"})],
         };
