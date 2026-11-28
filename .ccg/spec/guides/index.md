@@ -59,6 +59,12 @@ position-lookup timings from compact commands, serialization and actual playback
 
 ## Provider pagination and independent updates
 
+Decode and validate an entire search page before publishing its rows, track
+indexes, deduplication keys or cursor. A malformed provider item must leave the
+page renderable and retryable, without a partial prefix or mismatched lists.
+Provider display names do not belong in the canonical `platform` identity
+field, including provider-specific lyric-search branches.
+
 Discovery taxonomy must survive both sides of a V2 adapter: flat tags can carry
 group/category labels, while grouped pages can carry a separate pinned list.
 Preserve both through pagination and native normalization, including numeric

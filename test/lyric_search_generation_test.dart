@@ -76,6 +76,129 @@ lyrics:{get:async()=>({rawLrc:'[00:01.00]Generation fixture'})}}};
     throw StateError('Search did not present $query on $provider');
   }
 
+  Future<void> waitFor(WidgetTester tester, Finder finder) async {
+    for (
+      var attempt = 0;
+      attempt < 100 && finder.evaluate().isEmpty;
+      attempt++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(finder, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }
+
+  Future<void> openPublicationFixture(
+    WidgetTester tester, {
+    required String provider,
+    required String search,
+  }) async {
+    tester.view.physicalSize = const Size(390, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.runAsync(
+      () => bridge.importPlugin('$provider.js', '''
+// @baka-provider 2
+let attempts=0;
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'$provider',sourceId:'publication.v1',name:'Publication',author:'Fixture author',version:'1.0.0',supportedSearchType:['lyric'],capabilities:['search','lyrics.get']},handlers:{
+search:async(request)=>{$search},
+lyrics:{get:async()=>({rawLrc:'[00:01.00]Publication fixture'})}}};
+'''),
+    );
+    addTearDown(() => bridge.setPluginEnabled(provider, false));
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'search.lyricSelection.v2',
+      jsonEncode({'kind': 'music', 'providerId': provider}),
+    );
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: SearchPage(
+            padding: EdgeInsets.zero,
+            snackbarHost: MiuixSnackbarHostState(),
+            initialQuery: 'Publication query',
+            selectLyric: true,
+          ),
+        ),
+      ),
+    );
+  }
+
+  testWidgets('invalid lyric result keeps the page usable and retry intact', (
+    tester,
+  ) async {
+    await openPublicationFixture(
+      tester,
+      provider: 'test.lyric-publication.initial',
+      // Distributed WY lyric searches used this legacy display metadata. It is
+      // invalid canonical identity and must surface as a recoverable error.
+      search: '''
+attempts++;
+return {items:[
+  {id:186016,title:'Staged candidate',artist:'周杰伦',duration:269},
+  {id:'retry',title:'Retried candidate',artist:'周杰伦',duration:269,...(attempts===1?{platform:'网易云音乐[T]'}:{})}
+],nextCursor:null};
+''',
+    );
+    await waitFor(tester, find.textContaining('Conflicting music identity'));
+    expect(find.byType(LyricSearchResult), findsNothing);
+    expect(find.byType(ErrorWidget), findsNothing);
+
+    await tester.tap(find.text('重试'));
+    await waitFor(tester, find.text('Retried candidate'));
+    expect(find.text('Staged candidate'), findsOneWidget);
+    expect(find.textContaining('Conflicting music identity'), findsNothing);
+    expect(
+      tester
+          .widgetList<LyricSearchResult>(find.byType(LyricSearchResult))
+          .map((row) => row.track.id),
+      [186016, 'retry'],
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'invalid next page publishes no prefix and retries without gaps',
+    (tester) async {
+      await openPublicationFixture(
+        tester,
+        provider: 'test.lyric-publication.next',
+        search: '''
+if(request.cursor==null)return {items:Array.from({length:12},(_,id)=>({id,title:'Original '+id})),nextCursor:'next'};
+attempts++;
+return {items:[
+  {id:12,title:'Staged next candidate'},
+  {id:13,title:'Retried next candidate',...(attempts===1?{providerId:'test.other-owner'}:{})}
+],nextCursor:null};
+''',
+      );
+      await waitFor(tester, find.text('Original 0'));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -1600));
+      await tester.pump();
+      await waitFor(tester, find.textContaining('Conflicting music identity'));
+      expect(find.text('Staged next candidate'), findsNothing);
+      expect(find.byType(ErrorWidget), findsNothing);
+
+      await tester.ensureVisible(find.text('重试'));
+      await tester.pump();
+      await tester.tap(find.text('重试'));
+      await waitFor(tester, find.text('Retried next candidate'));
+      expect(find.text('Staged next candidate'), findsOneWidget);
+      expect(find.textContaining('Conflicting music identity'), findsNothing);
+      final rows = tester
+          .widgetList<LyricSearchResult>(find.byType(LyricSearchResult))
+          .map((row) => row.track.id)
+          .toList();
+      expect(rows.where((id) => id == 12), hasLength(1));
+      expect(rows.where((id) => id == 13), hasLength(1));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('page retires probe reuse on query, source, home and fallback', (
     tester,
   ) async {

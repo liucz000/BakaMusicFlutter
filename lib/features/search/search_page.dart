@@ -364,15 +364,23 @@ class _SearchPageState extends State<SearchPage> {
         workspacePermit: permit,
       );
       if (!mounted || !request.current || gen != _generation) return;
+      final items = <Map<String, dynamic>>[];
+      final tracks = <Track>[];
+      final seen = <Object>{};
       for (final raw in result.items) {
         final key = (raw['id'] ?? raw['title'] ?? raw['name'], platform, kind);
-        if (_seen.add(key)) {
-          _items.add(raw);
+        if (!_seen.contains(key) && seen.add(key)) {
           if (kind == SearchKind.music) {
-            _tracks.add(Track.fromJson(raw, providerId: platform));
+            tracks.add(Track.fromJson(raw, providerId: platform));
           }
+          items.add(raw);
         }
       }
+      // Validate the full page before publishing its rows, track indexes or
+      // deduplication keys so a failed page stays retryable and renderable.
+      _items.addAll(items);
+      _tracks.addAll(tracks);
+      _seen.addAll(seen);
       _cursor = result.nextCursor;
       _end = result.isEnd;
     } catch (e) {
