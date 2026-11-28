@@ -1,0 +1,1 @@
+Use the existing BakaMusic visual language. Provide selectable error details, copy and export without requiring successful bootstrap or preferences. Preserve stack traces. Export current failure even if native logs fail. Handle cancellation, errors and duplicate taps. No Claude calls; local analysis/review only. No startup retry against partially initialized services.

@@ -35,11 +35,14 @@ import 'core/frame_diagnostics.dart';
 import 'core/startup_trace.dart';
 import 'core/app_log.dart';
 import 'core/startup_tasks.dart';
+import 'ui/startup_failure.dart';
 import 'desktop_lyrics/desktop_lyric_service.dart';
 import 'services/bluetooth_lyric_service.dart';
 import 'services/audio_mixing_settings.dart';
 import 'services/external_document_inbox.dart';
 import 'desktop_lyrics/desktop_lyric_overlay.dart';
+
+export 'ui/startup_failure.dart' show BootstrapErrorApp;
 
 // Android installs start locally unless a developer explicitly overrides entry.
 // Desktop retains its existing entry until native local startup is supported.
@@ -135,7 +138,7 @@ Future<void> main() async {
       error: error,
       stack: stack,
     );
-    runApp(BootstrapErrorApp(error: error));
+    runApp(BootstrapErrorApp(error: error, stack: stack));
     StartupTrace.mark('bootstrapError', extra: {'error': '$error'});
   }
   StartupTrace.summary();
@@ -286,42 +289,6 @@ class BootstrapApp extends StatelessWidget {
             brightness: Theme.of(context).brightness,
             child: Scaffold(
               body: Center(child: const AppStartupLogo(holdFirstFrame: true)),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 启动失败页。错误全量展示——这里是给用户看的，也是给开发看的。
-class BootstrapErrorApp extends StatelessWidget {
-  const BootstrapErrorApp({super.key, required this.error});
-
-  final Object error;
-
-  @override
-  Widget build(BuildContext context) {
-    AppLocale.watch(context);
-
-    return ListenableBuilder(
-      listenable: AppLocale.instance,
-      builder: (context, _) => MaterialApp(
-        debugShowCheckedModeBanner: false,
-        locale: AppLocale.instance.locale,
-        supportedLocales: AppLocale.supportedLocales,
-        localizationsDelegates: AppLocale.delegates,
-        localeListResolutionCallback: AppLocale.resolve,
-        home: Scaffold(
-          body: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Center(
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  tr("BakaMusic 启动失败\n\n{0}", [error]),
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                ),
-              ),
             ),
           ),
         ),

@@ -1,4 +1,5 @@
 import 'package:baka_music/core/app_log.dart';
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/main.dart' as app;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -54,6 +55,17 @@ void main() {
     expect(
       tester.widget<SelectableText>(find.byType(SelectableText)).data,
       contains('SharedPreferencesApiRegistrar.getAll'),
+    );
+    await tester.ensureVisible(find.text(tr('查看错误详情')));
+    await tester.tap(find.text(tr('查看错误详情')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<SelectableText>(
+            find.byKey(const PageStorageKey('startup-error-details')),
+          )
+          .data,
+      contains('package:baka_music/main.dart'),
     );
     expect(tester.binding.sendFramesToEngine, isTrue);
     expect(tester.takeException(), isNull);

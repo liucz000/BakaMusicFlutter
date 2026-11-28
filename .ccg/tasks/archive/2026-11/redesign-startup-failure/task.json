@@ -1,0 +1,12 @@
+{
+  "id": "redesign-startup-failure",
+  "title": "Redesign startup failure UI with copy and log export",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "flutter",
+  "currentPhase": "completed",
+  "nextAction": "Archived; Android/iOS device export validation remains pending",
+  "createdAt": "2026-11-28T15:32:47.251900+00:00",
+  "branch": "main"
+}
