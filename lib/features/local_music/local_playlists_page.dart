@@ -3,6 +3,7 @@ import '../../rust/collection_order.dart';
 import '../../widgets/track_actions.dart';
 import 'local_collection_artwork.dart';
 import 'local_collection_navigation.dart';
+import 'local_playlist_track_picker.dart';
 import '../../services/local_artwork_cache.dart';
 import '../../player/collection_cover.dart';
 import '../../services/plugin_discovery.dart';
@@ -499,10 +500,29 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       if (_opening) return;
       _opening = true;
       final library = widget.library;
-      final onPlay = widget.onPlay;
-      final onPlayQueue = widget.onPlayQueue;
       final request = _request;
       final route = ModalRoute.of(context);
+      if (action == 'addSongs') {
+        try {
+          final added = await Navigator.of(context).push<int>(
+            AdaptivePageRoute<int>(
+              builder: (_) => LocalPlaylistTrackPicker(
+                library: library,
+                playlist: playlist,
+              ),
+            ),
+          );
+          if (!mounted || route?.isCurrent == false || added == null) {
+            return;
+          }
+          await _load(preserveScroll: true);
+        } finally {
+          _opening = false;
+        }
+        return;
+      }
+      final onPlay = widget.onPlay;
+      final onPlayQueue = widget.onPlayQueue;
       try {
         final artwork = await prepareLocalCollectionArtwork(
           context,
@@ -1084,9 +1104,9 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                                       enabled: !disabled,
                                       items: [
                                         BakaMenuItem(
-                                          'open',
-                                          tr('打开歌单'),
-                                          icon: Icons.queue_music_rounded,
+                                          'addSongs',
+                                          tr('添加歌曲'),
+                                          icon: Icons.playlist_add_rounded,
                                         ),
                                         BakaMenuItem(
                                           'rename',
@@ -1335,9 +1355,9 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                               enabled: !disabled,
                               items: [
                                 BakaMenuItem(
-                                  'open',
-                                  tr('打开歌单'),
-                                  icon: Icons.queue_music_rounded,
+                                  'addSongs',
+                                  tr('添加歌曲'),
+                                  icon: Icons.playlist_add_rounded,
                                 ),
                                 BakaMenuItem(
                                   'rename',

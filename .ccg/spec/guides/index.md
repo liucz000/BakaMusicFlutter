@@ -9,6 +9,12 @@ before fixture cleanup. Drive real native/file I/O with tester.runAsync as neede
 pumpAndSettle alone only observes scheduled Flutter frames. Do not remove a
 production concurrency guard to accommodate unfinished test work.
 
+An awaited save may close its page only while the initiating ModalRoute is still
+current. State can remain mounted during a pop animation; complete the held save
+inside that animation in a regression and assert the origin route survives.
+Keep selection mode explicit while saving: do not null a selection callback to
+disable input when its presence also controls row rendering and playback actions.
+
 ## Preserve behavior during performance work
 
 Keep caches bounded and key all layout/metadata inputs. Text metric caches must

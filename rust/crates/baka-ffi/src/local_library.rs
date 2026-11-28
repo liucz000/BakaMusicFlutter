@@ -356,6 +356,10 @@ enum Action {
         asset_id: String,
         present: bool,
     },
+    AddPlaylistTracks {
+        id: String,
+        tracks: Vec<PlaylistTrackIdentity>,
+    },
     MovePlaylistTrack {
         id: String,
         track_id: String,
@@ -419,6 +423,13 @@ enum Action {
         after_id: Option<String>,
         limit: u32,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PlaylistTrackIdentity {
+    track_id: String,
+    asset_id: String,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -1152,6 +1163,13 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
         } => {
             library.set_playlist_track(&id, &track_id, &asset_id, present)?;
             Value::Null
+        }
+        Action::AddPlaylistTracks { id, tracks } => {
+            let tracks: Vec<_> = tracks
+                .iter()
+                .map(|track| (track.track_id.as_str(), track.asset_id.as_str()))
+                .collect();
+            json!(library.add_playlist_tracks(&id, &tracks)?)
         }
         Action::MovePlaylistTrack {
             id,

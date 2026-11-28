@@ -197,6 +197,59 @@ impl Library {
         Ok(())
     }
 
+    /// Add a bounded selection in one transaction and preserve its order.
+    /// Missing originals remain valid members; playback checks availability.
+    pub fn add_playlist_tracks(&mut self, playlist: &str, tracks: &[(&str, &str)]) -> Result<u32> {
+        if tracks.len() > 1000 {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut next: i64 = tx
+            .query_row(
+                "SELECT next_position FROM playlists WHERE id=?1",
+                [playlist],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Error::PlaylistMissing)?;
+
+        let mut added = 0;
+        for (track, asset) in tracks {
+            let valid: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM tracks WHERE id=?1 AND asset_id=?2)",
+                params![track, asset],
+                |r| r.get(0),
+            )?;
+            if !valid {
+                return Err(Error::AssetMissing);
+            }
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM playlist_entries WHERE playlist_id=?1 AND track_id=?2)",
+                params![playlist, track],
+                |r| r.get(0),
+            )?;
+            if !exists {
+                let following = next.checked_add(1).ok_or(Error::InvalidInput)?;
+                tx.execute(
+                    "INSERT INTO playlist_entries(playlist_id,track_id,position) VALUES(?1,?2,?3)",
+                    params![playlist, track, next],
+                )?;
+                next = following;
+                added += 1;
+            }
+        }
+        if added > 0 {
+            tx.execute(
+                "UPDATE playlists SET next_position=?2 WHERE id=?1",
+                params![playlist, next],
+            )?;
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
     /// Swap with a neighbor across page boundaries, without touching playback.
     /// The observed position prevents a stale/replayed move from moving twice.
     pub fn move_playlist_track(
@@ -570,6 +623,63 @@ mod tests {
         assert!(lib.playlist_page(&playlist.id, 0, 10).is_err());
         assert!(lib.is_favorite(&a.track_id).unwrap());
         assert_eq!(lib.page(&source, None, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn batch_add_preserves_order_skips_existing_and_rolls_back_invalid_identity() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(temp.path().join("library.db")).unwrap();
+        let source = lib.create_source().unwrap();
+        let other_source = lib.create_source().unwrap();
+        let a = import(&mut lib, &source);
+        let b = import(&mut lib, &other_source);
+        let playlist = lib.create_playlist("Batch").unwrap();
+
+        assert!(matches!(
+            lib.add_playlist_tracks(&playlist.id, &[(&a.track_id, &a.id), (&b.track_id, &a.id)],),
+            Err(Error::AssetMissing)
+        ));
+        assert_eq!(lib.playlist(&playlist.id).unwrap().track_count, 0);
+        assert!(matches!(
+            lib.add_playlist_tracks(
+                &playlist.id,
+                &vec![(a.track_id.as_str(), a.id.as_str()); 1001],
+            ),
+            Err(Error::InvalidInput)
+        ));
+        assert_eq!(lib.add_playlist_tracks(&playlist.id, &[]).unwrap(), 0);
+        assert!(matches!(
+            lib.add_playlist_tracks("missing-playlist", &[(&a.track_id, &a.id)]),
+            Err(Error::PlaylistMissing)
+        ));
+        assert_eq!(
+            lib.add_playlist_tracks(
+                &playlist.id,
+                &[
+                    (&a.track_id, &a.id),
+                    (&b.track_id, &b.id),
+                    (&a.track_id, &a.id),
+                ],
+            )
+            .unwrap(),
+            2
+        );
+        assert_eq!(
+            lib.add_playlist_tracks(&playlist.id, &[(&b.track_id, &b.id)])
+                .unwrap(),
+            0
+        );
+        assert!(
+            lib.add_playlist_tracks(&playlist.id, &[("missing-track", &a.id)],)
+                .is_err()
+        );
+
+        let entries = lib.playlist_page(&playlist.id, 0, 10).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].entry.asset.id, a.id);
+        assert_eq!(entries[0].position, "1");
+        assert_eq!(entries[1].entry.asset.id, b.id);
+        assert_eq!(entries[1].position, "2");
     }
 
     #[test]

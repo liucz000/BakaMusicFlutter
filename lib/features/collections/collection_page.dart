@@ -1209,7 +1209,11 @@ class _CollectionViewState extends State<CollectionView> {
                         ),
                       if (widget.onSave != null)
                         BakaMenuItem('save', tr('保存到我的歌单')),
-                      BakaMenuItem('refresh', tr('刷新')),
+                      BakaMenuItem(
+                        'refresh',
+                        tr('刷新'),
+                        icon: Icons.refresh_rounded,
+                      ),
                       ...widget.extraActions,
                     ],
                     child: Padding(

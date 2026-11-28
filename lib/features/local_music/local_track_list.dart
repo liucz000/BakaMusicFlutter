@@ -50,6 +50,8 @@ class LocalTrackList extends StatefulWidget {
     this.collectionDetail = false,
     this.detailCount,
     this.initialArtwork,
+    this.selectedAssetIds = const {},
+    this.onSelectTrack,
   });
   final LocalLibraryService library;
 
@@ -64,6 +66,8 @@ class LocalTrackList extends StatefulWidget {
   final bool collectionDetail;
   final int? detailCount;
   final String? initialArtwork;
+  final Set<String> selectedAssetIds;
+  final ValueChanged<LocalMetadataEntry>? onSelectTrack;
   final Future<void> Function(Track track) onPlay;
   final Future<void> Function(List<Track>, {int startIndex})? onPlayQueue;
 
@@ -1248,21 +1252,34 @@ class _LocalTrackListState extends State<LocalTrackList> {
     return MusicTrackTile(
       key: ValueKey('local-track-${entry.asset.trackId}'),
       track: _collectionTrack(entry),
-      onTap: playable ? () => _play(entry) : null,
-      leading: IconButton(
-        tooltip: tr('播放'),
-        padding: EdgeInsets.zero,
-        constraints: const BoxConstraints(minWidth: 50, minHeight: 50),
-        onPressed: playable ? () => _play(entry) : null,
-        icon: Opacity(
-          opacity: playable ? 1 : .4,
-          child: LocalTrackArtwork(
-            library: widget.library,
-            entry: entry,
-            enabled: source?.availability == LocalSourceAvailability.available,
-          ),
-        ),
-      ),
+      selected: widget.selectedAssetIds.contains(entry.asset.id),
+      onTap: widget.onSelectTrack != null
+          ? () => widget.onSelectTrack!(entry)
+          : playable
+          ? () => _play(entry)
+          : null,
+      leading: widget.onSelectTrack != null
+          ? LocalTrackArtwork(
+              library: widget.library,
+              entry: entry,
+              enabled:
+                  source?.availability == LocalSourceAvailability.available,
+            )
+          : IconButton(
+              tooltip: tr('播放'),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 50, minHeight: 50),
+              onPressed: playable ? () => _play(entry) : null,
+              icon: Opacity(
+                opacity: playable ? 1 : .4,
+                child: LocalTrackArtwork(
+                  library: widget.library,
+                  entry: entry,
+                  enabled:
+                      source?.availability == LocalSourceAvailability.available,
+                ),
+              ),
+            ),
       subtitle: details.isEmpty
           ? null
           : Text(
@@ -1270,16 +1287,21 @@ class _LocalTrackListState extends State<LocalTrackList> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-      trailing: IconButton(
-        key: ValueKey('local-favorite-${entry.asset.trackId}'),
-        tooltip: tr('歌曲选项'),
-        onPressed:
-            _actionBusy.contains(entry.asset.trackId) ||
-                (widget.pinnedSearch && (_loading || _failed))
-            ? null
-            : () => _openActions(entry),
-        icon: const Icon(Icons.more_vert_rounded, size: 21),
-      ),
+      trailing: widget.onSelectTrack != null
+          ? Checkbox(
+              value: widget.selectedAssetIds.contains(entry.asset.id),
+              onChanged: (_) => widget.onSelectTrack!(entry),
+            )
+          : IconButton(
+              key: ValueKey('local-favorite-${entry.asset.trackId}'),
+              tooltip: tr('歌曲选项'),
+              onPressed:
+                  _actionBusy.contains(entry.asset.trackId) ||
+                      (widget.pinnedSearch && (_loading || _failed))
+                  ? null
+                  : () => _openActions(entry),
+              icon: const Icon(Icons.more_vert_rounded, size: 21),
+            ),
     );
   }
 }

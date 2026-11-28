@@ -853,6 +853,23 @@ class LocalLibraryService {
     playlistsRevision.value++;
   }
 
+  Future<int> addPlaylistTracks(
+    String id,
+    List<({String trackId, String assetId})> tracks,
+  ) async {
+    if (tracks.isEmpty) return 0;
+    final added = await _action({
+      'op': 'addPlaylistTracks',
+      'id': id,
+      'tracks': [
+        for (final track in tracks)
+          {'trackId': track.trackId, 'assetId': track.assetId},
+      ],
+    }) as int;
+    if (added > 0) playlistsRevision.value++;
+    return added;
+  }
+
   Future<bool> movePlaylistTrack(
     String id, {
     required String trackId,

@@ -53,6 +53,27 @@ void main() {
       assets.first.id,
     ]);
     expect(snapshot.skipped, 0);
+    final batch = await library.createPlaylist('Batch');
+    expect(
+      await library.addPlaylistTracks(batch.id, [
+        (trackId: assets.first.trackId, assetId: assets.first.id),
+        (trackId: assets.last.trackId, assetId: assets.last.id),
+        (trackId: assets.first.trackId, assetId: assets.first.id),
+      ]),
+      2,
+    );
+    expect(
+      (await library.playlistPage(batch.id))
+          .map((entry) => entry.track.asset.id),
+      [assets.first.id, assets.last.id],
+    );
+    await expectLater(
+      library.addPlaylistTracks(batch.id, [
+        (trackId: 'missing-track', assetId: assets.first.id),
+      ]),
+      throwsA(isA<RustBridgeException>()),
+    );
+    expect((await library.playlist(batch.id)).trackCount, 2);
     final first = (await library.playlistPage(playlist.id, limit: 1)).single;
     expect(first.track.asset.id, assets.last.id);
     final second = (await library.playlistPage(
@@ -116,7 +137,12 @@ void main() {
       bridge: bridge,
       directory: temp.path,
     );
-    expect((await library.playlists()).single.title, 'Renamed');
+    expect(
+      (await library.playlists())
+          .singleWhere((item) => item.id == playlist.id)
+          .title,
+      'Renamed',
+    );
     expect(
       (await library.playlistPage(playlist.id)).map((e) => e.track.asset.id),
       [assets.last.id, assets.first.id],
@@ -144,7 +170,8 @@ void main() {
     );
     expect((await library.playlist(playlist.id)).trackCount, 1);
     await library.deletePlaylist(playlist.id);
-    expect(await library.playlists(), isEmpty);
+    await library.deletePlaylist(batch.id);
+    expect((await library.playlists()).map((item) => item.title), isEmpty);
     expect(await library.page(source), hasLength(2));
   });
 }

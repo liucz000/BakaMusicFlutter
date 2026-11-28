@@ -17,6 +17,8 @@ import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/local_music/local_playlists_page.dart';
 import 'package:baka_music/features/library/library_stat_card.dart';
 import 'package:baka_music/features/local_music/local_track_list.dart';
+import 'package:baka_music/features/local_music/local_playlist_track_picker.dart';
+import 'package:baka_music/features/library/library_playlist_card.dart';
 import 'package:baka_music/features/local_music/local_workspace_shell.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
@@ -93,6 +95,8 @@ class Playlists extends Fake implements LocalLibraryService {
 
   final titles = <String, String>{};
   final members = <String>{'a', 'b'};
+  final addedTracks = <(String, List<({String trackId, String assetId})>)>[];
+  Completer<void>? addPending;
   final changes = <(String, String, bool)>[];
   final moves = <(String, String, String, bool)>[];
   @override
@@ -189,6 +193,40 @@ class Playlists extends Fake implements LocalLibraryService {
       members.remove(assetId);
     }
   }
+
+  @override
+  Future<int> addPlaylistTracks(
+    String id,
+    List<({String trackId, String assetId})> tracks,
+  ) async {
+    if (failing) throw StateError('private/path');
+    addedTracks.add((id, List.of(tracks)));
+    if (addPending != null) await addPending!.future;
+    members.addAll(tracks.map((track) => track.assetId));
+    LocalLibraryService.playlistsRevision.value++;
+    return tracks.length;
+  }
+
+  @override
+  Future<Map<String, dynamic>> browseIndex(Map<String, Object?> scope) async {
+    if (scope['favorites'] == true) throw StateError('use favorite paging');
+    return {
+      'entries': [
+        for (final id in ['a', 'b'])
+          {
+            'assetId': id,
+            'trackId': 'track-$id',
+            'sourceId': 's',
+            'title': 'Song $id',
+          },
+      ],
+      'sections': {'S': 0},
+    };
+  }
+
+  @override
+  Future<List<LocalMetadataEntry>> metadataByIds(List<String> ids) async =>
+      ids.map((id) => LocalMetadataEntry.fromJson(trackJson(id))).toList();
 
   @override
   Future<List<LocalPlaylistEntry>> playlistPage(
@@ -374,18 +412,20 @@ Future<void> tapText(WidgetTester tester, String text) async {
     }
   }
   if (text == '打开歌单') {
-    if (find.byTooltip('歌单选项').evaluate().isEmpty) {
+    final menu = find.byTooltip('歌单选项');
+    if (menu.evaluate().isEmpty) {
       await tester.scrollUntilVisible(
-        find.byTooltip('歌单选项'),
+        menu,
         150,
         scrollable: find.byType(Scrollable).first,
       );
     }
-    await tester.ensureVisible(find.byTooltip('歌单选项').last);
+    await tester.ensureVisible(menu.last);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('歌单选项').last);
+    final playlist = find.byType(LibraryPlaylistCard).last;
+    await tester.ensureVisible(playlist);
     await tester.pumpAndSettle();
-    await tester.tap(find.text(text).last);
+    await tester.tap(playlist);
     await tester.pumpAndSettle();
     return;
   }
@@ -1037,7 +1077,178 @@ void main() {
     },
   );
 
+  testWidgets('playlist detail refresh action displays its refresh icon', (
+    tester,
+  ) async {
+    final library = Playlists()..titles['p'] = 'Evening';
+    await tester.pumpWidget(
+      host(
+        LocalPlaylistsPage(
+          library: library,
+          initialPlaylist: await library.playlist('p'),
+          onPlay: (_) async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('刷新'), findsOneWidget);
+    expect(find.byIcon(Icons.refresh_rounded), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('library playlist menu opens multi-select add songs picker', (
+    tester,
+  ) async {
+    final library = Playlists()
+      ..titles['p'] = 'Evening'
+      ..members.clear()
+      ..addPending = Completer<void>();
+    await tester.pumpWidget(
+      host(
+        LocalPlaylistsPage(root: true, library: library, onPlay: (_) async {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('歌单选项'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('歌单选项'));
+    await tester.pumpAndSettle();
+    expect(find.text('打开歌单'), findsNothing);
+    await tester.tap(find.text('添加歌曲'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LocalPlaylistTrackPicker), findsOneWidget);
+    final first = find.byKey(const ValueKey('local-track-track-a'));
+    final second = find.byKey(const ValueKey('local-track-track-b'));
+    await tester.tap(first);
+    await tester.tap(second);
+    await tester.pumpAndSettle();
+    expect(find.text('已选 2 首，最多 1000 首'), findsOneWidget);
+    await tester.tap(find.text('添加到“Evening”'));
+    await tester.pump();
+    expect(find.byType(Checkbox), findsNWidgets(2));
+    expect(
+      tester.widgetList<Checkbox>(find.byType(Checkbox)).every((c) => c.value!),
+      isTrue,
+    );
+    await tester.tap(first);
+    await tester.tap(find.text('添加到“Evening”'));
+    await tester.pump();
+    expect(find.text('已选 2 首，最多 1000 首'), findsOneWidget);
+    expect(library.addedTracks, hasLength(1));
+    library.addPending!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LocalPlaylistTrackPicker), findsNothing);
+    expect(library.addedTracks, hasLength(1));
+    expect(library.addedTracks.single.$1, 'p');
+    expect(library.addedTracks.single.$2, [
+      (trackId: 'track-a', assetId: 'a'),
+      (trackId: 'track-b', assetId: 'b'),
+    ]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('batch add completion during back keeps the origin route', (
+    tester,
+  ) async {
+    final library = Playlists()
+      ..titles['p'] = 'Evening'
+      ..addPending = Completer<void>();
+    final playlist = await library.playlist('p');
+    await tester.pumpWidget(
+      host(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push<int>(
+              AdaptivePageRoute<int>(
+                builder: (_) => LocalPlaylistTrackPicker(
+                  library: library,
+                  playlist: playlist,
+                ),
+              ),
+            ),
+            child: const Text('Origin'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Origin'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('local-track-track-a')));
+    await tester.pump();
+    await tester.tap(find.text('添加到“Evening”'));
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    library.addPending!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(LocalPlaylistTrackPicker), findsNothing);
+    expect(find.text('Origin'), findsOneWidget);
+    expect(library.addedTracks, hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
   for (final language in ['en', 'zh-Hant']) {
+    testWidgets(
+      'batch track picker keeps selection after failure in $language',
+      (tester) async {
+        activeLanguage = language;
+        addTearDown(() => activeLanguage = 'zh-Hans');
+        final english = language == 'en';
+        final library = Playlists()..titles['p'] = 'Evening';
+        final playlist = await library.playlist('p');
+        await tester.pumpWidget(
+          host(
+            Builder(
+              builder: (context) => TextButton(
+                onPressed: () => Navigator.of(context).push<int>(
+                  AdaptivePageRoute<int>(
+                    builder: (_) => LocalPlaylistTrackPicker(
+                      library: library,
+                      playlist: playlist,
+                    ),
+                  ),
+                ),
+                child: const Text('Origin'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Origin'));
+        await tester.pumpAndSettle();
+        expect(find.text(english ? 'Add songs' : '新增歌曲'), findsWidgets);
+        await tester.tap(find.byKey(const ValueKey('local-track-track-a')));
+        await tester.pumpAndSettle();
+        final action = find.text(english ? 'Add to “Evening”' : '新增至「Evening」');
+        library.failing = true;
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            english ? 'Could not add songs. Try again.' : '新增歌曲失敗，請重試。',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            english ? 'Selected 1 (up to 1,000)' : '已選取 1 首，最多 1,000 首',
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('private/path'), findsNothing);
+        library.failing = false;
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(find.byType(LocalPlaylistTrackPicker), findsNothing);
+        expect(library.addedTracks.single.$2, [
+          (trackId: 'track-a', assetId: 'a'),
+        ]);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets(
       'create and add playlist translates controls but preserves its name in $language',
       (tester) async {

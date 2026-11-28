@@ -1,0 +1,13 @@
+{
+  "id": "fix-local-playlist-actions",
+  "title": "Fix local playlist refresh icon and add batch song selection from playlist actions",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "No further implementation; validation and local review recorded in review.md",
+  "createdAt": "2026-11-28T21:57:34.315314+08:00",
+  "branch": "main",
+  "completedAt": "2026-11-28T14:46:04.7611889+00:00"
+}
