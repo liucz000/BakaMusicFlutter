@@ -1,0 +1,14 @@
+{
+  "id": "rename-resolver-plugins",
+  "title": "通用解析插件命名与 LX/Baka 插件图标",
+  "status": "completed",
+  "complexity": "L+",
+  "risk": "medium",
+  "domain": "plugins",
+  "currentPhase": "completed",
+  "nextAction": "Archived; no required implementation work remains",
+  "createdAt": "2026-11-28T12:53:09Z",
+  "branch": "main",
+  "completedAt": "2026-11-28T13:50:05.402074+00:00",
+  "implementationCommit": "351e047e1180685709be993b99d1f6a264ad5425"
+}
