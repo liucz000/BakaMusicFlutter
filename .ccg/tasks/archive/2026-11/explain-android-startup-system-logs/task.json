@@ -1,0 +1,12 @@
+{
+  "id": "explain-android-startup-system-logs",
+  "title": "Explain remaining Android startup system logs",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "android",
+  "currentPhase": "completed",
+  "nextAction": "No product code change requested",
+  "createdAt": "2026-11-28T20:05:17.137915+00:00",
+  "branch": "main"
+}
