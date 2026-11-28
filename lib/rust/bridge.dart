@@ -1606,11 +1606,22 @@ class RustBridge {
       pluginFor(track.providerId)?.capabilities.contains('comments.list') ??
       false;
 
-  Future<MusicCommentPage> getMusicComments(Track track, String? cursor) async {
+  Future<MusicCommentPage> getMusicComments(
+    Track track,
+    String? cursor,
+    MusicCommentSort sort, {
+    Map<String, dynamic>? replyContext,
+  }) async {
     final result = await callProviderCapability(
       track.providerId,
       'comments.list',
-      {'entity': track.toPluginJson(), 'cursor': cursor, 'limit': 30},
+      {
+        'entity': track.toPluginJson(),
+        'cursor': cursor,
+        'limit': 30,
+        'sort': sort.name,
+        if (replyContext != null) 'replyContext': replyContext,
+      },
     ).timeout(const Duration(seconds: 30));
     final json = result as Map;
     return MusicCommentPage(

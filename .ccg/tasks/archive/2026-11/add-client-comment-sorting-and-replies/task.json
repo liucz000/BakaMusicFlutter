@@ -1,0 +1,12 @@
+{
+  "id": "add-client-comment-sorting-and-replies",
+  "title": "Add hottest/newest comment tabs and complete folded reply rendering",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "flutter-rust",
+  "currentPhase": "completed",
+  "nextAction": "Archived with the atomic client comment implementation commit",
+  "createdAt": "2026-11-28T09:46:43.1027310Z",
+  "branch": "main"
+}

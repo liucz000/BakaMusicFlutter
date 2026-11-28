@@ -1,3 +1,5 @@
+enum MusicCommentSort { hot, latest }
+
 class MusicComment {
   MusicComment.fromJson(Map<String, dynamic> json)
     : id = json['id'] as String,
@@ -7,6 +9,15 @@ class MusicComment {
       likes = json['like'] as int?,
       createdAt = json['createAt'] as int?,
       location = json['location'] as String,
+      replyCount = json['replyCount'] as int?,
+      replyContext = json['replyContext'] == null
+          ? null
+          : Map<String, dynamic>.from(json['replyContext'] as Map),
+      quote = json['quote'] == null
+          ? null
+          : MusicComment.fromJson(
+              Map<String, dynamic>.from(json['quote'] as Map),
+            ),
       replies = (json['replies'] as List)
           .map(
             (v) => MusicComment.fromJson(Map<String, dynamic>.from(v as Map)),
@@ -15,6 +26,9 @@ class MusicComment {
 
   final String id, author, avatar, content, location;
   final int? likes, createdAt;
+  final int? replyCount;
+  final Map<String, dynamic>? replyContext;
+  final MusicComment? quote;
   final List<MusicComment> replies;
 }
 

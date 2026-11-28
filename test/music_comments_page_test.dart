@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/data/model/music_comment.dart';
 import 'package:baka_music/features/comments/music_comments_page.dart';
+import 'package:baka_music/widgets/track_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -8,6 +11,9 @@ MusicComment comment(
   String id,
   String content, {
   List<Map<String, dynamic>> replies = const [],
+  int? replyCount,
+  Map<String, dynamic>? replyContext,
+  Map<String, dynamic>? quote,
 }) => MusicComment.fromJson({
   'id': id,
   'nickName': 'Listener',
@@ -17,6 +23,9 @@ MusicComment comment(
   'createAt': null,
   'location': '',
   'replies': replies,
+  'replyCount': replyCount,
+  'replyContext': replyContext,
+  'quote': quote,
 });
 
 void main() {
@@ -32,7 +41,7 @@ void main() {
         MaterialApp(
           home: MusicCommentsPage(
             track: track,
-            loader: (_, page) async {
+            loader: (_, page, _, {replyContext}) async {
               calls.add(page);
               if (page == 'second' && failPage) {
                 failPage = false;
@@ -82,7 +91,8 @@ void main() {
       MaterialApp(
         home: MusicCommentsPage(
           track: track,
-          loader: (_, _) async => const MusicCommentPage([], null),
+          loader: (_, _, _, {replyContext}) async =>
+              const MusicCommentPage([], null),
         ),
       ),
     );
@@ -97,7 +107,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('当前歌曲的插件暂不支持评论'), findsOneWidget);
+    expect(find.text('这首歌暂时无法查看评论'), findsOneWidget);
   });
 
   testWidgets('replies expand without overflow on a narrow screen', (
@@ -111,7 +121,7 @@ void main() {
       MaterialApp(
         home: MusicCommentsPage(
           track: track,
-          loader: (_, _) async => MusicCommentPage([
+          loader: (_, _, _, {replyContext}) async => MusicCommentPage([
             comment(
               '1',
               'First',
@@ -164,7 +174,7 @@ void main() {
                 title: 'Long song title / 很长的歌曲名称',
                 artists: ['A long artist name'],
               ),
-              loader: (_, page) async {
+              loader: (_, page, _, {replyContext}) async {
                 calls.add(page);
                 return page == null
                     ? MusicCommentPage([
@@ -236,4 +246,456 @@ void main() {
       },
     );
   }
+
+  testWidgets('hot is default; sorting resets rows, ids and cursors', (
+    tester,
+  ) async {
+    final calls = <(MusicCommentSort, String?)>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MusicCommentsPage(
+          track: track,
+          loader: (_, cursor, sort, {replyContext}) async {
+            calls.add((sort, cursor));
+            if (sort == MusicCommentSort.latest) {
+              return MusicCommentPage([comment('same', 'Newest')], 'new-page');
+            }
+            return cursor == null
+                ? MusicCommentPage([comment('same', 'Hottest')], 'hot-page')
+                : MusicCommentPage([comment('more-hot', 'More hot')], null);
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, [(MusicCommentSort.hot, null)]);
+    expect(
+      tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '最热')).selected,
+      isTrue,
+    );
+    await tester.tap(find.text('加载更多'));
+    await tester.pumpAndSettle();
+    expect(calls.last, (MusicCommentSort.hot, 'hot-page'));
+    await tester.ensureVisible(find.text('最新'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('最新'));
+    await tester.pumpAndSettle();
+    expect(calls.last, (MusicCommentSort.latest, null));
+    expect(find.text('Hottest'), findsNothing);
+    expect(find.text('More hot'), findsNothing);
+    expect(find.text('Newest'), findsOneWidget);
+    await tester.tap(find.byTooltip('刷新评论'));
+    await tester.pumpAndSettle();
+    expect(calls.last, (MusicCommentSort.latest, null));
+    await tester.tap(find.text('最热'));
+    await tester.pumpAndSettle();
+    expect(calls.last, (MusicCommentSort.hot, null));
+    expect(find.text('Hottest'), findsOneWidget);
+    expect(find.text('Newest'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final staleFails in [false, true]) {
+    for (final staleFirst in [false, true]) {
+      testWidgets('sort isolates stale ${staleFails ? 'error' : 'result'} '
+          '${staleFirst ? 'before' : 'after'} active completion', (
+        tester,
+      ) async {
+        final hot = Completer<MusicCommentPage>();
+        final latest = Completer<MusicCommentPage>();
+        final calls = <(MusicCommentSort, String?)>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MusicCommentsPage(
+              track: track,
+              loader: (_, cursor, sort, {replyContext}) {
+                calls.add((sort, cursor));
+                return sort == MusicCommentSort.hot
+                    ? hot.future
+                    : latest.future;
+              },
+            ),
+          ),
+        );
+        await tester.tap(find.text('最新'));
+        await tester.pump();
+        void finishStale() {
+          if (staleFails) {
+            hot.completeError(StateError('private-provider-diagnostic'));
+          } else {
+            hot.complete(MusicCommentPage([comment('hot', 'Stale hot')], null));
+          }
+        }
+
+        if (staleFirst) {
+          finishStale();
+          await tester.pump();
+          expect(find.byType(CircularProgressIndicator), findsOneWidget);
+          expect(
+            tester
+                .widget<IconButton>(
+                  find.byWidgetPredicate(
+                    (widget) =>
+                        widget is IconButton && widget.tooltip == '刷新评论',
+                  ),
+                )
+                .onPressed,
+            isNull,
+          );
+        }
+        latest.complete(
+          MusicCommentPage([comment('latest', 'Active latest')], null),
+        );
+        await tester.pumpAndSettle();
+        if (!staleFirst) {
+          finishStale();
+          await tester.pumpAndSettle();
+        }
+        expect(calls, [
+          (MusicCommentSort.hot, null),
+          (MusicCommentSort.latest, null),
+        ]);
+        expect(find.text('Active latest'), findsOneWidget);
+        expect(find.text('Stale hot'), findsNothing);
+        expect(find.text('评论加载失败'), findsNothing);
+        expect(
+          find.textContaining('private-provider-diagnostic'),
+          findsNothing,
+        );
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets('all replies expand with their own avatar and person fallback', (
+    tester,
+  ) async {
+    final replies = [
+      for (var i = 0; i < 3; i++)
+        {
+          'id': 'reply-$i',
+          'nickName': 'Reply author $i',
+          'avatar': i == 0 ? '' : 'invalid:avatar-$i',
+          'comment': 'Reply body $i',
+          'like': null,
+          'createAt': null,
+          'location': '',
+          'replies': [],
+        },
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MusicCommentsPage(
+          track: track,
+          loader: (_, _, _, {replyContext}) async => MusicCommentPage([
+            comment('root', 'Root body', replies: replies),
+          ], null),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Reply body 0'), findsNothing);
+    await tester.tap(find.text('3 条回复'));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      expect(find.text('Reply author $i'), findsOneWidget);
+      expect(find.text('Reply body $i'), findsOneWidget);
+    }
+    for (var i = 1; i < 3; i++) {
+      final artwork = find.byWidgetPredicate(
+        (widget) => widget is TrackArtwork && widget.url == 'invalid:avatar-$i',
+      );
+      expect(artwork, findsOneWidget);
+      expect(
+        find.descendant(
+          of: artwork,
+          matching: find.byIcon(Icons.person_outline_rounded),
+        ),
+        findsOneWidget,
+      );
+    }
+    expect(find.byIcon(Icons.person_outline_rounded), findsNWidgets(4));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('long comments fold and expand without changing content', (
+    tester,
+  ) async {
+    final body = List.generate(12, (i) => 'Line $i — listener text').join('\n');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MusicCommentsPage(
+          track: track,
+          loader: (_, _, _, {replyContext}) async =>
+              MusicCommentPage([comment('long', body)], null),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('展开全文'), findsOneWidget);
+    await tester.tap(find.text('展开全文'));
+    await tester.pumpAndSettle();
+    expect(find.text(body), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(find.text('收起全文').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('收起全文'));
+    await tester.pumpAndSettle();
+    expect(find.text('展开全文'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('load errors offer retry without provider diagnostics', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MusicCommentsPage(
+          track: track,
+          loader: (_, _, _, {replyContext}) async =>
+              throw StateError('private-provider-diagnostic'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('评论加载失败'), findsOneWidget);
+    expect(find.textContaining('private-provider-diagnostic'), findsNothing);
+    expect(find.text('请检查网络连接后重试'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+  });
+
+  testWidgets(
+    'reply threads load on demand, retry, paginate and retain folds',
+    (tester) async {
+      final calls = <(MusicCommentSort, String?, Map<String, dynamic>?)>[];
+      var failFirst = true;
+      var failMore = true;
+      Map<String, dynamic> reply(String id, String body) => {
+        'id': id,
+        'nickName': 'Author $id',
+        'avatar': '',
+        'comment': body,
+        'like': null,
+        'createAt': null,
+        'location': '',
+        'replies': [],
+      };
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MusicCommentsPage(
+            track: track,
+            loader: (_, cursor, sort, {replyContext}) async {
+              calls.add((sort, cursor, replyContext));
+              if (replyContext == null) {
+                return MusicCommentPage([
+                  comment(
+                    'thread',
+                    'Root',
+                    replies: [reply('a', 'Preview')],
+                    replyCount: 4,
+                    replyContext: {'thread': 'opaque'},
+                  ),
+                ], null);
+              }
+              if (cursor == null && failFirst) {
+                failFirst = false;
+                throw StateError('thread-diagnostic');
+              }
+              if (cursor == 'more' && failMore) {
+                failMore = false;
+                throw StateError('thread-diagnostic');
+              }
+              return cursor == null
+                  ? MusicCommentPage([
+                      MusicComment.fromJson(reply('a', 'Fresh A')),
+                      MusicComment.fromJson(reply('b', 'Fresh B')),
+                    ], 'more')
+                  : MusicCommentPage([
+                      MusicComment.fromJson(reply('b', 'Duplicate B')),
+                      MusicComment.fromJson(reply('c', 'Fresh C')),
+                      MusicComment.fromJson(reply('d', 'Fresh D')),
+                    ], null);
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(calls, [(MusicCommentSort.hot, null, null)]);
+      await tester.tap(find.text('4 条回复'));
+      await tester.pumpAndSettle();
+      expect(find.text('Preview'), findsOneWidget);
+      expect(find.text('回复加载失败'), findsOneWidget);
+      expect(find.textContaining('thread-diagnostic'), findsNothing);
+      await tester.ensureVisible(find.text('重试'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(find.text('Preview'), findsNothing);
+      expect(find.text('Fresh A'), findsOneWidget);
+      expect(find.text('Fresh B'), findsOneWidget);
+      expect(calls.last.$1, MusicCommentSort.hot);
+      expect(calls.last.$2, isNull);
+      expect(calls.last.$3, {'thread': 'opaque'});
+      await tester.ensureVisible(find.text('4 条回复'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('4 条回复'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fresh A'), findsNothing);
+      await tester.tap(find.text('4 条回复'));
+      await tester.pumpAndSettle();
+      expect(calls.length, 3);
+      expect(find.text('Fresh A'), findsOneWidget);
+      await tester.ensureVisible(find.text('加载更多回复'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('加载更多回复'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fresh B'), findsOneWidget);
+      await tester.ensureVisible(find.text('重试'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      for (final id in ['A', 'B', 'C', 'D']) {
+        expect(find.text('Fresh $id'), findsOneWidget);
+      }
+      expect(find.text('Duplicate B'), findsNothing);
+      expect(calls.map((call) => call.$2), [null, null, null, 'more', 'more']);
+      expect(find.text('加载更多回复'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final staleFails in [false, true]) {
+    testWidgets(
+      'retired reply ${staleFails ? 'failure' : 'success'} cannot cross sort tabs',
+      (tester) async {
+        final thread = Completer<MusicCommentPage>();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MusicCommentsPage(
+              track: track,
+              loader: (_, cursor, sort, {replyContext}) async {
+                if (replyContext != null) return thread.future;
+                return MusicCommentPage([
+                  comment(
+                    'same-root',
+                    sort == MusicCommentSort.hot ? 'Hot root' : 'Latest root',
+                    replyContext: {'thread': 'opaque'},
+                  ),
+                ], null);
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('查看回复'));
+        await tester.pump();
+        await tester.ensureVisible(find.text('最新'));
+        await tester.pump();
+        await tester.tap(find.text('最新'));
+        await tester.pumpAndSettle();
+        if (staleFails) {
+          thread.completeError(StateError('retired-thread-diagnostic'));
+        } else {
+          thread.complete(
+            MusicCommentPage([comment('old-reply', 'Old reply')], null),
+          );
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('Latest root'), findsOneWidget);
+        expect(find.text('Hot root'), findsNothing);
+        expect(find.text('Old reply'), findsNothing);
+        expect(find.text('回复加载失败'), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('quoted parent is separate from available reply count', (
+    tester,
+  ) async {
+    Map<String, dynamic> item(String id, String body) => {
+      'id': id,
+      'nickName': 'Author $id',
+      'avatar': '',
+      'comment': body,
+      'like': null,
+      'createAt': null,
+      'location': '',
+      'replies': [],
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MusicCommentsPage(
+          track: track,
+          loader: (_, _, _, {replyContext}) async => MusicCommentPage([
+            comment(
+              'root',
+              'Child comment',
+              replies: [item('reply', 'Real preview')],
+              replyCount: 30,
+              quote: item('parent', 'Parent quotation'),
+            ),
+          ], null),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('引用评论'), findsOneWidget);
+    expect(find.text('Parent quotation'), findsOneWidget);
+    expect(find.text('1 条回复'), findsOneWidget);
+    expect(find.text('30 条回复'), findsNothing);
+    await tester.tap(find.text('1 条回复'));
+    await tester.pumpAndSettle();
+    expect(find.text('Real preview'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('nested replies retain readable width with large text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Map<String, dynamic> item(String id, List<Map<String, dynamic>> replies) =>
+        {
+          'id': id,
+          'nickName': 'Author $id',
+          'avatar': '',
+          'comment': 'Body $id',
+          'like': null,
+          'createAt': null,
+          'location': '',
+          'replies': replies,
+        };
+    var branch = item('leaf', []);
+    for (var i = 0; i < 6; i++) {
+      branch = item('level-$i', [branch]);
+    }
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: MusicCommentsPage(
+          track: track,
+          loader: (_, _, _, {replyContext}) async =>
+              MusicCommentPage([MusicComment.fromJson(branch)], null),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 6; i++) {
+      final toggle = find.text('1 条回复').last;
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Body leaf'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
