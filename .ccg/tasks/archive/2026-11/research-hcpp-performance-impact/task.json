@@ -1,0 +1,12 @@
+{
+  "status": "completed",
+  "id": "research-hcpp-performance-impact",
+  "branch": "main",
+  "title": "Investigate actual HCPP activation, performance and release callback impact",
+  "complexity": "M",
+  "domain": "android",
+  "risk": "medium",
+  "nextAction": "Archived findings; implementation tracked by fix-hcpp-buffer-release",
+  "currentPhase": "completed",
+  "createdAt": "2026-11-28T20:29:22.3927719Z"
+}
