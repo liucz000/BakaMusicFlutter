@@ -1,0 +1,12 @@
+{
+  "id": "restore-stable-flutter-hcpp-off",
+  "title": "Restore stable Flutter SDK and HCPP-disabled device build",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "android",
+  "currentPhase": "completed",
+  "nextAction": "Push restored stable/HCPP-off configuration as explicitly requested",
+  "createdAt": "2026-11-28T20:24:36.534802+00:00",
+  "branch": "main"
+}
