@@ -1,0 +1,13 @@
+{
+  "id": "fix-lyric-search-provider-comments",
+  "title": "Repair lyric search and deliver hot/latest comments with complete reply presentation",
+  "status": "completed",
+  "complexity": "L+",
+  "risk": "high",
+  "domain": "flutter-plugin",
+  "currentPhase": "completed",
+  "nextAction": "Ready for source delivery; no further validation scheduled. Release/deployment remains separate; documented Soda/JOOX/Apple limits remain.",
+  "createdAt": "2026-11-28T09:19:31.483390+00:00",
+  "branch": "main",
+  "completedAt": "2026-11-28T10:12:08.914700+00:00"
+}

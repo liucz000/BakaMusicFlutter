@@ -170,3 +170,7 @@ Keep one flat canonical entity identity at durable boundaries. Collection SQL ow
 ## Download receipt retirement
 
 Treat the accepted native ledger checkpoint as the handoff from publication recovery to cleanup. Persist cleanup intent in the accepting transaction and delete files only after COMMIT; test a real deferred-COMMIT failure. Keep the final ownership proof until dependent deletions succeed. Tags/conversion invalidate byte fingerprints as cleanup authority. Explicit discard requires drained writers and generation fencing; Flutter must not bypass a native decision to preserve an ambiguous proof.
+
+## Comment sorting and reply threads
+
+Keep comments.list as the shared operation with canonical hot|latest sorting, default hot, and opaque object replyContext. Bind pagination to the entity, normalized sort, limit and thread context. Generic normalization and context bounds belong in Rust; Flutter owns rendering and folding. Treat quoted parents, inline reply previews, upstream reply counts and independently paginated threads as different data. Preserve every reply author/avatar and never claim an incomplete preview is a complete thread. Missing thread metadata must not invalidate otherwise usable root comments. Preserve provider-family identity and never forward catalog authentication into unrelated comment gateways.
