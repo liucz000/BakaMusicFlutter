@@ -1,0 +1,14 @@
+{
+  "id": "unify-plugin-source-display-names",
+  "title": "统一全项目插件来源显示名称，修复作者页和榜单页泄漏 sourceId",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived after validated application commit",
+  "createdAt": "2026-11-28T06:24:29.9935611Z",
+  "branch": "main",
+  "completedAt": "2026-11-28T06:58:57.907445+00:00",
+  "applicationCommit": "91b0df5"
+}
