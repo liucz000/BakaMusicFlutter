@@ -11,8 +11,23 @@ pub(super) async fn resolve(
     request: &Value,
     budget: Duration,
 ) -> Result<(Value, Arc<RegisteredPlugin>, Value), String> {
+    // A deferred LX host must finish its observed inited handshake before it is
+    // ready. Keep that one-time budget separate from ordinary media resolution.
+    let target_id = bindings
+        .iter()
+        .find(|b| b.provider_id() == provider_id)
+        .map(|b| b.resolver_id())
+        .unwrap_or(provider_id);
+    let total_budget = if hosts.get(target_id).is_some_and(|target| {
+        target.metadata["manifest"]["conversion"]["format"] == "lx-to-v2"
+            && target.state()["state"] == "pending"
+    }) {
+        budget + Duration::from_secs(70)
+    } else {
+        budget
+    };
     tokio::time::timeout(
-        budget,
+        total_budget,
         resolve_inner(
             engine,
             hosts,
@@ -108,9 +123,16 @@ async fn resolve_inner(
     } else {
         provider.clone()
     };
+    let initialization_started = std::time::Instant::now();
     let host = target.get(engine.rt.clone()).await?;
+    let initialization_elapsed =
+        if target.metadata["manifest"]["conversion"]["format"] == "lx-to-v2" {
+            initialization_started.elapsed()
+        } else {
+            Duration::ZERO
+        };
     let result = tokio::time::timeout(
-        budget.saturating_sub(started.elapsed()),
+        budget.saturating_sub(started.elapsed().saturating_sub(initialization_elapsed)),
         host.call_entry(capability, &[named.clone()]),
     )
     .await

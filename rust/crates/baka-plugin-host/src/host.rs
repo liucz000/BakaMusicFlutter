@@ -429,6 +429,19 @@ impl PluginHost {
         name: &str,
         args: &[serde_json::Value],
     ) -> Result<serde_json::Value> {
+        self.call_entry_with_budget(name, args, std::time::Duration::from_secs(30))
+            .await
+    }
+
+    /// Native callers can allow a longer bounded initialization operation.
+    /// This does not expose deadline control to JavaScript or change call-scope
+    /// cancellation, workspace admission, or the default entry-point budget.
+    pub async fn call_entry_with_budget(
+        &self,
+        name: &str,
+        args: &[serde_json::Value],
+        budget: std::time::Duration,
+    ) -> Result<serde_json::Value> {
         if self.inspect {
             return Err(BakaError::js(
                 self.id.as_str(),
@@ -453,7 +466,7 @@ impl PluginHost {
         }
         let call = self.v2.prepare(name, args, self.id.as_str())?;
         let result = self
-            .run(self.call_entry_inner(name, std::slice::from_ref(&call.request)))
+            .run(self.call_entry_inner(name, std::slice::from_ref(&call.request), budget))
             .await?;
         self.v2.finish(call, result, self.id.as_str())
     }
@@ -462,8 +475,10 @@ impl PluginHost {
         &self,
         name: &str,
         args: &[serde_json::Value],
+        budget: std::time::Duration,
     ) -> Result<serde_json::Value> {
-        self.reset_deadline();
+        *self.deadline.lock().unwrap_or_else(|p| p.into_inner()) =
+            std::time::Instant::now() + budget;
         let id = self.id.clone();
         let name_for_err = name.to_string();
         let name_json = serde_json::to_string(name)?;

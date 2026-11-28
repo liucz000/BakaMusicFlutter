@@ -227,14 +227,16 @@ pub(super) async fn convert(
     if !variables.is_object() {
         return Err("LX variables must be an object".into());
     }
-    let result = tokio::time::timeout(Duration::from_secs(12), async {
+    // Match the adapter's 65s initialization budget, including LX's maximum
+    // 60s HTTP timeout and its callback/microtask completion.
+    let result = tokio::time::timeout(Duration::from_secs(70), async {
         host.eval(&format!("globalThis.env={variables};for(const k of ['debug','log','info','warn','error'])console[k]=()=>{{}};"))
             .await
             .map_err(|e| e.to_string())?;
         host.load_v2_script(&source)
             .await
             .map_err(|e| e.to_string())?;
-        host.call_entry("media.resolve", &[json!({"__bakaLxInitialize":true})])
+        host.call_entry_with_budget("media.resolve", &[json!({"__bakaLxInitialize":true})], Duration::from_secs(70))
             .await
             .map_err(|e| e.to_string())
     })
@@ -661,6 +663,181 @@ setTimeout(()=>lx.send('inited',{sources:{tx:{actions:['musicUrl'],qualitys:['12
             }
         }
     }
+    #[tokio::test]
+    async fn mobile_environment_console_and_nested_encrypted_results_survive_playback() {
+        let original = r#"
+const {env,version,utils}=lx;
+if(env!=='mobile'||version!=='2.0.0')throw Error('LX environment mismatch');
+if(!Object.isFrozen(utils)||!Object.isFrozen(utils.crypto))throw Error('LX utils mutable');
+const cycle={};cycle.self=cycle;
+for(const name of ['log','info','debug','warn','error','trace','dir','dirxml','table','group','groupCollapsed','groupEnd','clear','profile','profileEnd','timeStamp'])console[name](cycle);
+console.assert(false,cycle);console.count();console.countReset();console.time();console.timeLog();console.timeEnd();
+(async()=>{
+ let rejected=false;await lx.on('unsupported',()=>{}).catch(()=>{rejected=true;});
+ if(!rejected)throw Error('on must reject');
+ await lx.on('request',()=>({data:{url:'https://fixture.invalid/encrypted',type:'flac'},extra:{eKey:'0123456789abcdef0123456789abcdef'},format:'mflac'}));
+ await lx.send('inited',{sources:{tx:{type:'music',actions:['musicUrl'],qualitys:['flac']}}});
+})();
+"#;
+        let converted = convert(
+            &json!({"source":original,"id":"mobile-contract"}),
+            Default::default(),
+        )
+        .await
+        .unwrap();
+        let host = PluginHost::new(converted["id"].as_str().unwrap())
+            .await
+            .unwrap();
+        host.load_v2_script(converted["source"].as_str().unwrap())
+            .await
+            .unwrap();
+        for _ in 0..2 {
+            let result = host.call_entry("media.resolve", &[json!({"quality":"flac","context":{"protocol":"lx","source":"tx","musicInfo":{}}})]).await.unwrap();
+            assert_eq!(result["url"], "https://fixture.invalid/encrypted");
+            assert_eq!(result["ekey"], "0123456789abcdef0123456789abcdef");
+            assert_eq!(result["format"], "mflac");
+            assert_eq!(result["extra"]["quality"], "flac");
+        }
+        host.shutdown();
+    }
+
+    #[tokio::test]
+    async fn deferred_lx_startup_does_not_extend_or_consume_media_budget() {
+        // Run the blocking production loader outside this async test runtime.
+        tokio::task::spawn_blocking(|| {
+            use crate::{PendingPlugin, load_pending, lazy_plugin::RegisteredPlugin};
+            use std::{collections::HashMap, ffi::CString};
+            let empty=CString::new("{}").unwrap();
+            let engine=unsafe {crate::baka_engine_new(empty.as_ptr())};
+            assert!(!engine.is_null());
+            let native=unsafe {&*engine};
+            for media_delay in [0,250] {
+                let owner=Arc::new(crate::plugin_lifecycle::Owner::default());
+                let make=|id:&str,source:String| PendingPlugin {
+                    registry:owner.clone(),lease:None,network:Default::default(),
+                    id:id.into(),source,src_url:"".into(),variables:"{}".into(),storage_root:None,snapshot:None,
+                };
+                let provider=make("cc.baka.qq","// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'cc.baka.qq',sourceId:'qq.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:['media.prepare']},handlers:{media:{prepare:()=>({protocol:'lx',source:'tx',musicInfo:{}})}}};".into());
+                let original=format!("lx.on('request',()=>new Promise(r=>setTimeout(()=>r('https://fixture.invalid/media'),{media_delay})));setTimeout(()=>lx.send('inited',{{sources:{{tx:{{type:'music',actions:['musicUrl'],qualitys:['128k']}}}}}}),200);");
+                let (source,manifest)=generated(&json!({"source":original,"id":"deferred-budget"}),vec!["qq.v1".into()],vec!["128k".into()]).unwrap();
+                let resolver=make(manifest["id"].as_str().unwrap(),source);
+                let loaded=load_pending(&native.rt,&resolver,false).unwrap();
+                let deferred=RegisteredPlugin::deferred(resolver,loaded.metadata,owner.capture().unwrap());
+                let mut hosts=HashMap::new();
+                hosts.insert(provider.id.clone(),load_pending(&native.rt,&provider,false).unwrap().host);
+                hosts.insert(manifest["id"].as_str().unwrap().into(),deferred.clone());
+                let bindings: Vec<baka_core::plugin_contract::ResolverBinding>=serde_json::from_value(json!([{"providerId":"cc.baka.qq","resolverId":manifest["id"]}])).unwrap();
+                assert_eq!(deferred.state()["state"],"pending");
+                let result=native.rt.block_on(crate::plugin_media::resolve(native,&hosts,&bindings,"cc.baka.qq","media.resolve",&json!({"quality":"128k"}),Duration::from_millis(100)));
+                if media_delay==0 {assert_eq!(result.unwrap().0["url"],"https://fixture.invalid/media");}
+                else {assert!(result.err().unwrap().contains("media.resolve timed out"));}
+            }
+            unsafe {crate::baka_engine_free(engine)};
+        }).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn production_lx_loader_waits_for_startup_beyond_default_js_deadline() {
+        use axum::{Router, routing::get};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = Router::new().route(
+            "/update",
+            get(|| async {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                "{}"
+            }),
+        );
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let original = format!(
+            r#"
+lx.on('request',()=> 'https://fixture.invalid/long-startup');
+lx.request('http://{address}/update',{{timeout:31000}},async(error)=>{{
+ if(!error)throw Error('expected update timeout');
+ await lx.send('inited',{{sources:{{tx:{{type:'music',actions:['musicUrl'],qualitys:['128k']}}}}}});
+}});
+"#
+        );
+        // Exercise the production loader, rather than only calling the adapter
+        // directly. The module is initially compiled without any startup I/O.
+        let (source, manifest) = generated(
+            &json!({"source":original,"id":"long-startup"}),
+            vec!["qq.v1".into()],
+            vec!["128k".into()],
+        )
+        .unwrap();
+        let result=tokio::time::timeout(Duration::from_secs(40),tokio::task::spawn_blocking(move || {
+            let rt=tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+            let owner=Arc::new(crate::plugin_lifecycle::Owner::default());
+            let host=crate::load_host(&rt,manifest["id"].as_str().unwrap(),&source,"","{}",Default::default(),&owner.capture().unwrap()).unwrap();
+            let result=rt.block_on(host.call_entry("media.resolve",&[json!({"quality":"128k","context":{"protocol":"lx","source":"tx","musicInfo":{}}})])).unwrap();
+            host.shutdown();
+            result
+        })).await.unwrap().unwrap();
+        assert_eq!(result["url"], "https://fixture.invalid/long-startup");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn stalled_update_check_reaches_inited_after_lx_default_http_timeout() {
+        // A real stalled socket exercises native HTTP + JS callback scheduling.
+        // 13s is LX's default and exceeds the old 10s inited deadline. Repeat in
+        // a fresh playback host: successful disposable import alone is not proof.
+        use axum::{Router, routing::get};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let seen = accepted.clone();
+        let app = Router::new().route(
+            "/update",
+            get(move || {
+                let seen = seen.clone();
+                async move {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    "{}"
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let original = format!(
+            r#"
+lx.on('request',()=> 'https://fixture.invalid/after-timeout');
+lx.request('http://{address}/update',{{}},async(error,response,body)=>{{
+ if(!error||response!==null||body!==null)throw Error('expected bounded update failure');
+ console.groupEnd();
+ await lx.send('inited',{{sources:{{tx:{{type:'music',actions:['musicUrl'],qualitys:['128k']}}}}}});
+}});
+"#
+        );
+        let converted = tokio::time::timeout(
+            Duration::from_secs(20),
+            convert(
+                &json!({"source":original,"id":"stalled-update"}),
+                Default::default(),
+            ),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let host = PluginHost::new(converted["id"].as_str().unwrap())
+            .await
+            .unwrap();
+        host.load_v2_script(converted["source"].as_str().unwrap())
+            .await
+            .unwrap();
+        let result=tokio::time::timeout(Duration::from_secs(20),host.call_entry("media.resolve",&[json!({"quality":"128k","context":{"protocol":"lx","source":"tx","musicInfo":{}}})])).await.unwrap().unwrap();
+        assert_eq!(result["url"], "https://fixture.invalid/after-timeout");
+        assert_eq!(accepted.load(Ordering::SeqCst), 2);
+        host.shutdown();
+        server.abort();
+    }
+
     #[tokio::test]
     async fn callback_http_and_binary_crypto_use_actual_v2_sdk() {
         use std::io::{Read, Write};

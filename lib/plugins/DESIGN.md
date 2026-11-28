@@ -1,5 +1,12 @@
 # Contract design
 
+2026-11-28: LX initialization and playback compatibility repairs are recorded in
+[the native parity matrix](../../docs/design/plugin-v2/LX_COMPATIBILITY.md).
+Production loading waits for observed `inited`; recognized historical generated
+wrappers receive the adapter fix without changing saved exports or identity.
+Mobile environment, bounded console methods, HTTP startup budgets and encrypted
+media responses have native regressions. API/product/device gaps remain explicit.
+
 2026-11-28: source presentation uses `pluginDisplayName`, resolving the current
 installed manifest, retained disabled metadata and saved installation name before
 a localized generic fallback. Package IDs and source protocols never become

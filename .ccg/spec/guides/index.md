@@ -1,5 +1,15 @@
 # Shared testing and performance conventions
 
+## LX initialization and generated compatibility packages
+
+LX startup HTTP deadlines, adapter inited watchdog, native JS interrupt budget
+and deferred media caller budget must agree; a 60s HTTP timeout cannot complete
+inside a 10s readiness or 30s native budget. Mark hosts ready only after observed
+inited. Verify disposable conversion and the production loader using real stalled
+sockets. Already-generated wrappers embed runtime code: refresh only recognized
+bundled hashes with validated literal export grammar, preserving original source
+and manifest exactly. Ordinary V2 must retain its lean globals and default budget.
+
 ## Await actual asynchronous completion
 
 Optimistic UI labels and switch values do not prove a native operation has saved.

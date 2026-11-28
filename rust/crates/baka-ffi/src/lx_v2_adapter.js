@@ -21,6 +21,25 @@ function createLegacyLxAdapter(original, info) {
       token.id=delay(tick,ms); return token;
     };
     const clearInterval=token=>{if(token){token.active=false;cancel(token.id);}};
+    // Console calls are diagnostics, including for scripts that use grouping or
+    // pass circular objects. They must never abort initialization/playback.
+    let logWindow=Date.now(), logCount=0;
+    const print=(level,args)=>{
+      const now=Date.now();if(now-logWindow>=1000){logWindow=now;logCount=0;}if(logCount++>=20)return;
+      try{sdk.log[level](args.map(value=>{
+        try{return typeof value==='string'?value:JSON.stringify(value)??String(value);}catch(_){return '[unprintable]';}
+      }).join(' ').slice(0,2000));}catch(_){}
+    };
+    const counters=new Map(), clocks=new Map();
+    const consoleApi={};
+    for(const [method,level] of Object.entries({log:'info',info:'info',debug:'debug',warn:'warn',error:'error',trace:'debug',dir:'info',dirxml:'info',table:'info',group:'info',groupCollapsed:'info'}))consoleApi[method]=(...args)=>print(level,args);
+    for(const method of ['groupEnd','clear','profile','profileEnd','timeStamp'])consoleApi[method]=()=>{};
+    consoleApi.assert=(condition,...args)=>{if(!condition)print('error',['Assertion failed:',...args]);};
+    consoleApi.count=(label='default')=>{label=String(label);const value=(counters.get(label)||0)+1;if(counters.size<256||counters.has(label))counters.set(label,value);print('info',[label+': '+value]);};
+    consoleApi.countReset=(label='default')=>{counters.delete(String(label));};
+    consoleApi.time=(label='default')=>{label=String(label);if(clocks.size<256&&!clocks.has(label))clocks.set(label,Date.now());};
+    consoleApi.timeLog=(label='default',...args)=>{label=String(label);if(clocks.has(label))print('info',[label+': '+(Date.now()-clocks.get(label))+' ms',...args]);};
+    consoleApi.timeEnd=(label='default')=>{consoleApi.timeLog(label);clocks.delete(String(label));};
     class Bytes extends Uint8Array {
       static from(value,encoding='utf8') {
         if(typeof value==='string') {
@@ -60,10 +79,11 @@ function createLegacyLxAdapter(original, info) {
       while(exponent>0n){if(exponent&1n)out=out*base%modulus;base=base*base%modulus;exponent>>=1n;}
       return Bytes.from(out.toString(16).padStart(size*2,'0'),'hex');
     }
-    const api={version:'2.0.0',env:'desktop',currentScriptInfo:Object.freeze({...info,rawScript:original}),
+    const api={version:'2.0.0',env:'mobile',currentScriptInfo:Object.freeze({...info,rawScript:original}),
       EVENT_NAMES:Object.freeze({request:'request',inited:'inited',updateAlert:'updateAlert',showConfigView:'showConfigView'}),
-      on(event,fn){if(!['request','showConfigView'].includes(event)||typeof fn!=='function')throw Error('Invalid LX handler');if(event==='request')handler=fn;return Promise.resolve();},
-      send(event,data){
+      async on(event,fn){if(!['request','showConfigView'].includes(event)||typeof fn!=='function')throw Error('Invalid LX handler');if(event==='request')handler=fn;},
+      async send(event,data){
+        try {
         if(event==='showConfigView'||event==='updateAlert')return Promise.resolve();
         if(event!=='inited'||initialized)throw Error('Invalid LX initialization event');
         if(!data||!data.sources||typeof data.sources!=='object'||Array.isArray(data.sources))throw Error('LX plugin sources are invalid');
@@ -75,25 +95,35 @@ function createLegacyLxAdapter(original, info) {
         }
         if(!Object.keys(sources).length)throw Error('LX has no musicUrl sources');
         initialized=true;resolveReady();return Promise.resolve();
+        } catch(error) {if(event==='inited'&&!initialized)rejectReady(error);throw error;}
       },
       request(url,options,callback){
         if(typeof url!=='string'||typeof callback!=='function')throw Error('Invalid LX request');
         options=options&&typeof options==='object'?options:{};
         const headers={};for(const [key,value] of Object.entries(options.headers||{})){if(!['string','number','boolean'].includes(typeof value))throw Error('Invalid LX header');headers[key]=String(value);}
+        const hasHeader=name=>Object.keys(headers).some(k=>k.toLowerCase()===name);
+        if(!hasHeader('accept'))headers.Accept='application/json';
+        if(!hasHeader('user-agent'))headers['User-Agent']='Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/69.0.3497.100 Safari/537.36';
         let body,bodyHex;
         const contentType=value=>{if(!Object.keys(headers).some(k=>k.toLowerCase()==='content-type'))headers['Content-Type']=value;};
         if(options.form){body=Object.entries(options.form).map(([k,v])=>encodeURIComponent(k)+'='+encodeURIComponent(String(v))).join('&');contentType('application/x-www-form-urlencoded');}
         else if(options.formData){
           const boundary='----baka'+sdk.crypto.randomBytes(12);body=Object.entries(options.formData).map(([k,v])=>{if(/[\r\n\"]/.test(k))throw Error('Invalid multipart field');return '--'+boundary+'\r\nContent-Disposition: form-data; name="'+k+'"\r\n\r\n'+String(v)+'\r\n';}).join('')+'--'+boundary+'--\r\n';contentType('multipart/form-data; boundary='+boundary);
-        }else if(options.body!=null){if(options.body instanceof ArrayBuffer||ArrayBuffer.isView(options.body))bodyHex=hex(options.body);else if(typeof options.body==='string')body=options.body;else{body=JSON.stringify(options.body);contentType('application/json');}}
+        }else if(options.body!=null){
+          if(String(options.method||'get').toLowerCase()==='post')contentType('application/json');
+          const type=Object.entries(headers).find(([key])=>key.toLowerCase()==='content-type');
+          if(options.body instanceof ArrayBuffer||ArrayBuffer.isView(options.body))bodyHex=hex(options.body);
+          else if(type&&type[1]==='application/json')body=JSON.stringify(options.body);
+          else body=typeof options.body==='string'?options.body:JSON.stringify(options.body);
+        }
         const operation={active:true};pending.add(operation);
         // Cancellation suppresses the callback. Native call/workspace cancellation still
         // owns transport shutdown; the current SDK has no per-request abort primitive.
-        sdk.http.request({url,method:typeof options.method==='string'?options.method:'GET',headers,body,bodyHex,responseType:'bytes',timeoutMs:Math.max(1,Math.min(60000,Number(options.timeout)||15000))}).then(response=>{
+        sdk.http.request({url,method:typeof options.method==='string'?options.method:'GET',headers,body,bodyHex,responseType:'bytes',timeoutMs:typeof options.timeout==='number'&&options.timeout>0?Math.min(60000,options.timeout):13000}).then(response=>{
           if(!operation.active)return;
           const raw=Bytes.from(response.body,'hex');let result=options.binary===true?raw:raw.toString('utf8');
           if(options.binary!==true){try{result=JSON.parse(result);}catch(_){}}
-          callback(null,{statusCode:response.status,status:response.status,headers:response.headers,raw,bytes:raw.length,body:result},result);
+          callback(null,{statusCode:response.status,status:response.status,statusMessage:response.statusMessage||'',headers:response.headers,raw,bytes:raw.length,body:result},result);
         },error=>{if(operation.active)callback(error,null,null);}).catch(error=>sdk.log.error('LX callback failed',String(error))).finally(()=>{operation.active=false;pending.delete(operation);});
         return ()=>{operation.active=false;pending.delete(operation);};
       },
@@ -104,14 +134,18 @@ function createLegacyLxAdapter(original, info) {
     };
     // Obfuscated LX scripts use indirect eval and Function constructors to find
     // their global object. A lexical facade alone cannot preserve those lookups.
-    const facade=globalThis;Object.defineProperty(facade,'lx',{value:Object.freeze(api),enumerable:true});
+    const freeze=value=>{if(value&&typeof value==='object'){for(const item of Object.values(value))freeze(item);Object.freeze(value);}return value;};
+    const facade=globalThis;Object.defineProperty(facade,'lx',{value:freeze(api),enumerable:true});
     for(const key of ['globalThis','global','window','self'])Object.defineProperty(facade,key,{value:facade});
     const module={exports:{}};
-    Object.assign(facade,{module,exports:module.exports,require:()=>{throw Error('LX scripts cannot import npm modules');},Buffer:Bytes,setTimeout:delay,clearTimeout:cancel,setInterval:interval,clearInterval});
+    Object.assign(facade,{module,exports:module.exports,require:()=>{throw Error('LX scripts cannot import npm modules');},Buffer:Bytes,console:consoleApi,setTimeout:delay,clearTimeout:cancel,setInterval:interval,clearInterval});
     Object.defineProperty(facade,'env',{value:sdk.settings,enumerable:true});
     let startupError;
     try{evaluate.call(facade);}catch(error){startupError=error;rejectReady(error);}
-    const timeout=delay(()=>rejectReady(Error('LX initialization timed out')),10000);
+    // LX allows a 60s request timeout. Do not reject inited while an awaited
+    // startup request is still legitimately waiting for its error callback.
+    // The shared V2 timer primitive caps each individual wait at 60s.
+    let timeout=nativeSetTimeout(()=>{timeout=nativeSetTimeout(()=>rejectReady(Error('LX initialization timed out before inited')),5000);},60000);
     const initializedPromise=ready.then(()=>{cancel(timeout);if(startupError)throw startupError;if(typeof handler!=='function')throw Error('LX request handler missing');},error=>{cancel(timeout);throw error;});
     return {ready:initializedPromise,sources,call:request=>handler.call(api,request)};
   }
@@ -123,9 +157,13 @@ function createLegacyLxAdapter(original, info) {
     const source=context.source==='qq'?'tx':context.source,quality=request.quality||context.quality;
     if(!session.sources[source]||!session.sources[source].qualities.includes(quality)){const e=Error('LX source or quality unsupported');e.code='quality_unavailable';throw e;}
     const result=await session.call({source,action:'musicUrl',info:{type:quality,musicInfo:context.musicInfo}});
-    const value=typeof result==='string'?{url:result}:result;
+    const payload=typeof result==='string'?{url:result}:result;
+    const value=payload&&payload.data&&typeof payload.data.url==='string'?payload.data:payload;
     if(!value||typeof value.url!=='string'||value.url.length>8192)throw Error('LX returned invalid media URL');
     const url=new URL(value.url);if(!['http:','https:'].includes(url.protocol)||!url.hostname)throw Error('LX returned invalid media URL');
-    return {...value,url:url.href};
+    const ekey=[value,payload,value.extra,payload.extra].map(v=>v&&(v.ekey||v.eKey)).find(v=>typeof v==='string'&&v.length>=32);
+    const format=[value,payload].map(v=>v&&v.format).find(v=>typeof v==='string'&&v);
+    const qualityValue=typeof value.quality==='string'?value.quality:typeof value.type==='string'?value.type:undefined;
+    return {...value,url:url.href,...(ekey?{ekey}:{}),...(format?{format}:{}),...(qualityValue?{extra:{...value.extra,quality:qualityValue}}:{})};
   };
 }

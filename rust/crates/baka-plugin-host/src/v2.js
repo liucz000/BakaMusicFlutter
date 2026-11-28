@@ -24,7 +24,7 @@ globalThis.__baka_v2_install = function (plugin, manifest) {
       if (r.kind === 'error') throw new Error(r.message || r.data || 'HTTP request failed');
       let body = r.data;
       if ((o.responseType === 'json' || (!o.responseType && r.kind === 'json')) && typeof body === 'string') body = JSON.parse(body);
-      return {status:r.status,headers:r.headers,body};
+      return {status:r.status,statusMessage:r.statusMessage,headers:r.headers,body};
     }}),
     bytes: Object.freeze({encode:(value,encoding='utf8')=>__baka.bytes_encode(value,encoding),decode:(hex,encoding='utf8')=>__baka.bytes_decode(hex,encoding),compress:(hex,format='zlib')=>{if(format!=='zlib')throw new Error('unsupported compression');return __baka.deflate_zlib(hex);},decompress:(hex,format='zlib')=>{if(format!=='zlib')throw new Error('unsupported compression');return __baka.inflate_zlib(hex,false);}}),
     text: Object.freeze({decodeHtml:value=>__baka.html_decode(value)}),

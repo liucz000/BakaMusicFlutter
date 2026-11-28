@@ -70,6 +70,7 @@ mod download_store;
 mod download_tags;
 mod entity_storage;
 mod hpx;
+mod lx_adapter_refresh;
 mod lx_v2_migration;
 mod lyric_render;
 mod lyric_request;
@@ -247,6 +248,7 @@ fn load_host_cancellable(
     cancellation: Option<&plugin_phone_import::Cancellation>,
 ) -> Result<Arc<PluginHost>, String> {
     let vars: serde_json::Value = serde_json::from_str(variables).map_err(|e| e.to_string())?;
+    let source = lx_adapter_refresh::refresh(source);
     if !vars.is_object() {
         return Err("Plugin variables must be an object".into());
     }
@@ -260,12 +262,26 @@ fn load_host_cancellable(
             host.eval(&format!("globalThis.env = {vars};"))
                 .await
                 .map_err(|e| e.to_string())?;
-            host.load_v2_script(source)
+            host.load_v2_script(&source)
                 .await
                 .map_err(|e| format!("{PLUGIN_RUNTIME_MARKER} load {id}: {e}"))?;
             host.eval("delete globalThis.env")
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+            if host.manifest().await.map_err(|e| e.to_string())?["conversion"]["format"]
+                == "lx-to-v2"
+            {
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(70),
+                    host.call_entry_with_budget(
+                        "media.resolve",
+                        &[serde_json::json!({"__bakaLxInitialize":true})],
+                        std::time::Duration::from_secs(70),
+                    ),
+                ).await.map_err(|_| "LX initialization timed out".to_owned())?
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok::<(), String>(())
         };
         if let Some(cancel) = cancellation {
             tokio::select! {

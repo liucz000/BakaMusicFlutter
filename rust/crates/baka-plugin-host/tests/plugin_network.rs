@@ -37,6 +37,37 @@ fn server(
 }
 
 #[tokio::test]
+async fn sdk_http_preserves_status_message_and_existing_response_fields() {
+    let network = PluginNetwork::default();
+    let (url, server) = server(vec![206, 599], "fixture body");
+    network.configure(Some(&url), false).unwrap();
+    let host = PluginHost::new_with_network(common::ID, network)
+        .await
+        .unwrap();
+    host.load_v2_script(&common::source(
+        &["media.resolve"],
+        "{media:{resolve:async(r,sdk)=>sdk.http.request({url:'http://fixture.invalid/status',responseType:'text'})}}",
+    ))
+    .await
+    .unwrap();
+    for (status, message) in [(206, "Partial Content"), (599, "")] {
+        let response = host
+            .call_entry("media.resolve", &[json!({})])
+            .await
+            .unwrap();
+        assert_eq!(response["status"], status);
+        assert_eq!(response["statusMessage"], message);
+        assert_eq!(response["body"], "fixture body");
+        assert_eq!(response["headers"]["content-length"], "12");
+    }
+    host.shutdown();
+    let requests = tokio::task::spawn_blocking(move || server.join().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(requests.len(), 2);
+}
+
+#[tokio::test]
 async fn media_probe_preserves_source_headers_and_user_agent() {
     use axum::{
         Router,

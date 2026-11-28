@@ -211,6 +211,9 @@ impl HttpShim {
             }
         };
         let status = response.status().as_u16();
+        // HTTP/2 carries no reason phrase. Use the standard status description
+        // consistently across transports, with an empty string for unknown codes.
+        let status_message = response.status().canonical_reason().unwrap_or("");
         baka_logging::record(
             if status >= 400 { "WARN" } else { "INFO" },
             "network",
@@ -281,6 +284,7 @@ impl HttpShim {
             "kind": kind,
             "data": data,
             "status": status,
+            "statusMessage": status_message,
             "headers": headers,
         });
         serde_json::to_string(&envelope).unwrap_or_else(|e| error_envelope(e.to_string()))
@@ -364,9 +368,10 @@ mod tests {
         // Minimal TCP listener speaking just enough HTTP for reqwest.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
-        std::thread::spawn(move || {
+        let (release, finished) = std::sync::mpsc::channel();
+        let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            use std::io::{BufRead, BufReader, Read, Write};
+            use std::io::{BufRead, BufReader, Write};
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             loop {
                 let mut line = String::new();
@@ -379,11 +384,10 @@ mod tests {
                     b"HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: 5\r\n\r\nhello",
                 )
                 .unwrap();
-            stream.shutdown(std::net::Shutdown::Write).unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(2)))
-                .unwrap();
-            let _ = reader.read_to_end(&mut Vec::new());
+            stream.flush().unwrap();
+            // Keep the response alive until consumption is verified. A FIN
+            // races hyper's response polling on Windows.
+            let _ = finished.recv_timeout(Duration::from_secs(5));
         });
 
         let shim = HttpShim::new();
@@ -394,7 +398,10 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&envelope).unwrap();
         assert_eq!(v["kind"], "text", "{v}");
         assert_eq!(v["status"], 200);
+        assert_eq!(v["statusMessage"], "OK");
         assert_eq!(v["data"], "hello");
         assert_eq!(v["headers"]["content-type"], "text/plain");
+        let _ = release.send(());
+        server.join().unwrap();
     }
 }
