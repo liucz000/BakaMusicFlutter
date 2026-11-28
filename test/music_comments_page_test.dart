@@ -461,7 +461,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('评论加载失败'), findsOneWidget);
     expect(find.textContaining('private-provider-diagnostic'), findsNothing);
-    expect(find.text('请检查网络连接后重试'), findsOneWidget);
+    expect(find.text('请稍后重试，或切换排序'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
   });
 

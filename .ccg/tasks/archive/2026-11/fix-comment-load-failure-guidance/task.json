@@ -1,0 +1,12 @@
+{
+  "id": "fix-comment-load-failure-guidance",
+  "title": "Use neutral actionable comment loading failure guidance",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "flutter",
+  "currentPhase": "completed",
+  "nextAction": "Archived with the atomic neutral guidance copy fix",
+  "createdAt": "2026-11-28T10:03:12.010625+00:00",
+  "branch": "main"
+}

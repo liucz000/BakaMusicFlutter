@@ -296,7 +296,7 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
                                     ),
                                     const SizedBox(height: 8),
                                     Text(
-                                      tr('请检查网络连接后重试'),
+                                      tr('请稍后重试，或切换排序'),
                                       maxLines: 3,
                                       overflow: TextOverflow.ellipsis,
                                       style: Theme.of(context)
