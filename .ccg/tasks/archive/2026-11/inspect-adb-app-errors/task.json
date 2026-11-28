@@ -1,0 +1,12 @@
+{
+  "createdAt": "2026-11-28T16:58:50.2635436Z",
+  "branch": "main",
+  "status": "completed",
+  "domain": "android",
+  "currentPhase": "completed",
+  "title": "ADB 查看本项目应用错误日志",
+  "id": "inspect-adb-app-errors",
+  "risk": "low",
+  "complexity": "S",
+  "nextAction": "已完成日志检查；CPU 占用偏高可另行排查"
+}
