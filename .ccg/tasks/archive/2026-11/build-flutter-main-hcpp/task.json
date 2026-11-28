@@ -1,0 +1,12 @@
+{
+  "title": "Build an arm64 HCPP test APK using latest Flutter development SDK",
+  "complexity": "M",
+  "id": "build-flutter-main-hcpp",
+  "currentPhase": "completed",
+  "status": "completed",
+  "nextAction": "Test delivered HCPP-enabled main APK on previously affected Vulkan device",
+  "createdAt": "2026-11-28T20:14:11.2409496Z",
+  "domain": "android",
+  "branch": "main",
+  "risk": "medium"
+}
