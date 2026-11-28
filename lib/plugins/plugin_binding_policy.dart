@@ -1,18 +1,15 @@
-/// Application policy for the public V2 providers that support LX resolvers.
+/// Application policy for public V2 providers that support external resolvers.
 /// Protocol compatibility alone does not identify a public provider package.
-const publicResolverProviderIds = <String>{
-  'cc.baka.wy',
-  'cc.baka.qq',
-  'cc.baka.kg',
-  'cc.baka.kw',
-  'cc.baka.mg',
-};
+final _publicProviderPattern = RegExp(r'^cc\.baka\.([a-z][a-z0-9-]*)$');
+
+String? publicProviderSeries(String providerId) =>
+    _publicProviderPattern.firstMatch(providerId)?.group(1);
 
 bool supportsPublicResolverBinding({
   required String providerId,
   required String? sourceId,
   required Iterable<String> capabilities,
 }) =>
-    publicResolverProviderIds.contains(providerId) &&
-    sourceId == '${providerId.split('.').last}.v1' &&
+    publicProviderSeries(providerId) != null &&
+    sourceId != null &&
     capabilities.contains('media.prepare');

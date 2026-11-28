@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/features/plugins/plugins_page.dart';
+import 'package:baka_music/l10n/strings.dart';
 
 String _package(String id, String name, String kind) {
   final source = kind == 'provider' ? "sourceId:'qq.v1'" : "sources:['qq.v1']";
@@ -38,6 +39,132 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await RustBridge.ensure({});
   });
+
+  testWidgets('plugin tabs and resolver logos distinguish LX from V2', (
+    tester,
+  ) async {
+    final bridge = RustBridge.instance;
+    await tester.runAsync(() async {
+      for (final series in ['qq', 'wy', 'kg', 'kw', 'mg']) {
+        await bridge.importPlugin(
+          '$series.js',
+          _package(
+            'cc.baka.$series',
+            'Music $series',
+            'provider',
+          ).replaceFirst("sourceId:'qq.v1'", "sourceId:'$series.v1'"),
+        );
+      }
+      await bridge.importPlugin(
+        'lx-resolver.js',
+        _package('test.lx.resolver', 'LX resolver', 'resolver').replaceFirst(
+          "description:'Fixture details',",
+          "description:'Fixture details',conversion:{format:'lx-to-v2',originalVersion:'1.0.0'},",
+        ),
+      );
+      await bridge.importPlugin(
+        'v2-resolver.js',
+        _package('test.v2.resolver', 'V2 resolver', 'resolver').replaceFirst(
+          "sources:['qq.v1']",
+          "sources:['qq.v1','wy.v1','kg.v1','kw.v1','mg.v1','am.v1','bilibili.v1','tx.v1']",
+        ),
+      );
+    });
+    addTearDown(
+      () => bridge.removePlugins([
+        for (final series in ['qq', 'wy', 'kg', 'kw', 'mg']) 'cc.baka.$series',
+        'test.lx.resolver',
+        'test.v2.resolver',
+      ]),
+    );
+    tester.view.physicalSize = const Size(430, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('plugin-logo-cc.baka.qq')),
+      findsOneWidget,
+    );
+
+    expect(
+      find.byKey(const ValueKey('plugin-tab-provider-icon')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('plugin-tab-resolver-icon')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<Icon>(find.byKey(const ValueKey('plugin-tab-provider-icon')))
+          .icon,
+      Icons.extension_rounded,
+    );
+    expect(
+      tester
+          .widget<Icon>(find.byKey(const ValueKey('plugin-tab-resolver-icon')))
+          .icon,
+      Icons.graphic_eq_rounded,
+    );
+    await tester.tap(find.text('解析插件 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('QQ · WY · KG · KW · MG'), findsOneWidget);
+    expect(find.textContaining('AM'), findsNothing);
+    expect(find.textContaining('BILIBILI'), findsNothing);
+    for (final (id, icon) in [
+      ('test.lx.resolver', Icons.graphic_eq_rounded),
+      ('test.v2.resolver', Icons.extension_rounded),
+    ]) {
+      final logo = find.descendant(
+        of: find.byKey(ValueKey('plugin-logo-$id')),
+        matching: find.byType(Icon),
+      );
+      expect(tester.widget<Icon>(logo).icon, icon);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('English icon tabs fit double-digit counts at width 320', (
+    tester,
+  ) async {
+    final bridge = RustBridge.instance;
+    final ids = <String>[];
+    addTearDown(() => bridge.removePlugins(ids));
+    await tester.runAsync(() async {
+      for (final kind in ['provider', 'resolver']) {
+        for (var i = 0; i < 10; i++) {
+          final id = 'test.english-$kind-$i';
+          ids.add(id);
+          await bridge.importPlugin('$id.js', _package(id, 'Plugin $i', kind));
+        }
+      }
+    });
+    final previousLanguage = activeLanguage;
+    activeLanguage = 'en';
+    addTearDown(() => activeLanguage = previousLanguage);
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Music providers 10'), findsOneWidget);
+    expect(find.text('Resolvers 10'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Resolvers 10'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('plugin-logo-test.english-resolver-0')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   for (final width in [320.0, 900.0]) {
     testWidgets(
       'current migration menu filters targets and cancels safely at $width',
@@ -133,7 +260,7 @@ void main() {
         expect(prefs.getString('plugins.registry.v2'), registry);
         expect(prefs.containsKey('plugins.dataMigration.pending.v2'), isFalse);
         // No menu/picker barrier may swallow the next real page interaction.
-        await tester.tap(find.text('LX解析 1'));
+        await tester.tap(find.text('解析插件 1'));
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('插件选项'));
         await tester.pumpAndSettle();
@@ -169,17 +296,27 @@ void main() {
       'more opens resolver picker and releases every overlay at $width',
       (tester) async {
         final bridge = RustBridge.instance;
+        final providerId = width == 320 ? 'cc.baka.qq' : 'cc.baka.soda';
+        final protocol = width == 320 ? 'qq.v1' : 'soda.media.v2';
         await tester.runAsync(() async {
           await bridge.importPlugin(
             'owner.js',
-            _package('cc.baka.qq', 'Owner', 'provider'),
+            _package(
+              providerId,
+              'Owner',
+              'provider',
+            ).replaceAll('qq.v1', protocol),
           );
           await bridge.importPlugin(
             'resolver.js',
-            _package('test.picker', 'Playback choice', 'resolver'),
+            _package(
+              'test.picker',
+              'Playback choice',
+              'resolver',
+            ).replaceAll('qq.v1', protocol),
           );
         });
-        addTearDown(() => bridge.removePlugins(['cc.baka.qq', 'test.picker']));
+        addTearDown(() => bridge.removePlugins([providerId, 'test.picker']));
         tester.view.physicalSize = Size(width, 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
@@ -190,18 +327,19 @@ void main() {
         for (final choice in ['Playback choice', '使用插件自带音源']) {
           await tester.tap(find.byTooltip('插件选项'));
           await tester.pumpAndSettle();
-          await tester.tap(find.text('选择LX解析'));
+          await tester.tap(find.text('选择解析方式'));
           await tester.pumpAndSettle();
-          expect(find.text('选择LX解析'), findsOneWidget);
+          expect(find.text('选择解析方式'), findsOneWidget);
+          expect(find.text(width == 320 ? 'QQ' : 'SODA'), findsOneWidget);
           await tester.tap(find.text(choice).last);
           await _waitMutation(tester);
           expect(
-            bridge.resolverFor('cc.baka.qq')?.id,
+            bridge.resolverFor(providerId)?.id,
             choice == 'Playback choice' ? 'test.picker' : null,
           );
-          expect(find.text('选择LX解析'), findsNothing);
+          expect(find.text('选择解析方式'), findsNothing);
           // A leaked menu/sheet barrier prevents this real page interaction.
-          await tester.tap(find.text('LX解析 1'));
+          await tester.tap(find.text('解析插件 1'));
           await tester.pumpAndSettle();
           expect(find.text('Playback choice'), findsOneWidget);
           await tester.tap(find.text('音乐插件 1'));
@@ -209,18 +347,16 @@ void main() {
         }
         await tester.tap(find.byTooltip('插件选项'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('选择LX解析'));
+        await tester.tap(find.text('选择解析方式'));
         await tester.pumpAndSettle();
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('plugin-resolver-cc.baka.qq')),
-        );
+        await tester.tap(find.byKey(ValueKey('plugin-resolver-$providerId')));
         await tester.pumpAndSettle();
         expect(find.text('Playback choice'), findsOneWidget);
         await tester.tapAt(const Offset(10, 100));
         await tester.pumpAndSettle();
-        expect(find.text('选择LX解析'), findsNothing);
+        expect(find.text('选择解析方式'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
@@ -259,7 +395,7 @@ void main() {
       await tester.runAsync(() async {
         await bridge.importPlugin(
           'provider.js',
-          _package('test.metadata', 'Metadata Provider', 'provider'),
+          _package('cc.baka.qq', 'Metadata Provider', 'provider'),
         );
         await bridge.importPlugin(
           'other.js',
@@ -269,15 +405,12 @@ void main() {
           'resolver.js',
           _package('test.resolver', 'Metadata Resolver', 'resolver'),
         );
-        await bridge.setPluginEnabled('test.metadata', false);
+        await bridge.setPluginEnabled('cc.baka.qq', false);
         await bridge.setPluginEnabled('test.resolver', false);
       });
       addTearDown(
-        () => bridge.removePlugins([
-          'test.metadata',
-          'test.other',
-          'test.resolver',
-        ]),
+        () =>
+            bridge.removePlugins(['cc.baka.qq', 'test.other', 'test.resolver']),
       );
       tester.view.physicalSize = const Size(430, 1000);
       tester.view.devicePixelRatio = 1;
@@ -297,7 +430,7 @@ void main() {
             .onChanged,
         isNotNull,
       );
-      await tester.tap(find.text('LX解析 1'));
+      await tester.tap(find.text('解析插件 1'));
       await tester.pumpAndSettle();
       expect(find.text('Metadata Resolver'), findsOneWidget);
       expect(find.text('Fixture details'), findsOneWidget);
@@ -305,13 +438,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('插件信息'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('LX解析'), findsWidgets);
+      expect(find.textContaining('解析插件'), findsWidgets);
       expect(find.textContaining('版本：1.2.0'), findsOneWidget);
       expect(find.textContaining('作者：Baka'), findsOneWidget);
-      expect(
-        find.textContaining('支持来源：Metadata Provider · Metadata Other'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('支持来源：QQ'), findsOneWidget);
       expect(find.textContaining('qq.v1'), findsNothing);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
@@ -370,7 +500,7 @@ void main() {
           findsOneWidget,
         );
         expect(bridge.resolverFor('cc.baka.qq')?.id, 'test.first');
-        await tester.tap(find.text('LX解析 2'));
+        await tester.tap(find.text('解析插件 2'));
         await tester.pumpAndSettle();
         Switch control(String id) =>
             tester.widget<Switch>(find.byKey(ValueKey('plugin-switch-$id')));
@@ -641,7 +771,7 @@ void main() {
       const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('LX解析 1'));
+    await tester.tap(find.text('解析插件 1'));
     await tester.pumpAndSettle();
     expect(find.text('Old LX'), findsOneWidget);
     expect(find.text('自动升级LX解析'), findsOneWidget);

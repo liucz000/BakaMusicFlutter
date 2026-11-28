@@ -156,7 +156,7 @@ void main() {
       expect(find.text('已选择 0 个插件'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('plugin-batch-select-all')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('LX解析 1'));
+      await tester.tap(find.text('解析插件 1'));
       await tester.pumpAndSettle();
       expect(find.text('已选择 2 个插件'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('plugin-batch-select-all')));

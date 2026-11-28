@@ -581,13 +581,6 @@ class RustBridge {
               Map<String, Object?>.from(value as Map),
             ),
           )
-          // Older application versions admitted providers outside the LX set.
-          // Retire their bindings while preserving every installed package.
-          .where(
-            (binding) =>
-                binding.providerId != 'cc.baka.am' &&
-                binding.providerId != 'cc.baka.bilibili',
-          )
           .toList();
       final restored = await _activate(
         list,

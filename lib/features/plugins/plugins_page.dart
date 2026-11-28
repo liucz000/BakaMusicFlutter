@@ -891,11 +891,16 @@ class _PluginsPageState extends State<PluginsPage> {
     });
   }
 
+  bool _isConvertedLxResolver(PluginCatalogItem? plugin) {
+    final conversion = plugin?.manifest['conversion'];
+    return conversion is Map && conversion['format'] == 'lx-to-v2';
+  }
+
   Future<void> _chooseResolver(PluginCatalogItem provider) async {
     if (_busy || _selecting) return;
     final chosen = await showBakaChoices<String>(
       context,
-      title: tr('选择LX解析'),
+      title: tr('选择解析方式'),
       selected: _bridge.resolverFor(provider.id)?.id ?? '',
       items: [
         BakaMenuItem('', tr('使用插件自带音源'), icon: Icons.music_note_rounded),
@@ -905,7 +910,10 @@ class _PluginsPageState extends State<PluginsPage> {
           BakaMenuItem(
             resolver.id,
             resolver.displayName,
-            summary: pluginSourceDisplayNames(resolver).join(' · '),
+            icon: _isConvertedLxResolver(resolver)
+                ? Icons.graphic_eq_rounded
+                : Icons.extension_rounded,
+            summary: pluginSourceDisplayCodes(resolver).join(' · '),
             enabled: _bridge.installedPlugins.any(
               (item) => item['id'] == resolver.id && item['enabled'] != 'false',
             ),
@@ -952,6 +960,7 @@ class _PluginsPageState extends State<PluginsPage> {
     final enabled =
         !legacy && (_optimisticEnabled[id] ?? (item['enabled'] != 'false'));
     final isResolver = item['kind'] == 'resolver';
+    final isLxResolver = isResolver && (legacy || _isConvertedLxResolver(p));
     final name = legacy ? _legacyPluginName(item) : pluginDisplayName(id);
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 24),
@@ -992,6 +1001,28 @@ class _PluginsPageState extends State<PluginsPage> {
                               }),
                       ),
                     ),
+                  ),
+                )
+              else
+                Container(
+                  key: ValueKey('plugin-logo-$id'),
+                  width: 44,
+                  height: 44,
+                  margin: const EdgeInsets.only(right: 12),
+                  decoration: BoxDecoration(
+                    color: isLxResolver
+                        ? colors.tertiaryContainer
+                        : colors.primaryContainer,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    isLxResolver
+                        ? Icons.graphic_eq_rounded
+                        : Icons.extension_rounded,
+                    color: isLxResolver
+                        ? colors.onTertiaryContainer
+                        : colors.onPrimaryContainer,
+                    size: 23,
                   ),
                 ),
               Expanded(
@@ -1130,8 +1161,8 @@ class _PluginsPageState extends State<PluginsPage> {
                 child: isResolver
                     ? Text(
                         p == null
-                            ? tr("LX解析")
-                            : pluginSourceDisplayNames(p).join(' · '),
+                            ? tr("解析插件")
+                            : pluginSourceDisplayCodes(p).join(' · '),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -1203,7 +1234,7 @@ class _PluginsPageState extends State<PluginsPage> {
                             child: SelectableText(
                               [
                                 name,
-                                isResolver ? tr('LX解析') : tr('音乐插件'),
+                                isResolver ? tr('解析插件') : tr('音乐插件'),
                                 if ((p?.displayVersion ?? item['version'] ?? '')
                                     .isNotEmpty)
                                   tr('版本：{0}', [
@@ -1220,9 +1251,10 @@ class _PluginsPageState extends State<PluginsPage> {
                                 (item['srcUrl'] ?? '').isEmpty
                                     ? tr('本地导入')
                                     : item['srcUrl']!,
-                                if (p?.sources.isNotEmpty ?? false)
+                                if (p != null &&
+                                    pluginSourceDisplayCodes(p).isNotEmpty)
                                   tr('支持来源：{0}', [
-                                    pluginSourceDisplayNames(p!).join(' · '),
+                                    pluginSourceDisplayCodes(p).join(' · '),
                                   ]),
                                 if (p?.description.isNotEmpty ?? false)
                                   p!.description,
@@ -1255,7 +1287,7 @@ class _PluginsPageState extends State<PluginsPage> {
                   if (p?.supportsResolverBinding ?? false)
                     BakaMenuItem(
                       'resolver',
-                      tr('选择LX解析'),
+                      tr('选择解析方式'),
                       icon: Icons.graphic_eq_rounded,
                     ),
                   if (!legacy && (item['srcUrl']?.isNotEmpty ?? false))
@@ -1458,7 +1490,7 @@ class _PluginsPageState extends State<PluginsPage> {
                                         if (!compact && !_selecting) ...[
                                           Text(
                                             (_sectionKind == 'resolver'
-                                                ? tr('LX解析')
+                                                ? tr('解析插件')
                                                 : tr('你的音乐来源')),
                                             style: const TextStyle(
                                               fontSize: 30,
@@ -1487,6 +1519,12 @@ class _PluginsPageState extends State<PluginsPage> {
                                             segments: [
                                               ButtonSegment(
                                                 value: 'provider',
+                                                icon: const Icon(
+                                                  Icons.extension_rounded,
+                                                  key: ValueKey(
+                                                    'plugin-tab-provider-icon',
+                                                  ),
+                                                ),
                                                 label: Text(
                                                   tr('音乐插件 {0}', [
                                                     installed
@@ -1501,8 +1539,14 @@ class _PluginsPageState extends State<PluginsPage> {
                                               ),
                                               ButtonSegment(
                                                 value: 'resolver',
+                                                icon: const Icon(
+                                                  Icons.graphic_eq_rounded,
+                                                  key: ValueKey(
+                                                    'plugin-tab-resolver-icon',
+                                                  ),
+                                                ),
                                                 label: Text(
-                                                  tr('LX解析 {0}', [
+                                                  tr('解析插件 {0}', [
                                                     installed
                                                         .where(
                                                           (p) =>
@@ -1576,7 +1620,7 @@ class _PluginsPageState extends State<PluginsPage> {
                                           const SizedBox(height: 20),
                                           Text(
                                             _sectionKind == 'resolver'
-                                                ? tr('还没有LX解析')
+                                                ? tr('还没有解析插件')
                                                 : tr('还没有音乐插件'),
                                             style: const TextStyle(
                                               fontSize: 20,

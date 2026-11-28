@@ -101,20 +101,12 @@ impl RegistryUpdate {
                 return Err("duplicate provider resolver binding".into());
             }
             binding.validate(&registry).map_err(|e| e.to_string())?;
-            let expected_source = match binding.provider_id() {
-                "cc.baka.wy" => "wy.v1",
-                "cc.baka.qq" => "qq.v1",
-                "cc.baka.kg" => "kg.v1",
-                "cc.baka.kw" => "kw.v1",
-                "cc.baka.mg" => "mg.v1",
-                _ => return Err("provider is not eligible for external resolver binding".into()),
-            };
-            let provider = registry
-                .iter()
-                .find(|package| package.manifest.id() == binding.provider_id())
-                .expect("binding validation requires the provider to exist");
-            if provider.manifest.source_id() != Some(expected_source) {
-                return Err("public provider sourceId does not match its package id".into());
+            if !binding
+                .provider_id()
+                .strip_prefix("cc.baka.")
+                .is_some_and(|series| !series.is_empty() && !series.contains('.'))
+            {
+                return Err("provider is not eligible for external resolver binding".into());
             }
         }
         Ok(())
@@ -139,35 +131,38 @@ pub(super) fn validate_provider_identity(
 mod tests {
     use super::*;
 
+    fn update(id: &str, source: &str) -> RegistryUpdate {
+        RegistryUpdate::new(&json!({
+            "plugins":[
+                {"id":id,"enabled":true,"metadata":{"manifest":{
+                    "apiVersion":2,"kind":"provider","id":id,"sourceId":source,
+                    "name":"Same","author":"Tests","version":"1.0.0",
+                    "capabilities":["media.prepare","media.resolve"]}}},
+                {"id":"test.resolver","enabled":true,"metadata":{"manifest":{
+                    "apiVersion":2,"kind":"resolver","id":"test.resolver","sources":[source],
+                    "name":"Same","author":"Tests","version":"1.0.0",
+                    "capabilities":["media.resolve"]}}}],
+            "bindings":[{"providerId":id,"resolverId":"test.resolver"}]
+        }))
+        .unwrap()
+    }
+
     #[test]
-    fn only_five_public_provider_bindings_require_matching_source_and_prepare() {
-        for platform in ["am", "wy", "qq", "kg", "kw", "mg", "bilibili"] {
-            let id = format!("cc.baka.{platform}");
-            let source = format!("{platform}.v1");
-            let mut update = RegistryUpdate::new(&json!({
-                "plugins":[
-                    {"id":id,"enabled":true,"metadata":{"manifest":{
-                        "apiVersion":2,"kind":"provider","id":id,"sourceId":source,
-                        "name":"Same","author":"Tests","version":"1.0.0",
-                        "capabilities":["media.prepare","media.resolve"]}}},
-                    {"id":"test.resolver","enabled":true,"metadata":{"manifest":{
-                        "apiVersion":2,"kind":"resolver","id":"test.resolver","sources":[source],
-                        "name":"Same","author":"Tests","version":"1.0.0",
-                        "capabilities":["media.resolve"]}}}],
-                "bindings":[{"providerId":id,"resolverId":"test.resolver"}]
-            }))
-            .unwrap();
-            if matches!(platform, "am" | "bilibili") {
-                assert!(
-                    update
-                        .validate_bindings()
-                        .unwrap_err()
-                        .contains("not eligible")
-                );
-                update.bindings.clear();
-                update.validate_bindings().unwrap();
-                continue;
-            }
+    fn public_provider_bindings_use_declared_protocol_and_require_prepare() {
+        for (series, source) in [
+            ("wy", "wy.v1"),
+            ("qq", "qq.v1"),
+            ("kg", "kg.v1"),
+            ("kw", "kw.v1"),
+            ("mg", "mg.v1"),
+            ("am", "am.v1"),
+            ("bilibili", "bilibili.v1"),
+            ("soda", "soda.v1"),
+            ("soda", "catalog.custom-v2"),
+            ("future-series", "new.protocol.v3"),
+            ("qq", "wy.v2"),
+        ] {
+            let mut update = update(&format!("cc.baka.{series}"), source);
             update.validate_bindings().unwrap();
             update.plugins[0]["metadata"]["manifest"]["capabilities"] = json!(["media.resolve"]);
             assert!(
@@ -180,5 +175,55 @@ mod tests {
             update.bindings.clear();
             update.validate_bindings().unwrap();
         }
+    }
+
+    #[test]
+    fn public_provider_binding_requires_a_direct_public_series() {
+        for id in [
+            "lyra.mesh.qq",
+            "org.bakamusic.qq",
+            "test.provider",
+            "cc.baka",
+            "cc.bakax.soda",
+            "cc.baka.soda.forged",
+        ] {
+            assert!(
+                update(id, "catalog.custom-v2")
+                    .validate_bindings()
+                    .unwrap_err()
+                    .contains("not eligible"),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn public_provider_binding_preserves_enabled_protocol_and_duplicate_checks() {
+        let mut incompatible = update("cc.baka.soda", "catalog.custom-v2");
+        incompatible.plugins[1]["metadata"]["manifest"]["sources"] = json!(["soda.v1"]);
+        assert!(
+            incompatible
+                .validate_bindings()
+                .unwrap_err()
+                .contains("resolver does not support provider sourceId")
+        );
+        for index in 0..2 {
+            let mut disabled = update("cc.baka.soda", "catalog.custom-v2");
+            disabled.plugins[index]["enabled"] = json!(false);
+            assert!(
+                disabled
+                    .validate_bindings()
+                    .unwrap_err()
+                    .contains("bound package disabled")
+            );
+        }
+        let mut duplicate = update("cc.baka.soda", "catalog.custom-v2");
+        duplicate.bindings.push(duplicate.bindings[0].clone());
+        assert!(
+            duplicate
+                .validate_bindings()
+                .unwrap_err()
+                .contains("duplicate provider resolver binding")
+        );
     }
 }

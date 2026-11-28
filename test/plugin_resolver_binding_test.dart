@@ -60,7 +60,7 @@ void main() {
     await bridge.importPlugin('provider.js', provider);
     await bridge.importPlugin('first.js', first);
     await bridge.importPlugin('second.js', second);
-    for (final id in ['lyra.mesh.qq', 'org.bakamusic.qq', 'cc.baka.qq-copy']) {
+    for (final id in ['lyra.mesh.qq', 'org.bakamusic.qq', 'cc.baka.qq.copy']) {
       await bridge.importPlugin(id, provider.replaceAll('cc.baka.qq', id));
       await expectLater(
         bridge.bindResolver(id, 'test.first'),
@@ -140,16 +140,17 @@ void main() {
     expect(bridge.resolverBindings, isEmpty);
     expect(bridge.pluginFor('cc.baka.qq')?.id, 'cc.baka.qq');
 
-    // Restore an upgrade-era registry that could bind AM/Bilibili. Its stale
-    // selections must not prevent otherwise valid packages/bindings restoring.
-    for (final platform in ['am', 'bilibili']) {
+    // All public series, including a future one with a new protocol version,
+    // can select compatible resolvers and retain selections across restoration.
+    for (final platform in ['am', 'bilibili', 'soda']) {
+      final protocol = platform == 'soda' ? 'soda.media.v2' : '$platform.v1';
       await bridge.importPlugin(
         '$platform.js',
         _package(
           'cc.baka.$platform',
           'provider',
           "{search:()=>({items:[],nextCursor:null}),media:{prepare:()=>({}),resolve:()=>({url:'https://example.test/native.mp3'})}}",
-          protocol: '$platform.v1',
+          protocol: protocol,
         ),
       );
       await bridge.importPlugin(
@@ -158,34 +159,38 @@ void main() {
           'test.$platform',
           'resolver',
           "{media:{resolve:()=>({url:'https://example.test/external.mp3'})}}",
-          protocol: '$platform.v1',
+          protocol: protocol,
         ),
       );
-      await expectLater(
-        bridge.bindResolver('cc.baka.$platform', 'test.$platform'),
-        throwsStateError,
-      );
+      await bridge.bindResolver('cc.baka.$platform', 'test.$platform');
+      expect(bridge.resolverFor('cc.baka.$platform')?.id, 'test.$platform');
+      final media = await bridge.callProviderCapability(
+        'cc.baka.$platform',
+        'media.resolve',
+        {
+          'entity': {'providerId': 'cc.baka.$platform', 'id': 7},
+        },
+      ) as Map;
+      expect(media['url'], 'https://example.test/external.mp3');
     }
     await bridge.bindResolver('cc.baka.qq', 'test.second');
-    final upgradeRegistry =
-        jsonDecode(prefs.getString('plugins.registry.v2')!) as Map;
-    (upgradeRegistry['bindings'] as List).addAll([
-      for (final platform in ['am', 'bilibili'])
-        {'providerId': 'cc.baka.$platform', 'resolverId': 'test.$platform'},
-    ]);
-    await prefs.setString('plugins.registry.v2', jsonEncode(upgradeRegistry));
     await bridge.restorePlugins();
     expect(bridge.startupPluginError, isNull);
     expect(bridge.resolverBindings.map((binding) => binding.providerId), [
+      'cc.baka.am',
+      'cc.baka.bilibili',
+      'cc.baka.soda',
       'cc.baka.qq',
     ]);
-    for (final platform in ['am', 'bilibili']) {
+    for (final platform in ['am', 'bilibili', 'soda']) {
       expect(bridge.pluginFor('cc.baka.$platform'), isNotNull);
       expect(bridge.pluginFor('test.$platform'), isNotNull);
     }
     final restoredRegistry =
         jsonDecode(prefs.getString('plugins.registry.v2')!) as Map;
     expect(restoredRegistry['bindings'], [
+      for (final platform in ['am', 'bilibili', 'soda'])
+        {'providerId': 'cc.baka.$platform', 'resolverId': 'test.$platform'},
       {'providerId': 'cc.baka.qq', 'resolverId': 'test.second'},
     ]);
   });

@@ -3,8 +3,10 @@
 User-facing source captions use `plugin_display_name.dart`, including collection
 and search fallbacks, playback metadata and download filename templates. Names
 come from the current installed manifest (also when disabled); missing names use
-localized generic text. Resolver compatibility labels show matching installed
-providers' full names. Keep package IDs/protocols for ownership and routing.
+localized generic text. Resolver management compatibility labels show uppercase
+codes for matching installed `cc.baka.<series>` main providers (also when disabled),
+such as `QQ`, `WY` and `SODA`; mutable manifest names and other plugin families
+do not appear in this summary. Keep package IDs/protocols for ownership and routing.
 Logs and error messages retain diagnostic IDs. Active audio/video metadata follows
 catalog changes without replacing real albums or changing playback identity.
 
@@ -12,7 +14,12 @@ catalog changes without replacing real albums or changing playback identity.
 
 Rust's authoritative contract counterpart is `baka_core::plugin_contract`; the authoring checker and all three suites share `docs/design/plugin-v2/authoring/contract-vectors.json`. The application runtime uses this V2 contract.
 
-The separate application policy in `plugin_binding_policy.dart` permits external LX resolver bindings only for the five public V2 packages `cc.baka.{wy,qq,kg,kw,mg}`, with matching `{platform}.v1` protocols and `media.prepare`. Apple Music, Bilibili, `lyra.mesh.*` and other providers use their own sources. Both the client controls and native registry enforce this boundary; a matching display name or protocol alone cannot grant eligibility. Historical public-label storage migration targets `cc.baka.*` only.
+The separate application policy in `plugin_binding_policy.dart` permits external resolver bindings for every direct `cc.baka.<series>` V2 provider that declares `media.prepare`, provided the resolver supports its exact declared `sourceId`. New series and source protocol versions require no application allowlist update. Nested package IDs, `lyra.mesh.*` and other namespaces use their own sources. Both the client controls and native registry enforce this boundary; a matching display name or protocol alone cannot grant eligibility. Historical public-label storage migration targets `cc.baka.*` only.
+
+Plugin management uses the generic **解析插件** section for LX conversions and
+native V2 resolvers. Both tabs and plugin cards carry icons; `lx-to-v2` conversion
+metadata selects the historical LX graphic, while native V2 uses the extension
+graphic. Legacy LX upgrade actions retain their specific names.
 
 Use `PluginManifest.fromJson`, `EntityRef.fromJson` and `ResolverBinding.fromJson`, then validate bindings against the current enabled `PluginPackage` registry. Parse errors are `FormatException`. See [DESIGN.md](DESIGN.md) and the [canonical specification](../../docs/design/plugin-v2/CANONICAL_CONTRACT.md).
 

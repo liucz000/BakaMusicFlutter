@@ -29,6 +29,71 @@ void main() {
     expect(pluginDisplayName(Track.localProviderId), tr('本地音乐'));
   });
 
+  test('resolver compatibility codes follow all installed public series', () async {
+    SharedPreferences.setMockInitialValues({});
+    final bridge = await RustBridge.ensure({});
+    final ids = <String>[];
+    addTearDown(() => bridge.removePlugins(ids));
+    for (final (id, source, prepare) in [
+      ('cc.baka.qq', 'qq.v1', true),
+      ('cc.baka.wy', 'wy.v1', true),
+      ('cc.baka.kg', 'kg.v1', true),
+      ('cc.baka.kw', 'kw.v1', true),
+      ('cc.baka.mg', 'mg.v1', true),
+      ('cc.baka.am', 'am.v1', true),
+      ('cc.baka.bilibili', 'bilibili.v1', true),
+      ('cc.baka.soda', 'soda.media.v2', true),
+      ('lyra.mesh.qq', 'qq.v1', true),
+      ('org.example.other', 'shared.v1', true),
+      ('cc.baka.no-prepare', 'shared.v1', false),
+    ]) {
+      ids.add(id);
+      await bridge.importPlugin(
+        '$id.js',
+        v2Fixture(
+          id: id,
+          name: 'Mutable display name',
+          capabilities: [if (prepare) 'media.prepare', 'media.resolve'],
+          handlers:
+              'media: {${prepare ? 'prepare: r => r,' : ''} resolve: () => ({url: "https://example.test/audio"})}',
+          metadata: {'sourceId': source},
+        ),
+      );
+    }
+    final resolver = PluginCatalogItem.fromJson({
+      'id': 'org.example.resolver',
+      'kind': 'resolver',
+      'manifest': {
+        'apiVersion': 2,
+        'id': 'org.example.resolver',
+        'kind': 'resolver',
+        'name': 'Resolver',
+        'author': 'Fixture',
+        'version': '1.0.0',
+        'sources': [
+          'qq.v1',
+          'wy.v1',
+          'kg.v1',
+          'kw.v1',
+          'mg.v1',
+          'am.v1',
+          'bilibili.v1',
+          'soda.media.v2',
+          'shared.v1',
+          'uninstalled.v1',
+        ],
+        'capabilities': ['media.resolve'],
+      },
+    });
+
+    const codes = ['QQ', 'WY', 'KG', 'KW', 'MG', 'AM', 'BILIBILI', 'SODA'];
+    expect(pluginSourceDisplayCodes(resolver), codes);
+    await bridge.setPluginEnabled('cc.baka.soda', false);
+    expect(pluginSourceDisplayCodes(resolver), codes);
+    await bridge.removePlugin('cc.baka.soda');
+    expect(pluginSourceDisplayCodes(resolver), codes.take(7).toList());
+  });
+
   test('manifest names follow rename, disabled restore and removal', () async {
     SharedPreferences.setMockInitialValues({});
     final bridge = await RustBridge.ensure({});

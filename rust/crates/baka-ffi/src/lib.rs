@@ -1889,9 +1889,10 @@ mod tests {
             ("lyra.mesh.qq", "qq.v1"),
             ("org.bakamusic.qq", "qq.v1"),
             ("test.provider", "qq.v1"),
+            ("cc.baka", "qq.v1"),
+            ("cc.bakax.qq", "qq.v1"),
             ("cc.baka.qq.forged", "qq.v1"),
-            ("cc.baka.unknown", "qq.v1"),
-            ("cc.baka.qq", "wy.v1"),
+            ("cc.baka.soda.other", "catalog.custom-v2"),
         ] {
             let mut candidate = provider.clone();
             candidate["id"] = json!(id);
@@ -1916,10 +1917,7 @@ mod tests {
                 false,
             )
             .unwrap_err();
-            assert!(
-                error.contains("not eligible") || error.contains("sourceId does not match"),
-                "{id}: {error}"
-            );
+            assert!(error.contains("not eligible"), "{id}: {error}");
             assert_eq!(catalog(e), initial["catalog"]);
             assert_eq!(
                 serde_json::to_value(&*unsafe { &*e }.bindings.lock().unwrap()).unwrap(),
@@ -1928,6 +1926,91 @@ mod tests {
         }
         assert!(restore(e,json!({"plugins":[provider,resolver],"bindings":[{"providerId":"test.resolver","resolverId":"cc.baka.qq"}]}),false).is_err());
         assert_eq!(catalog(e), initial["catalog"]);
+        unsafe { baka_engine_free(e) };
+    }
+    #[test]
+    fn public_series_restore_and_route_media_using_independent_source_protocols() {
+        let e = engine();
+        for (series, source) in [
+            ("am", "am.v1"),
+            ("bilibili", "bilibili.v2"),
+            ("soda", "catalog.custom-v2"),
+            ("future-series", "new.protocol.v3"),
+            ("qq", "wy.v2"),
+        ] {
+            let id = format!("cc.baka.{series}");
+            let mut provider = package(
+                &id,
+                "Catalog",
+                "throw Error('selected resolver must own media resolution')",
+            );
+            provider["source"] = json!(
+                provider["source"]
+                    .as_str()
+                    .unwrap()
+                    .replace("fixture.v1", source)
+                    .replace(
+                        "capabilities:['media.resolve']",
+                        "capabilities:['media.prepare','media.resolve']"
+                    )
+                    .replace(
+                        "media:{resolve:",
+                        "media:{prepare:r=>({entityId:r.entity.id,sourceId:r.sourceId,quality:r.quality}),resolve:"
+                    )
+            );
+            let mut resolver = package(
+                "test.resolver",
+                "Resolver",
+                "return {url:'https://example.test/selected.mp3',providerId:r.providerId,sourceId:r.sourceId,entity:r.entity,quality:r.quality,context:r.context}",
+            );
+            resolver["source"] = json!(
+                resolver["source"]
+                    .as_str()
+                    .unwrap()
+                    .replace("kind:'provider'", "kind:'resolver'")
+                    .replace("sourceId:'fixture.v1'", &format!("sources:[{source:?}]"))
+            );
+            let bindings = json!([{"providerId":id,"resolverId":"test.resolver"}]);
+            let input = CString::new(
+                json!({"plugins":[provider,resolver],"bindings":bindings}).to_string(),
+            )
+            .unwrap();
+            let installed = json_result(unsafe { baka_restore_plugins(e, input.as_ptr()) });
+            assert_eq!(installed["bindings"], bindings);
+            assert_eq!(installed["catalog"][0]["sourceId"], source);
+
+            // Repeat the public restore with validated snapshots before routing.
+            let cached = CString::new(
+                json!({"plugins":installed["plugins"],"bindings":bindings}).to_string(),
+            )
+            .unwrap();
+            let restored = json_result(unsafe { baka_restore_plugins(e, cached.as_ptr()) });
+            assert_eq!(restored["bindings"], bindings);
+            let profile = call(e, "", "__startupProfile", json!([]));
+            assert_eq!(profile["runtimeStates"][&id]["state"], "pending");
+            assert_eq!(
+                profile["runtimeStates"]["test.resolver"]["state"],
+                "pending"
+            );
+
+            for entity_id in [json!(42), json!("0042")] {
+                let entity = json!({"providerId":id,"kind":"music","id":entity_id});
+                let result = call(
+                    e,
+                    &id,
+                    "media.resolve",
+                    json!([{"entity":entity,"quality":"128k"}]),
+                );
+                assert_eq!(
+                    result,
+                    json!({
+                        "url":"https://example.test/selected.mp3",
+                        "providerId":id,"sourceId":source,"entity":entity,"quality":"128k",
+                        "context":{"entityId":entity_id,"sourceId":source,"quality":"128k"}
+                    })
+                );
+            }
+        }
         unsafe { baka_engine_free(e) };
     }
     #[test]

@@ -1,6 +1,7 @@
 import '../data/model/models.dart';
 import '../l10n/strings.dart';
 import '../rust/bridge.dart';
+import 'plugin_binding_policy.dart';
 
 /// Resolve presentation without activating a disabled plugin or changing owners.
 /// Missing metadata must never turn a package ID into a user-facing label.
@@ -37,4 +38,22 @@ List<String> pluginSourceDisplayNames(PluginCatalogItem plugin) {
     }
   }
   return names.isEmpty ? [tr('音乐插件')] : names.toList();
+}
+
+/// Compatibility captions use main-series codes rather than mutable names.
+/// Read disabled installations too, and admit future public series dynamically.
+List<String> pluginSourceDisplayCodes(PluginCatalogItem resolver) {
+  if (!RustBridge.isReady) return const [];
+  final bridge = RustBridge.instance;
+  final codes = <String>{};
+  for (final source in resolver.sources) {
+    for (final row in bridge.installedPlugins) {
+      final provider = bridge.installedPluginInfo(row['id']!);
+      if (provider?.supportsResolverBinding == true &&
+          provider!.sourceId == source) {
+        codes.add(publicProviderSeries(provider.id)!.toUpperCase());
+      }
+    }
+  }
+  return codes.toList();
 }

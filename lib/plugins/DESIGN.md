@@ -7,10 +7,11 @@ ordinary fallback captions. Shared collection/search subtitles, home/discovery,
 song identity headings, system audio/video metadata and download `{platform}`
 filenames use this policy. Creator/album text and typed ownership/copy payloads
 retain their original meaning. Mounted collection pages observe catalog changes
-without refetching or discarding their rows. Resolver compatibility descriptions
-match source protocols to every installed provider name, including disabled
-providers; unmatched protocols are omitted with a generic fallback when none
-match. Retired plugin cards retain their own saved names even when a current
+without refetching or discarding their rows. Resolver management compatibility
+descriptions match declared source protocols to installed eligible public main
+providers, including disabled providers, and show uppercase series codes instead
+of mutable names. Other families and unmatched protocols are omitted. Future
+public series appear automatically. Retired plugin cards retain their own saved names even when a current
 installation reuses the same ID. Logs, source URLs and identity clipboard JSON
 remain technical metadata; logs and error messages retain canonical IDs. Active
 audio/video source captions and retained music metadata observe catalog changes
@@ -81,7 +82,13 @@ Entity identity includes provider ID, kind and typed raw ID. Safe integral numer
 
 Validation is repeated at native and publication boundaries, with shared positive/negative vectors to expose drift. Provider-specific lyric and resolver protocols stay in independently updated JavaScript.
 
-2026-11-28: application resolver binding admission accepts only the five exact public `cc.baka.{wy,qq,kg,kw,mg}` package IDs, matching source protocols and `media.prepare`; UI and bridge use the same policy. Apple Music, Bilibili and internal `lyra.mesh.*` providers use their own media handlers. Restoration retires previously admitted AM/Bilibili bindings while retaining their installations. The native registry rejects unsupported bindings atomically, covering restored, disabled and lazily loaded packages. The reusable manifest/binding contract remains independent of the application's public-package policy. Historical public-label migrations target `cc.baka.*` without mapping internal providers by shared protocol or display label.
+2026-11-28: application resolver binding admission accepts every direct public `cc.baka.<series>` package that declares `media.prepare`, when its declared source protocol appears in the selected resolver's `sources`; UI, bridge and native registry enforce the same rule. This replaces the former five-package allowlist, including the AM/Bilibili restoration filter. Package IDs and protocols remain independent V2 identities; Soda and future protocol versions need no client update. Nested public IDs and internal `lyra.mesh.*` providers retain their own media handlers. Unsupported bindings still fail atomically, covering restored, disabled and lazily loaded packages. Historical public-label migrations remain independent of resolver eligibility.
+
+2026-11-28: rename the LX-specific management section to **解析插件**, and its
+selection sheet to **选择解析方式**, covering LX conversions and native V2 resolvers.
+Reuse the historical extension/LX graphic-equalizer icons for tabs and cards;
+derive per-card origin from saved `conversion.format == lx-to-v2` metadata, never
+from a display name. Preserve LX-specific legacy upgrade wording.
 
 2026-11-27: introduced executable V2-only contracts; tested JSON boundaries, immutable metadata, raw ID normalization and explicit binding. Physical-device behavior and runtime cutover are outside this slice.
 

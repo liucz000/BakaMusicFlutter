@@ -110,7 +110,7 @@ does not establish Apple linking, XCTest or device behavior.
 
 ## Independent public and internal plugin families
 
-Public cc.baka.* and internal lyra.mesh.* providers may share sourceId catalog protocols while using different upstream request/import algorithms. Never migrate one family by copying the other. Application LX binding admission uses exact public package/source pairs and media.prepare; the generic V2 contract remains reusable. Validate generated adapters through the real SDK: strict JSON transport rejects HTML before a later parser can recover, and transformed byte-helper names must not shadow provider variables. Explicit link imports must provide a bounded snapshot/reference that collections.members can enumerate without changing imported command IDs or losing share authorization.
+Public cc.baka.* and internal lyra.mesh.* providers may share sourceId catalog protocols while using different upstream request/import algorithms. Never migrate one family by copying the other. Application resolver binding admission accepts every direct cc.baka.<series> main provider with media.prepare and exact declared source compatibility; do not reintroduce a fixed series/version allowlist or infer protocol from package ID. The generic V2 contract remains reusable. Validate generated adapters through the real SDK: strict JSON transport rejects HTML before a later parser can recover, and transformed byte-helper names must not shadow provider variables. Explicit link imports must provide a bounded snapshot/reference that collections.members can enumerate without changing imported command IDs or losing share authorization.
 
 Protocol parity must compare each family with its own final pre-rewrite source.
 Comparing only adjacent V2 normalization revisions can preserve an earlier
@@ -134,8 +134,11 @@ Use the shared plugin display-name resolver for all ordinary source captions,
 including entity fallbacks, system media metadata and filename variables. Read
 current installed metadata even for disabled plugins; missing metadata falls
 back to localized generic text, never package IDs or source protocols. Resolve
-resolver compatibility protocols to installed provider names without assuming a
-protocol uniquely identifies a package. Retired/current plugin records can share
+ordinary source protocols to installed provider names without assuming a
+protocol uniquely identifies a package. Resolver management summaries instead
+use uppercase codes for compatible installed direct cc.baka.<series> main
+providers, including disabled metadata; omit other families and unmatched sources.
+Retired/current plugin records can share
 an ID, so retired management cards use their own saved name. Observe catalog
 revision changes for mounted details while retaining rows and scroll state.
 Keep canonical source IDs in logs and error messages. Active audio/video metadata
