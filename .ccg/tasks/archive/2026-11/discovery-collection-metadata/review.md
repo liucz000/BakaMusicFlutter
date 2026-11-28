@@ -1,0 +1,11 @@
+# Local review
+
+Final implementation follows LX 26.11.28 PlaylistGridCard source: one bottom-right numeric count badge, 45% black, 11px white text, 6px inset. Removed the earlier stacked metadata design per explicit user correction. Ordinary content retains the existing shared card and route components. Provider references are immutable; displayed count semantics remain accessible in a localized Tooltip.
+
+Reviewed both public and internal distributed plugin field shapes; no plugin source changes required. Home sizing uses actual layout constraints and retains the carousel anchor on rotation. Browse cursor fetches retain generation/workspace guards; automatic continuation checks viewport distance, prevents concurrent loads, stops on empty/duplicate pages and visited cursor tokens, and pauses on errors for explicit retry.
+
+A local worker review identified the chart no-progress loop; fixed and covered by an actual native provider fixture returning duplicate chart pages with advancing cursors. Root reviewed the final simplified badge and all staged changes. No unresolved Critical/Warning findings. Source inspection and Flutter widget screenshots are host evidence only, not Android/device or running-reference-app proof.
+
+External Claude analysis/review was not run, as explicitly prohibited. The optional verify-change script could not run because its CommonJS files inherit a parent type:module package; manual staged diff/documentation/scope review completed instead. No new architectural convention was necessary for spec evolution.
+
+Validation: final consolidated run passed all 62 tests using D:/flutter/bin/flutter.bat test --no-pub --concurrency=1 test/discovery_metadata_test.dart test/home_discovery_redesign_test.dart test/home_landscape_test.dart test/home_discovery_dock_test.dart test/discovery_and_large_collection_test.dart test/workspace_discovery_pages_test.dart test/localization_test.dart. Feature commit: e6b8260. Host preview PNGs were inspected in light/dark and narrow/landscape layouts. No device validation was performed. Static analysis with --no-fatal-infos passed; only pre-existing Flutter Material import deprecation infos remain. git diff --cached --check passed.

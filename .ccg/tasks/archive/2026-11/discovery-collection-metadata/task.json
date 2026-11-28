@@ -1,0 +1,13 @@
+{
+  "id": "discovery-collection-metadata",
+  "title": "首页歌单榜单元数据与页面设计",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived; feature commit e6b8260",
+  "createdAt": "2026-11-28T16:36:28.8655949Z",
+  "branch": "main",
+  "validation": "62 relevant tests passed; static analysis passed with existing deprecation infos"
+}
