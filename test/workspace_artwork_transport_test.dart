@@ -49,6 +49,18 @@ void main() {
   String url(HttpServer server, String path) =>
       'http://127.0.0.1:${server.port}/$path';
 
+  test('managed artwork accepts and caches a 20 MiB response', () async {
+    await online();
+    final endpoint = await server((request) async {
+      request.response.add(Uint8List(artworkResponseByteLimit));
+      await request.response.close();
+    });
+    final address = url(endpoint, 'twenty-mib');
+    final bytes = await fetchArtworkBytesCached(address);
+    expect(bytes.length, artworkResponseByteLimit);
+    expect(identical(peekArtworkBytes(address), bytes), isTrue);
+  });
+
   test('local mode rejects remote artwork with zero requests and preserves file cache', () async {
     var received = 0;
     final endpoint = await server((request) {

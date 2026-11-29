@@ -104,6 +104,7 @@ final _artworkByteCache = <String, _ArtworkEntry>{};
 int _artworkByteCount = 0;
 const artworkCacheByteLimit = 24 * 1024 * 1024;
 const artworkCacheEntryLimit = 72;
+const artworkResponseByteLimit = 20 * 1024 * 1024;
 
 Uint8List? peekArtworkBytes(String? url) {
   if (url == null) return null;
@@ -170,7 +171,7 @@ void _checkScope(String url, String scope) {
 /// [Image.network]. Several music CDNs reject Dart's default user agent.
 Future<Uint8List> fetchArtworkBytes(
   String url, {
-  int maxBytes = 10 * 1024 * 1024,
+  int maxBytes = artworkResponseByteLimit,
 }) async {
   final uri = Uri.parse(url);
   if (uri.scheme == 'file') {
@@ -195,7 +196,7 @@ Future<Uint8List> fetchArtworkBytes(
   if (uri.scheme != 'http' && uri.scheme != 'https') {
     throw const FormatException('unsupported artwork scheme');
   }
-  if (maxBytes <= 0 || maxBytes > 10 * 1024 * 1024) {
+  if (maxBytes <= 0 || maxBytes > artworkResponseByteLimit) {
     throw ArgumentError.value(maxBytes, 'maxBytes');
   }
   final scope = artworkCacheKey(url);

@@ -6,6 +6,51 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('default artwork limit accepts 20 MiB and preserves explicit smaller bounds', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    var requests = 0;
+    server.listen((request) async {
+      requests++;
+      final size = int.parse(request.uri.path.substring(1));
+      request.response.contentLength = size;
+      request.response.add(Uint8List(size));
+      try {
+        await request.response.close();
+      } catch (_) {}
+    });
+    String url(int size) => 'http://127.0.0.1:${server.port}/$size';
+    const twelve = 12 * 1024 * 1024;
+    expect(
+      (await fetchArtworkBytes(url(artworkResponseByteLimit))).length,
+      artworkResponseByteLimit,
+    );
+    expect(
+      (await fetchArtworkBytes(url(twelve), maxBytes: twelve)).length,
+      twelve,
+    );
+    await expectLater(
+      fetchArtworkBytes(url(twelve), maxBytes: 10 * 1024 * 1024),
+      throwsStateError,
+    );
+    await expectLater(
+      fetchArtworkBytes(url(artworkResponseByteLimit + 1)),
+      throwsStateError,
+    );
+    final before = requests;
+    for (final limit in [0, artworkResponseByteLimit + 1]) {
+      await expectLater(
+        fetchArtworkBytes(url(1), maxBytes: limit),
+        throwsArgumentError,
+      );
+    }
+    expect(
+      requests,
+      before,
+      reason: 'invalid limits must fail before dispatch',
+    );
+  });
+
   test(
     'byte pressure retains reused covers without fetching them again',
     () async {

@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const MAX_BYTES: usize = 10 * 1024 * 1024;
+const MAX_BYTES: usize = 20 * 1024 * 1024;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Request {
@@ -85,6 +85,8 @@ pub fn command(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
     fn command_value(gate: &WorkspaceTransport, command: Value) -> Value {
         gate.command(json!({"version":1,"command":command}))
             .unwrap()
@@ -131,6 +133,56 @@ mod tests {
                 command(&rt, &gate, &[input]).unwrap_err(),
                 "artwork_invalid_limit"
             );
+        }
+    }
+
+    #[test]
+    fn accepts_twenty_mib_and_bounds_declared_and_streamed_bodies() {
+        let (rt, gate, original) = setup();
+        for (size, limit, chunked, accepted) in [
+            (12 * 1024 * 1024, MAX_BYTES, false, true),
+            (MAX_BYTES, MAX_BYTES, true, true),
+            (MAX_BYTES + 1, MAX_BYTES, false, false),
+            (MAX_BYTES + 1, MAX_BYTES, true, false),
+            (12 * 1024 * 1024, 10 * 1024 * 1024, true, false),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let (release, held) = std::sync::mpsc::channel();
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_write_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut reader = BufReader::new(socket.try_clone().unwrap());
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" { break; }
+                }
+                let header = if chunked {
+                    format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{size:x}\r\n")
+                } else {
+                    format!("HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n\r\n")
+                };
+                let _ = socket.write_all(header.as_bytes());
+                let _ = socket.write_all(&vec![42; size]);
+                if chunked { let _ = socket.write_all(b"\r\n0\r\n\r\n"); }
+                let _ = held.recv_timeout(Duration::from_secs(10));
+            });
+            let mut input = original.clone();
+            input["url"] = json!(format!("http://{address}/cover"));
+            input["maxBytes"] = json!(limit);
+            let result = command(&rt, &gate, &[input]);
+            let _ = release.send(());
+            server.join().unwrap();
+            if accepted {
+                let value = result.unwrap();
+                let bytes = STANDARD.decode(value["bytes"].as_str().unwrap()).unwrap();
+                assert_eq!(bytes.len(), size);
+                assert_eq!(bytes.first(), Some(&42));
+                assert_eq!(bytes.last(), Some(&42));
+            } else {
+                assert_eq!(result.unwrap_err(), "artwork_exceeds_byte_limit");
+            }
         }
     }
     #[test]

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:baka_music/services/media_artwork_publisher.dart';
+import 'package:baka_music/player/artwork_network.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -57,6 +58,24 @@ void main() {
     artUri: Uri.parse('https://cover.test/$path'),
     artHeaders: {'Token': 'fixture'},
   );
+
+  test('20 MiB artwork remains publishable to OS media clients', () async {
+    final source = remote('twenty-mib');
+    owner.update(source);
+    responses[source.artUri.toString()]!.complete(
+      Uint8List(artworkResponseByteLimit),
+    );
+    final result = await ready.future.timeout(const Duration(seconds: 5));
+    expect(
+      await File.fromUri(result.artUri!).length(),
+      artworkResponseByteLimit,
+    );
+    expect(result.artHeaders, isNull);
+    ready = Completer<MediaItem>();
+    owner.update(source);
+    expect((await ready.future).artUri, result.artUri);
+    expect(requests[source.artUri.toString()], 1);
+  });
 
   test(
     'managed publication is prompt and sends only a generated local artifact',

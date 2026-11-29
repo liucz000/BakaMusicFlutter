@@ -92,7 +92,7 @@ class MediaArtworkPublisher {
       if (file == null) {
         final bytes = await _fetch(url);
         if (!_isCurrent(id, url, key, revision)) return;
-        if (bytes.isEmpty || bytes.length > 10 * 1024 * 1024) {
+        if (bytes.isEmpty || bytes.length > artworkResponseByteLimit) {
           throw StateError('media_artwork_invalid_bytes');
         }
         final directory = await (_directory ??= (() async {
