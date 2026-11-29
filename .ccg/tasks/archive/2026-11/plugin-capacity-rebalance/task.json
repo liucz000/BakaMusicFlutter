@@ -1,0 +1,14 @@
+{
+  "id": "plugin-capacity-rebalance",
+  "title": "Rebalance plugin source, HTTP and durable storage limits with matching runtime budgets",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "native-plugin-runtime",
+  "currentPhase": "completed",
+  "nextAction": "Archived; use a newly built client for expanded runtime capacities",
+  "createdAt": "2026-11-29T16:00:00Z",
+  "branch": "main",
+  "implementationCommit": "c0623a8",
+  "validation": "179 passed; 3 existing ignored; scoped analysis no errors/warnings; native DLL built; local review clear; no device/Apple build"
+}

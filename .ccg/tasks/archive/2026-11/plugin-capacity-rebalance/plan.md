@@ -1,0 +1,5 @@
+# Plugin capacity rebalance
+
+Explicit user requirements: remote plugin/subscription source transfer at least10MiB, double plugin HTTP response16→32MiB, double persistent per-plugin storage10→20MiB. Rebalance adjacent byte, heap and snapshot boundaries coherently rather than adding mutually incompatible entrance limits. Preserve streaming media paths, cancellation, transactional quota writes, workspace admission and smaller caller-specific limits.
+
+Ownership: runtime worker owns baka-plugin-host runtime limits/tests; source worker owns plugin_source_request and its tests plus related Dart source-transfer paths; root owns final policy integration/documentation/task records and evaluates internal template snapshot adjustments separately. External Claude is prohibited. Workers must not modify each other's files or spawn. Implement real boundary tests rather than numeric-constant assertions; review final diffs and run appropriate existing checks. Atomic commits per coherent feature; client pushes remain unauthorized, plugin publication only if templates are actually changed.
