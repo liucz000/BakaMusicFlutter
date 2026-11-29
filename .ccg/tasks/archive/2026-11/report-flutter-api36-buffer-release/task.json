@@ -1,0 +1,14 @@
+{
+  "id": "report-flutter-api36-buffer-release",
+  "title": "Submit an official Flutter issue for API 36 per-buffer SurfaceControl release callbacks",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "android",
+  "currentPhase": "completed",
+  "nextAction": "Archived; await upstream triage",
+  "createdAt": "2026-11-29T07:02:03Z",
+  "branch": "main",
+  "issueUrl": "https://github.com/flutter/flutter/issues/197561",
+  "completedAt": "2026-11-29T07:04:49Z"
+}
