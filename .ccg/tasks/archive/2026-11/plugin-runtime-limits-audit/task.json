@@ -1,0 +1,20 @@
+{
+  "id": "plugin-runtime-limits-audit",
+  "title": "Audit current client/provider limits; defer custom offline foundation implementation",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "low",
+  "domain": "runtime-audit",
+  "currentPhase": "completed",
+  "nextAction": "Archived source audit; custom offline foundation remains deferred per user instruction",
+  "createdAt": "2026-11-29T15:00:00Z",
+  "branch": "main",
+  "scope": "Read-only runtime audit; no foundation implementation per latest user steering",
+  "result": "docs/PLUGIN_RUNTIME_LIMITS.md",
+  "validation": {
+    "nativeHostTestsPassed": 14,
+    "failures": 0,
+    "runtimeChanges": false,
+    "deviceVerified": false
+  }
+}
