@@ -1,0 +1,13 @@
+{
+  "id": "evaluate-hcpp-product-value",
+  "title": "Evaluate HCPP user value against custom Flutter engine lifecycle costs",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "low",
+  "domain": "android",
+  "currentPhase": "completed",
+  "nextAction": "Recommendation delivered: official stable with HCPP off for ordinary releases; retain experiment; implementation policy has not been changed",
+  "createdAt": "2026-11-29T06:48:57Z",
+  "branch": "main",
+  "completedAt": "2026-11-29T06:54:34Z"
+}
