@@ -1440,5 +1440,7 @@
   "{0}万": "{0} ten thousand",
   "{0}人听过": "{0} listeners",
   "{0}次播放": "{0} plays",
-  "热度 {0}": "Popularity {0}"
+  "热度 {0}": "Popularity {0}",
+  "查看图片": "View image",
+  "图片加载失败": "Image could not load"
 }

@@ -92,12 +92,54 @@ fn integer(value: &Value) -> Option<i64> {
     value.as_i64().or_else(|| value.as_str()?.parse().ok())
 }
 
+fn image_url(value: &Value) -> Option<String> {
+    let value = value.as_str()?.trim();
+    let url = reqwest::Url::parse(value).ok()?;
+    (matches!(url.scheme(), "http" | "https")
+        && url.host_str().is_some()
+        && url.username().is_empty()
+        && url.password().is_none())
+    .then(|| value.to_owned())
+}
+
+// Providers own service-specific image fields. The shared contract accepts
+// images as URL strings or descriptors, retaining original order and metadata.
+fn normalize_images(raw: &Value) -> Vec<Value> {
+    let mut seen = std::collections::HashSet::new();
+    raw["images"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|image| {
+            let url = image_url(if image.is_string() {
+                image
+            } else {
+                &image["url"]
+            })?;
+            if !seen.insert(url.clone()) {
+                return None;
+            }
+            let mut descriptor = json!({"url":url});
+            if let Some(thumbnail) = image_url(&image["thumbnailUrl"]) {
+                descriptor["thumbnailUrl"] = json!(thumbnail);
+            }
+            for dimension in ["width", "height"] {
+                if let Some(value) = integer(&image[dimension]).filter(|v| *v > 0) {
+                    descriptor[dimension] = json!(value);
+                }
+            }
+            Some(descriptor)
+        })
+        .collect()
+}
+
 fn normalize_item(raw: &Value, depth: usize) -> Result<Option<Value>, String> {
     if !raw.is_object() {
         return Ok(None);
     }
     let content = normalize_content(text(field(raw, &["comment", "content", "text"])));
-    if content.trim().is_empty() {
+    let images = normalize_images(raw);
+    if content.trim().is_empty() && images.is_empty() {
         return Ok(None);
     }
     let context = raw.get("replyContext").filter(|value| !value.is_null());
@@ -141,6 +183,7 @@ fn normalize_item(raw: &Value, depth: usize) -> Result<Option<Value>, String> {
         "nickName": text(field(raw, &["nickName", "nickname", "userName", "name"])),
         "avatar": text(field(raw, &["avatar", "userAvatar", "headPic"])),
         "comment": content,
+        "images": images,
         "like": integer(field(raw, &["like", "likeCount", "likes", "like_count"])),
         "createAt": time,
         "location": text(field(raw, &["location", "address"])),
@@ -223,6 +266,52 @@ pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn images_survive_without_text_in_comments_replies_and_quotes() {
+        let page = normalize_page(json!({"items":[{
+            "id":"image-only", "comment":"",
+            "images":[{"url":"https://images.example/full.png?token=original", "thumbnailUrl":"https://images.example/thumb.png", "width":"800", "height":600},
+                "https://images.example/second.gif", "https://images.example/second.gif",
+                {"url":"https://user:password@images.example/private.png"},
+                {"url":"file:///private.png"}, {"url":"data:image/png;base64,AA"}, null],
+            "replies":[{"id":"reply","images":[{"url":"https://images.example/reply.webp"}]}],
+            "quote":{"id":"quote","images":["https://images.example/quote.jpg"]}
+        },{"id":"invalid-image-only","images":["javascript:alert(1)"]},
+          {"id":"plain","comment":"plain text","images":{"url":"https://images.example/not-an-array"}}], "nextCursor":"next"})).unwrap();
+        let items = page["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["comment"], "");
+        assert_eq!(
+            items[0]["images"],
+            json!([
+                {"url":"https://images.example/full.png?token=original", "thumbnailUrl":"https://images.example/thumb.png", "width":800,"height":600},
+                {"url":"https://images.example/second.gif"}
+            ])
+        );
+        assert_eq!(
+            items[0]["replies"][0]["images"][0]["url"],
+            "https://images.example/reply.webp"
+        );
+        assert_eq!(
+            items[0]["quote"]["images"][0]["url"],
+            "https://images.example/quote.jpg"
+        );
+        assert_eq!(items[1]["images"], json!([]));
+        assert_eq!(page["nextCursor"], "next");
+    }
+
+    #[test]
+    fn plugin_image_only_response_survives_actual_native_dispatch() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let host = PluginHost::new("test.fixture").await.unwrap();
+            host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:['comments.list']},handlers:{comments:{list:async()=>({items:[{id:'picture',images:[{url:'https://images.example/comment.jpg',width:400,height:300}],replies:[{images:['https://images.example/reply.jpg']}]}],nextCursor:null})}}}").await.unwrap();
+            let result = resolve(&host, &[json!({"entity":{"id":42},"limit":30})]).await.unwrap();
+            assert_eq!(result["items"][0]["id"], "picture");
+            assert_eq!(result["items"][0]["images"][0]["width"], 400);
+            assert_eq!(result["items"][0]["replies"][0]["images"][0]["url"], "https://images.example/reply.jpg");
+        });
+    }
 
     #[test]
     fn aliases_replies_and_pagination() {

@@ -257,3 +257,16 @@ and value bytes and preserve transactional rollback. A larger host quota does
 not override individual provider snapshot budgets. Verify actual text/JSON/hex
 round trips through QuickJS as well as declared and streamed HTTP boundaries;
 hex/JSON copies can bind the heap before byte admission.
+
+## Comment attachments
+
+Comment media must survive provider mapping, native normalization and Dart/UI,
+including image-only entries, nested replies and quoted parents. Providers own
+service-specific image field parsing; shared Rust consumes reusable `images`
+descriptors and checks remote references. Thumbnail and original URLs are
+distinct: keep originals for zoom previews. Use the shared workspace-aware
+artwork loader for both; direct Image.network bypasses revocation and byte caps.
+Retained attachment widgets and root-level previews must observe `artworkEpoch`,
+key their completed image state by scope, and reject fallbacks started by a
+retired attempt. Test actual decoded frames and in-flight requests across
+online/local/online, plus popup then page back under real WorkspaceShell.

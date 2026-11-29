@@ -5,6 +5,7 @@ import '../../data/model/models.dart';
 import '../../data/model/music_comment.dart';
 import '../../rust/bridge.dart';
 import '../../widgets/track_artwork.dart';
+import 'comment_images.dart';
 
 typedef CommentLoader = Future<MusicCommentPage> Function(
   Track track,
@@ -439,24 +440,30 @@ class _CommentTile extends StatelessWidget {
               ],
             ],
           ),
-          Padding(
-            padding: EdgeInsets.only(left: depth == 0 ? 48 : 0, top: 10),
-            child: _CommentBody(
-              key: PageStorageKey((
-                'comment-body',
-                comment.id,
-                comment.content,
-                depth,
-              )),
-              content: comment.content,
-              style: text.bodyMedium?.copyWith(
-                fontSize: 15,
-                height: 1.65,
-                letterSpacing: 0,
-                color: colors.onSurface,
+          if (comment.content.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(left: depth == 0 ? 48 : 0, top: 10),
+              child: _CommentBody(
+                key: PageStorageKey((
+                  'comment-body',
+                  comment.id,
+                  comment.content,
+                  depth,
+                )),
+                content: comment.content,
+                style: text.bodyMedium?.copyWith(
+                  fontSize: 15,
+                  height: 1.65,
+                  letterSpacing: 0,
+                  color: colors.onSurface,
+                ),
               ),
             ),
-          ),
+          if (comment.images.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(left: depth == 0 ? 48 : 0, top: 10),
+              child: CommentImages(images: comment.images),
+            ),
           if (details.isNotEmpty)
             Padding(
               padding: EdgeInsets.only(top: 10, left: depth == 0 ? 48 : 0),
@@ -678,16 +685,21 @@ class _CommentQuote extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          _CommentBody(
-            // SelectableText must not restore ExpansionTile's bool as an offset.
-            key: PageStorageKey((
-              'comment-quote-body',
-              comment.id,
-              comment.content,
-            )),
-            content: comment.content,
-            style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
-          ),
+          if (comment.content.isNotEmpty)
+            _CommentBody(
+              // SelectableText must not restore ExpansionTile's bool as an offset.
+              key: PageStorageKey((
+                'comment-quote-body',
+                comment.id,
+                comment.content,
+              )),
+              content: comment.content,
+              style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+            ),
+          if (comment.images.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            CommentImages(images: comment.images),
+          ],
         ],
       ),
     );

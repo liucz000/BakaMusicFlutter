@@ -1534,6 +1534,8 @@ const english = <String, String>{
   "{0}人听过": "{0} listeners",
   "{0}次播放": "{0} plays",
   "热度 {0}": "Popularity {0}",
+  "查看图片": "View image",
+  "图片加载失败": "Image could not load",
 };
 const traditionalChinese = <String, String>{
   "启动遇到了一点问题": "啟動遇到了一點問題",
@@ -3004,4 +3006,6 @@ const traditionalChinese = <String, String>{
   "{0}人听过": "{0}人聽過",
   "{0}次播放": "{0}次播放",
   "热度 {0}": "熱度 {0}",
+  "查看图片": "檢視圖片",
+  "图片加载失败": "圖片載入失敗",
 };

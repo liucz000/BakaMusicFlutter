@@ -5,6 +5,8 @@ import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
+
 import '../data/model/models.dart';
 import '../rust/bridge.dart';
 import '../services/workspace_service.dart';
@@ -41,6 +43,11 @@ bool _remote(String url) {
 }
 
 int _remoteGeneration = 0;
+final _artworkEpoch = ValueNotifier<int>(0);
+
+/// Retained remote-image surfaces must discard completed frames on revocation.
+ValueListenable<int> get artworkEpoch => _artworkEpoch;
+
 ArtworkWorkspaceBinding? _workspace;
 bool get artworkWorkspaceManaged => _workspace != null;
 final _legacyClients = <HttpClient>{};
@@ -58,6 +65,7 @@ void _invalidateRemoteArtwork() {
   for (final url in _artworkByteCache.keys.where(_remote).toList()) {
     _evictArtwork(url);
   }
+  _artworkEpoch.value = _remoteGeneration;
 }
 
 /// Application-lifetime binding, installed before surfaces or prefetchers run.
