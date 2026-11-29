@@ -1,0 +1,14 @@
+{
+  "id": "stage-hcpp-cleanup-for-manual-delete",
+  "title": "Move remaining HCPP experiment files into dedicated folders for manual deletion",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "low",
+  "domain": "maintenance",
+  "currentPhase": "completed",
+  "nextAction": "User may delete all three staging folders listed in report.md",
+  "createdAt": "2026-11-29T07:37:42.3133762Z",
+  "branch": "main",
+  "completedAt": "2026-11-29T07:41:36.870273+00:00",
+  "result": "Moved and verified 13 Windows directories and the remaining Ubuntu checkout; primary archive and official APK preserved"
+}

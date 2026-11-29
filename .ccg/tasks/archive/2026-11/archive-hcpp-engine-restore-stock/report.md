@@ -93,3 +93,12 @@ Ninja returned exit 1 for two generated-directory removals despite removing
 8,137 files. This is a partial native clean, not an entirely removed output
 tree. The primary C: space problem was resolved by actual VHDX compaction; the
 remaining small directories are retained with the above limitations.
+
+## Follow-up: manual deletion staging
+
+At the user's request, the remaining directories above and the small Python
+engine cache were subsequently moved into C:/HCPP-DELETE-ME-20261129,
+D:/HCPP-DELETE-ME-20261129 and Ubuntu's /home/zako/HCPP-DELETE-ME-20261129.
+The original paths are now absent. Contents were verified after the moves;
+deletion and its space recovery are left to the user. See the sibling archived
+stage-hcpp-cleanup-for-manual-delete task report for the inventory and results.

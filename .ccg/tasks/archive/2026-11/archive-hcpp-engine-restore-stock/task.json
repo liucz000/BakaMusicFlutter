@@ -6,7 +6,7 @@
   "risk": "medium",
   "domain": "android",
   "currentPhase": "completed",
-  "nextAction": "Archived; smaller cleanup residuals remain blocked or retained as documented in report.md",
+  "nextAction": "Residual files staged for user manual deletion; see stage-hcpp-cleanup-for-manual-delete",
   "createdAt": "2026-11-29T07:10:00Z",
   "branch": "main",
   "archivePath": "D:/Backups/BakaMusicFlutter/hcpp-engine-20261129.zip",
@@ -14,5 +14,5 @@
   "completedAt": "2026-11-29T07:33:12.531239+00:00",
   "result": "Official HCPP-off release restored; archive verified; C VHDX reclaimed 14.34 GiB and D net free space increased 10.57 GiB",
   "cleanupComplete": false,
-  "cleanupLimitations": "363 MiB Windows diagnostics, 465.7 MiB Windows artifact/staging/metadata and about 230 MiB tracked WSL checkout remain"
+  "cleanupLimitations": "No longer scattered at original paths: 363 MiB C staging, 465.8 MiB D staging and 229.5 MiB Ubuntu staging await manual deletion"
 }
