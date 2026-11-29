@@ -246,3 +246,14 @@ Keep worksNum as upstream display metadata. V2 page total describes the validate
 Song artist navigation preserves opaque provider artist fields through native identity normalization while keeping track-owned provider identity and canonical artist kind/type authoritative. Both More entry points and direct artist search share metadata hydration. Collection page responses contain the original request seed: merge enrichment deltas against that seed so later pagination cannot restore an old image over a hydrated header. Song/album/detail requests must update the same artist header without empty-field overwrite. Online artist portraits must not fall back to the first song's album cover; preserve explicit local artwork behavior.
 
 The shared image loading ceiling is20MiB in Dart, native artwork transport and OS artwork publication. Preserve smaller explicit request limits and enforce both declared length and streamed body limits; rebuild/exercise the native library when these limits change. Download/tag-embedding policies are separate. A successful image GET alone does not prove client display compatibility: verify size against the actual loader and retain source thumbnail optimizations.
+
+## Plugin capacity policy
+
+Plugin source admission must stay consistent across native remote transfers,
+Dart import/restore, and Android/iOS local document pickers. Native shared byte
+ceilings live in `baka-plugin-host::limits`; V2 exposes a frozen `sdk.limits`
+snapshot for independently updated providers. Count durable quota in UTF-8 key
+and value bytes and preserve transactional rollback. A larger host quota does
+not override individual provider snapshot budgets. Verify actual text/JSON/hex
+round trips through QuickJS as well as declared and streamed HTTP boundaries;
+hex/JSON copies can bind the heap before byte admission.

@@ -22,7 +22,7 @@ use crate::shim;
 
 /// Plugins can allocate a lot while parsing a big search response, but a
 /// runaway script must not take the app down with it.
-const MEMORY_LIMIT: usize = 128 * 1024 * 1024;
+const MEMORY_LIMIT: usize = crate::limits::HEAP_BYTES;
 
 /// QuickJS defaults to 256 KiB. Several harvested scripts use recursive
 /// descent parsers, so give them room before blaming the host for a stack

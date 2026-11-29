@@ -548,7 +548,7 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
   private func readPlugins(_ urls: [URL]) -> [[String: String]] {
     urls.map { url in
       do {
-        let data = try readScopedLimited(url, limit: 5 * 1024 * 1024)
+        let data = try readScopedLimited(url, limit: 10 * 1024 * 1024)
         guard let payload = String(data: data, encoding: .utf8) else {
           throw NSError(domain: "DocumentsPlugin", code: 1, userInfo: [NSLocalizedDescriptionKey: "文件不是有效 UTF-8 文本"])
         }

@@ -20,6 +20,7 @@ import 'local_plugin_import.dart';
 import 'plugin_network_dialog.dart';
 import '../../services/external_document_inbox.dart';
 import '../../plugins/plugin_import_content.dart';
+import '../../plugins/plugin_contract.dart' show pluginSourceByteLimit;
 import '../../plugins/plugin_display_name.dart';
 import '../../plugins/phone_plugin_import.dart';
 import 'phone_plugin_import_panel.dart';
@@ -73,7 +74,7 @@ class _PluginsPageState extends State<PluginsPage> {
         if (!document.isReadable) continue;
         final file = File(document.path);
         try {
-          if (await file.length() <= 5 * 1024 * 1024 &&
+          if (await file.length() <= pluginSourceByteLimit &&
               isPluginImportContent(await file.readAsString())) {
             candidates.add(document);
           }
@@ -187,8 +188,8 @@ class _PluginsPageState extends State<PluginsPage> {
         throw FormatException(tr('请输入插件地址或选择本地文件。'));
       }
       final file = File(input);
-      if (await file.length() > 5 * 1024 * 1024) {
-        throw FormatException(tr("插件超过 5 MB"));
+      if (await file.length() > pluginSourceByteLimit) {
+        throw FormatException(tr("插件超过 10 MB"));
       }
       await _bridge.importPluginContent(
         file.uri.pathSegments.last,

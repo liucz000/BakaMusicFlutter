@@ -72,7 +72,7 @@ inspection and registry publication. Flutter owns the sheet and confirmations;
 the first confirmation permits download/inspection, while the second installs
 the retained bytes as one registry update. Preview subscriptions allow at most
 20 direct children, no nested subscriptions and 10 MiB total downloaded source;
-the native 5 MiB per-response bound also applies. Registry changes invalidate
+the native 10 MiB per-response bound also applies. Registry changes invalidate
 previews; loaded manifests must equal those shown before publication. Stopping
 while the platform registry write is pending compensates that write and restores
 the prior native registry. Native cancellation before publication does not

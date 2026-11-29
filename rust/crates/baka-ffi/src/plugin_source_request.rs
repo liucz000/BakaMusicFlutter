@@ -1,13 +1,11 @@
 //! Bounded plugin/subscription source transfer with the original task permit.
 //! Registration and script execution stay in the existing plugin owner.
 use baka_core::workspace::{NetworkCapability, Permit};
-use baka_plugin_host::workspace_transport::WorkspaceTransport;
+use baka_plugin_host::{limits::PLUGIN_SOURCE_BYTES, workspace_transport::WorkspaceTransport};
 use reqwest::{Url, header};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
-
-const MAX_BYTES: usize = 5 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -83,7 +81,7 @@ async fn fetch(workspace: &WorkspaceTransport, args: &[Value]) -> Result<Value, 
             }
             if response
                 .content_length()
-                .is_some_and(|size| size > MAX_BYTES as u64)
+                .is_some_and(|size| size > PLUGIN_SOURCE_BYTES as u64)
             {
                 return Err("plugin_source_exceeds_byte_limit".into());
             }
@@ -93,7 +91,7 @@ async fn fetch(workspace: &WorkspaceTransport, args: &[Value]) -> Result<Value, 
                 .await
                 .map_err(|_| "plugin_source_body_failed")?
             {
-                if chunk.len() > MAX_BYTES.saturating_sub(bytes.len()) {
+                if chunk.len() > PLUGIN_SOURCE_BYTES.saturating_sub(bytes.len()) {
                     return Err("plugin_source_exceeds_byte_limit".into());
                 }
                 bytes.extend_from_slice(&chunk);
@@ -158,6 +156,88 @@ mod tests {
             gate,
             json!({"version":1,"url":"http://127.0.0.1:1/script","permit":permit}),
         )
+    }
+    #[test]
+    fn source_http_accepts_six_and_ten_mib_and_bounds_declared_and_chunked_bodies() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let (rt, gate, request) = setup();
+        for (size, chunked) in [
+            (6 * 1024 * 1024, false),
+            (PLUGIN_SOURCE_BYTES, true),
+            (PLUGIN_SOURCE_BYTES + 1, false),
+            (PLUGIN_SOURCE_BYTES + 1, true),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let source = format!("// @baka-provider 2\n/*{}*/", " ".repeat(size - 24));
+            assert_eq!(source.len(), size);
+            let expected = source.clone();
+            let (finish, finished) = std::sync::mpsc::channel();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                stream
+                    .set_write_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    let mut byte = [0];
+                    stream.read_exact(&mut byte).unwrap();
+                    head.push(byte[0]);
+                }
+                if chunked {
+                    stream.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n").unwrap();
+                    for bytes in source.as_bytes().chunks(64 * 1024) {
+                        // Rejection may close the socket before the final frame.
+                        if write!(stream, "{:x}\r\n", bytes.len())
+                            .and_then(|_| stream.write_all(bytes))
+                            .and_then(|_| stream.write_all(b"\r\n"))
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
+                    let _ = stream.write_all(b"0\r\n\r\n");
+                } else {
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n"
+                    )
+                    .unwrap();
+                    if size <= PLUGIN_SOURCE_BYTES {
+                        stream.write_all(source.as_bytes()).unwrap();
+                    }
+                }
+                // Keep the fixture socket alive through native body consumption.
+                let _ = finished.recv_timeout(Duration::from_secs(25));
+            });
+            let mut input = request.clone();
+            input["url"] = json!(format!("http://{address}/source.js"));
+            let result = command(&rt, &gate, &[input]);
+            let _ = finish.send(());
+            server.join().unwrap();
+            if size <= PLUGIN_SOURCE_BYTES {
+                assert_eq!(
+                    result
+                        .unwrap_or_else(|error| panic!("size={size}, chunked={chunked}: {error}"))
+                        ["source"],
+                    expected
+                );
+            } else {
+                assert_eq!(result.unwrap_err(), "plugin_source_exceeds_byte_limit");
+            }
+        }
+        // Increasing source admission cannot authorize a task from an old epoch.
+        transition(&gate, json!({"type":"switch","mode":"local"}));
+        transition(&gate, json!({"type":"switch","mode":"online"}));
+        assert_eq!(
+            command(&rt, &gate, &[request]).unwrap_err(),
+            "workspace_request_expired"
+        );
     }
     #[test]
     fn rejects_protocol_credentials_and_invalid_envelopes() {

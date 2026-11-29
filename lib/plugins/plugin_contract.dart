@@ -1,6 +1,9 @@
 /// Executable V2 package contract. This does not activate the V2-only runtime.
 library;
 
+/// UTF-8 source admission limit, matching the native plugin host.
+const pluginSourceByteLimit = 10 * 1024 * 1024;
+
 enum PluginKind { provider, resolver }
 
 const _capabilities = <String>{

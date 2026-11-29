@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/plugins/plugin_contract.dart';
 import 'package:baka_music/services/workspace_plugin_binding.dart';
 import 'package:baka_music/services/workspace_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,6 +42,20 @@ void main() {
                 ],
               }),
             );
+          case '/large-subscription.json':
+            request.response.write(
+              jsonEncode({
+                'plugins': ['ten.js'],
+              }),
+            );
+          case '/six.js':
+          case '/ten.js':
+            final size = path == '/six.js'
+                ? 6 * 1024 * 1024
+                : pluginSourceByteLimit;
+            request.response.write(
+              '$script/*${' ' * (size - utf8.encode(script).length - 4)}*/',
+            );
           case '/children.json':
             request.response.write(
               jsonEncode({
@@ -70,11 +85,13 @@ void main() {
               'file:///plugin.js',
             );
           case '/large-header':
-            final bytes = List<int>.filled(5 * 1024 * 1024 + 1, 0x20);
+            final bytes = List<int>.filled(pluginSourceByteLimit + 1, 0x20);
             request.response.contentLength = bytes.length;
             request.response.add(bytes);
           case '/large-body':
-            request.response.add(List<int>.filled(5 * 1024 * 1024 + 1, 0x20));
+            request.response.add(
+              List<int>.filled(pluginSourceByteLimit + 1, 0x20),
+            );
           case '/invalid-utf8':
             request.response.add([0xff]);
           case '/empty':
@@ -144,6 +161,20 @@ void main() {
     expect(paths, ['/subscription.json', '/complete.js']);
     expect(bridge.pluginCatalog.single.displayName, 'URL Native');
     await bridge.removePlugin(bridge.pluginCatalog.single.id);
+    for (final path in ['/six.js', '/large-subscription.json']) {
+      final large = await bridge.reloadPluginsFromUrls([url(path)]);
+      expect(large.failures, isEmpty);
+      expect(
+        large.restoredUrls.single,
+        url(path == '/six.js' ? '/six.js' : '/ten.js'),
+      );
+      expect(bridge.pluginCatalog.single.displayName, 'URL Native');
+      expect(
+        utf8.encode(bridge.installedPlugins.single['source']!),
+        hasLength(path == '/six.js' ? 6 * 1024 * 1024 : pluginSourceByteLimit),
+      );
+      await bridge.removePlugin(bridge.pluginCatalog.single.id);
+    }
     final permit = await bridge.capturePluginPermit();
     Future<Object?> fetch(String path, {Map<String, dynamic>? token}) =>
         bridge.callEntry('', '__pluginSourceFetch', [

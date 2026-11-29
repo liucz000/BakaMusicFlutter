@@ -25,7 +25,7 @@ and `removeItem(key)`. Missing keys return null. The host receives an absolute
 application-support `plugin-storage` directory from Flutter; plugins cannot choose
 paths. Native Rust stores strings in a separate SQLite database for each stable
 plugin ID (SHA-256 filename), with parameterized queries, transactional writes and
-a 10 MiB quota. Keys contain 1–1024 UTF-8 bytes. Storage failure rejects the call;
+a 20 MiB quota (aggregate UTF-8 keys and values). Keys contain 1–1024 UTF-8 bytes. Storage failure rejects the call;
 there is no temporary memory fallback. Reloads, lazy initialization and download
 hosts use the same directory. Clearing app data removes stored values.
 

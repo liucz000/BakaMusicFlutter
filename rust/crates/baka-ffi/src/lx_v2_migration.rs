@@ -1,12 +1,12 @@
 //! Source-to-source LX import: generated artifacts use only the V2 host contract.
 use super::plugin_lifecycle::Lease;
+use baka_plugin_host::limits::PLUGIN_SOURCE_BYTES;
 use baka_plugin_host::{PluginHost, plugin_network::PluginNetwork};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use std::time::Duration;
 
-const MAX_SOURCE: usize = 5 * 1024 * 1024;
 const ADAPTER: &str = include_str!("lx_v2_adapter.js");
 
 #[cfg(test)]
@@ -41,8 +41,8 @@ pub(super) async fn prepare_import(
     let source = request["source"]
         .as_str()
         .ok_or("plugin_import_missing_source")?;
-    if source.len() > MAX_SOURCE {
-        return Err("Plugin exceeds 5 MB".into());
+    if source.len() > PLUGIN_SOURCE_BYTES {
+        return Err("Plugin exceeds 10 MB".into());
     }
     let kind = request["kind"].as_str().unwrap_or("auto");
     if !matches!(kind, "auto" | "v2" | "lx") {
@@ -140,8 +140,8 @@ fn generated(
     let original = request["source"]
         .as_str()
         .ok_or("lx_conversion_missing_source")?;
-    if original.len() > MAX_SOURCE {
-        return Err("LX source exceeds 5 MB".into());
+    if original.len() > PLUGIN_SOURCE_BYTES {
+        return Err("LX source exceeds 10 MB".into());
     }
     if marked_source(original).is_some() {
         return Err("lx_conversion_already_v2".into());
@@ -189,8 +189,8 @@ fn generated(
         "// @baka-provider 2\n{ADAPTER}\nmodule.exports={{manifest:{manifest},handlers:{{media:{{resolve:createLegacyLxAdapter({},{info})}}}}}};\n",
         serde_json::to_string(original).map_err(|e| e.to_string())?
     );
-    if source.len() > MAX_SOURCE {
-        return Err("Converted LX source exceeds 5 MB".into());
+    if source.len() > PLUGIN_SOURCE_BYTES {
+        return Err("Converted LX source exceeds 10 MB".into());
     }
     Ok((source, manifest))
 }

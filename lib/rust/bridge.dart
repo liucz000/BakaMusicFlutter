@@ -1299,8 +1299,9 @@ class RustBridge {
     String kind = 'auto',
     String? phoneSessionId,
   }) async {
-    if (source.trim().isEmpty || utf8.encode(source).length > 5 * 1024 * 1024)
-      throw const FormatException('Plugin is empty or larger than 5 MB');
+    if (source.trim().isEmpty ||
+        utf8.encode(source).length > contract.pluginSourceByteLimit)
+      throw const FormatException('Plugin is empty or larger than 10 MB');
     final permit =
         workspacePermit ??
         (acquirePermit ? await _capturePluginPermit() : null);

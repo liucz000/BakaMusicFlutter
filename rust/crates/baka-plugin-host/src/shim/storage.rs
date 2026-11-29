@@ -6,7 +6,7 @@ use rquickjs::{
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
-const LIMIT: usize = 10 * 1024 * 1024;
+use crate::limits::STORAGE_BYTES as LIMIT;
 
 fn access(
     path: &std::path::Path,
@@ -95,4 +95,38 @@ pub(crate) fn install(ctx: &Ctx<'_>, root: PathBuf, id: &str) -> rquickjs::Resul
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aggregate_utf8_quota_is_atomic_at_exact_boundary() {
+        let root = std::env::temp_dir().join(format!(
+            "baka-storage-quota-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let path = root.join("plugin.sqlite3");
+        let value = "音".repeat((LIMIT - 8) / 3);
+        access(&path, "a", Some(Some(&value))).unwrap();
+        let remaining = LIMIT - 1 - value.len() - "二".len();
+        access(&path, "二", Some(Some(&"x".repeat(remaining)))).unwrap();
+        assert!(access(&path, "a", Some(Some(&(value.clone() + "x")))).is_err());
+        assert_eq!(
+            access(&path, "a", None).unwrap().as_deref(),
+            Some(value.as_str())
+        );
+        assert!(access(&path, "z", Some(Some(""))).is_err());
+        assert_eq!(access(&path, "z", None).unwrap(), None);
+        // Separate connections verify committed persistence after rejected writes.
+        assert_eq!(access(&path, "二", None).unwrap().unwrap().len(), remaining);
+        access(&path, "a", Some(None)).unwrap();
+        access(&path, "z", Some(Some("replacement"))).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

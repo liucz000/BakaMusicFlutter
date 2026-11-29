@@ -317,7 +317,7 @@ class MainActivity : AudioServiceActivity() {
                 try {
                     name = displayName(selected)
                     val bytes = contentResolver.openInputStream(selected)!!.use {
-                        it.readBytesWithLimit(5 * 1024 * 1024)
+                        it.readBytesWithLimit(10 * 1024 * 1024)
                     }
                     mapOf("name" to name, "payload" to bytes.toString(Charsets.UTF_8))
                 } catch (error: Exception) {
@@ -389,7 +389,7 @@ class MainActivity : AudioServiceActivity() {
             val count = read(buffer, 0, minOf(buffer.size, limit + 1 - output.size()))
             if (count == -1) break
             output.write(buffer, 0, count)
-            require(output.size() <= limit) { "插件超过 5 MB" }
+            require(output.size() <= limit) { "插件超过 10 MB" }
         }
         return output.toByteArray()
     }

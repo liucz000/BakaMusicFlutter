@@ -782,8 +782,8 @@ unsafe fn reload_plugins_impl(
         {
             return Err(format!("platform `{id}` appears more than once"));
         }
-        if source.len() > 5 * 1024 * 1024 {
-            return Err("Plugin exceeds 5 MB".into());
+        if source.len() > baka_plugin_host::limits::PLUGIN_SOURCE_BYTES {
+            return Err("Plugin exceeds 10 MB".into());
         }
         let variables = object
             .get("variables")
@@ -1301,8 +1301,8 @@ unsafe fn call_impl(
         let source = request["source"]
             .as_str()
             .ok_or("plugin_inspect_missing_source")?;
-        if source.len() > 5 * 1024 * 1024 {
-            return Err("Plugin exceeds 5 MB".into());
+        if source.len() > baka_plugin_host::limits::PLUGIN_SOURCE_BYTES {
+            return Err("Plugin exceeds 10 MB".into());
         }
         let variables = request
             .get("variables")

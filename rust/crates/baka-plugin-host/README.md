@@ -12,6 +12,13 @@ script loaders, npm modules, Buffer, DOM or LX event runtime are installed.
 `inspect_source(source, variables)` evaluates metadata in a disposable context
 with no persistent storage, initialization I/O or handler calls.
 
+`limits` centralizes source admission (10 MiB), HTTP responses (32 MiB),
+per-plugin durable UTF-8 key/value storage (20 MiB), byte/zlib operations
+(32 MiB), and the QuickJS heap ceiling (256 MiB). V2 providers can read these
+byte counts through frozen `sdk.limits`; older clients lack that object.
+Provider snapshot budgets remain independent. See
+`docs/PLUGIN_RUNTIME_LIMITS.md` at the repository root for the full inventory.
+
 `call_entry("search", &[request])` dispatches exactly one named object to a
 declared capability. Paged responses retain opaque cursors without page-number
 projection or hidden metadata calls. Successful account changes retire in-flight

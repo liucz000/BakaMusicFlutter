@@ -50,7 +50,7 @@ async fn storage_survives_recreation_isolates_identity_and_rejects_oversize() {
     assert!(
         h.call_entry(
             "media.resolve",
-            &[json!({"op":"set","key":"user-1","value":"x".repeat(10*1024*1024+1)})]
+            &[json!({"op":"set","key":"user-1","value":"x".repeat(baka_plugin_host::limits::STORAGE_BYTES+1)})]
         )
         .await
         .is_err()

@@ -155,8 +155,8 @@ The only authoring surface is the `sdk` argument. It does not expose the V1 npm 
 | HTTP body | `responseType:'json'` returns parsed JSON; `'text'` returns string; `'bytes'` returns hex string |
 | `sdk.bytes.encode(value,encoding?)` | hex bytes from `utf8`/`utf-8` (default), `base64` or `hex` input |
 | `sdk.bytes.decode(dataHex,encoding?)` | text using `utf8` (default) or a supported encoding label such as `gb18030`; `base64` returns base64 and `hex` returns normalized hex |
-| `sdk.bytes.compress(dataHex,format?)` | compressed hex bytes; `zlib` only (default); input/output capped at 16 MiB |
-| `sdk.bytes.decompress(dataHex,format?)` | decompressed hex bytes; `zlib` only (default); output capped at 16 MiB |
+| `sdk.bytes.compress(dataHex,format?)` | compressed hex bytes; `zlib` only (default); input/output capped at 32 MiB |
+| `sdk.bytes.decompress(dataHex,format?)` | decompressed hex bytes; `zlib` only (default); input/output capped at 32 MiB |
 | `sdk.text.decodeHtml(value)` | decoded HTML entities; does not parse a DOM |
 | `sdk.crypto.hash(algorithm,dataHex)` | hex digest; `md5`, `sha1`, `sha256`, `sm3` |
 | `sdk.crypto.hmacSha256(keyHex,dataHex)` | hex HMAC |
@@ -165,10 +165,11 @@ The only authoring surface is the `sdk` argument. It does not expose the V1 npm 
 | `sdk.storage.get(key)` | Promise of string or `null` |
 | `sdk.storage.set(key,value)` | Promise; value is string; serialize your JSON explicitly |
 | `sdk.storage.remove(key)` | Promise |
+| `sdk.limits` | frozen byte ceilings: `sourceBytes` (10 MiB), `httpResponseBytes` (32 MiB), `storageBytes` (20 MiB), `byteOperationBytes` (32 MiB), `memoryBytes` (256 MiB); absent in older clients |
 | `sdk.settings` | frozen snapshot of the native-configured environment at provider load |
 | `sdk.log.debug/info/warn/error(...)` | host diagnostic logging |
 
-The lean runtime also supplies `URL`, `URLSearchParams`, `setTimeout` and `clearTimeout` for URL composition and cancellable timers. These are small runtime utilities, not a browser or Node environment. Byte encode/decode input is bounded to 16 MiB of decoded bytes; malformed hex/base64 and unsupported encodings fail. Text decoding replaces invalid sequences rather than promising strict validation. The checker uses Node implementations for authoring smoke checks; HTML entity behavior and native limits/errors require the Rust host tests.
+The lean runtime also supplies `URL`, `URLSearchParams`, `setTimeout` and `clearTimeout` for URL composition and cancellable timers. These are small runtime utilities, not a browser or Node environment. Byte encode/decode input is bounded to 32 MiB of decoded bytes; malformed hex/base64 and unsupported encodings fail. Text decoding replaces invalid sequences rather than promising strict validation. The checker uses Node implementations for authoring smoke checks; HTML entity behavior and native limits/errors require the Rust host tests.
 
 Use hex only where the SDK explicitly expects hex. `hash('sha256','616263')` hashes bytes `abc`, not the text `616263`. HTTP response bytes likewise use hex. An HTTP status response must be checked; do not turn a 401 into a successful empty page. Keep request headers distinct from the headers needed to play the resolved media URL.
 

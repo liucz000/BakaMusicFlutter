@@ -46,7 +46,7 @@ void main() {
       channel,
       (_) async => [
         {'name': 'first.js', 'payload': 'first'},
-        {'name': 'large.js', 'error': '插件超过 5 MB'},
+        {'name': 'large.js', 'error': '插件超过 10 MB'},
         {'name': 'invalid.js', 'payload': 'invalid'},
         {'name': 'last.js', 'payload': 'last'},
       ],

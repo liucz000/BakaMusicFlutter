@@ -32,6 +32,7 @@ globalThis.__baka_v2_install = function (plugin, manifest) {
     return {promise,abort:()=>__baka.http_abort(id)};
   };
   const sdk = Object.freeze({
+    limits: Object.freeze({...__baka.limits}),
     http: Object.freeze({start:startHttp,async request(o) { return await startHttp(o).promise; }}),
     bytes: Object.freeze({encode:(value,encoding='utf8')=>__baka.bytes_encode(value,encoding),decode:(hex,encoding='utf8')=>__baka.bytes_decode(hex,encoding),compress:(hex,format='zlib')=>{if(format!=='zlib')throw new Error('unsupported compression');return __baka.deflate_zlib(hex);},decompress:(hex,format='zlib')=>{if(format!=='zlib')throw new Error('unsupported compression');return __baka.inflate_zlib(hex,false);}}),
     text: Object.freeze({decodeHtml:value=>__baka.html_decode(value)}),

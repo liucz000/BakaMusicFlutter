@@ -269,6 +269,12 @@ impl HttpShim {
                 return error_envelope(format!("network error: {e}"));
             }
         };
+        if response
+            .content_length()
+            .is_some_and(|size| size > crate::limits::HTTP_RESPONSE_BYTES as u64)
+        {
+            return error_envelope("response exceeds 32 MiB".into());
+        }
         let status = response.status().as_u16();
         // HTTP/2 carries no reason phrase. Use the standard status description
         // consistently across transports, with an empty string for unknown codes.
@@ -300,8 +306,8 @@ impl HttpShim {
         loop {
             match response.chunk().await {
                 Ok(Some(chunk)) => {
-                    if bytes.len() + chunk.len() > 16 * 1024 * 1024 {
-                        return error_envelope("response exceeds 16 MB".into());
+                    if chunk.len() > crate::limits::HTTP_RESPONSE_BYTES - bytes.len() {
+                        return error_envelope("response exceeds 32 MiB".into());
                     }
                     bytes.extend_from_slice(&chunk);
                 }
