@@ -1,0 +1,9 @@
+# All-platform comment image audit
+
+Client root cause: Rust discarded attachments and removed text-empty items; Dart comment model and UI had no attachment support. Fixed generically for root comments, replies and quoted parents, preserving images while normalizing service-independent descriptors.
+
+Internal seven providers audited with local original HTTP: KG raw images array (hot20 includes8); QQ Pic string and PicSize WxH (new20 includes1 for101555425); KW encoded bpic/mpic (new100 includes1/2 for228908/7149583). Three existing template mappings repaired independently. WY hot/new sampled185809 and1901371647 with no evidenced attached images; resourceType1014 is m4a voice and excluded. JOOX original protobuf hot20/new20 song97773 has no proven attachment field. Soda/Soda-K existing signed luna/comments hot16/new19 first晴天 track7676337516358617115 has no attachment field. These four retain their original interfaces/versions; absent samples are not proof that attachments can never exist.
+
+Public six comments-capable platforms audited; AM has no comment capability and no new interface is invented. Confirmed KG images, QQ Pic/PicSize, KW bpic/mpic, Bili content.pictures[{img_src,img_width,img_height}] including top_replies. Preserve first-page pinned comments and deduplicate rpid while respecting requested page size and opaque continuation. WY and MG have no proven image-bearing shape from current samples. Source family endpoints and authentication remain separate.
+
+Image transport evidence: KG200 JPEG512868bytes, QQ200 JPEG596039bytes, Bili200 PNG1285339bytes, KW previews200 JPEG73259/31391bytes. KW source original_o.jpg reset on repeated GET; preserve original URL and provide viewer fallback to the valid preview. Do not force legacy HTTP CDN URLs to HTTPS: tested hosts fail certificate hostname verification. Private raw captures and credentials remain outside commits.

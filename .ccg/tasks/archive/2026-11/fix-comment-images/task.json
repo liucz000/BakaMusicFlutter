@@ -1,0 +1,17 @@
+{
+  "id": "fix-comment-images",
+  "title": "Preserve and render comment images across all platform plugins",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "plugins-comments",
+  "currentPhase": "completed",
+  "nextAction": "Archived; rebuild client and update plugin subscriptions",
+  "createdAt": "2026-11-29T15:04:00.895969+00:00",
+  "branch": "main",
+  "implementationCommit": "5ee7185",
+  "internalSourceCommit": "9fc551a",
+  "publicSourceCommit": "2c5c843",
+  "publication": "Internal exact raw and12personalized native checks;4origins;public Vercel success/12downloads/6native admissions;7live family/provider native comment cases passed",
+  "validation": "6 native +69 Flutter passed; local reviews Critical0/Warning0; no device/Apple build evidence"
+}
