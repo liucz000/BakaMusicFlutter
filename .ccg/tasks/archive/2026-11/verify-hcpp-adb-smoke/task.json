@@ -1,0 +1,13 @@
+{
+  "id": "verify-hcpp-adb-smoke",
+  "title": "Verify the existing patched arm64 APK with a short ADB device smoke test",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "android",
+  "currentPhase": "completed",
+  "nextAction": "Short device verification complete; final stripped-package layout issue remains in the pre-existing engine task",
+  "createdAt": "2026-11-29T06:38:21Z",
+  "branch": "main",
+  "completedAt": "2026-11-29T06:45:50Z"
+}
