@@ -402,6 +402,42 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceI
         });
     }
     #[tokio::test]
+    async fn import_validates_unique_snapshot_total_independently_of_source_count() {
+        let host = PluginHost::new("test.import-overlap").await.unwrap();
+        host.load_v2_script(
+            r#"// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.import-overlap',sourceId:'fixture.v1',name:'Overlap',author:'Tests',version:'1.0.0',capabilities:['links.resolve','collections.members']},handlers:{
+    links:{resolve:({url})=>({id:url,type:'sheet',context:{opaque:'original'}})},
+    collections:{members:({entity,cursor,limit})=>{
+        if(entity.context.opaque!=='original'||entity.title!==undefined||limit!==100)throw Error('original reference changed');
+        if(cursor!==null&&cursor!=='second')throw Error('unexpected cursor');
+        return {entity:{title:'Source playlist',worksNum:3,context:{opaque:'replacement'}},
+            items:cursor===null?[{id:1}]:[{id:1},{id:2}],
+            nextCursor:cursor===null?'second':null,total:entity.id==='honest'?2:3};
+    }}
+}};"#,
+        )
+        .await
+        .unwrap();
+
+        let sheet = import(&host, "test.import-overlap", &[json!("honest")])
+            .await
+            .unwrap();
+        assert_eq!(sheet["worksNum"], 3);
+        assert_eq!(sheet["importedCount"], 2);
+        assert_eq!(sheet["context"]["opaque"], "original");
+        assert_eq!(sheet["musicList"][0]["id"], 1);
+        assert_eq!(sheet["musicList"][1]["id"], 2);
+        assert_eq!(sheet["musicList"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            import(&host, "test.import-overlap", &[json!("dishonest")])
+                .await
+                .unwrap_err(),
+            "Incomplete V2 collection snapshot"
+        );
+    }
+
+    #[tokio::test]
     async fn page_entity_enriches_display_but_preserves_initial_cursor_reference_and_revisions() {
         let host = PluginHost::new("test.import-metadata").await.unwrap();
         host.load_v2_script(r#"// @baka-provider 2

@@ -1,0 +1,12 @@
+{
+  "status": "completed",
+  "nextAction": "Archived; provider publication tracked independently in plugin repositories",
+  "branch": "main",
+  "risk": "medium",
+  "createdAt": "2026-11-29T08:41:16.7141532Z",
+  "domain": "plugins",
+  "id": "fix-kuwo-v2-playlist-import",
+  "title": "Repair independent Kuwo provider authenticated playlist imports and verify native completeness",
+  "currentPhase": "completed",
+  "complexity": "L"
+}

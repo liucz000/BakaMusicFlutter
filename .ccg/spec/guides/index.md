@@ -236,3 +236,7 @@ Resolve output symlinks before sizing or cleaning: engine outputs can occupy a
 different Windows volume from the WSL checkout. Deleted Linux files and fstrim
 output do not prove host storage recovery. Shut down WSL before offline VHDX
 compaction; record the VHDX size and Windows volume free space before and after.
+
+## Imported source totals versus unique snapshot totals
+
+Keep worksNum as upstream display metadata. V2 page total describes the validated unique enumerated snapshot; duplicates or upstream unavailable slots can differ. Never weaken native incomplete-snapshot checks to hide provider pagination loss. Account-link providers must prove upstream exhaustion before reporting a smaller unique snapshot total, and preserve the original reference context across pages.
