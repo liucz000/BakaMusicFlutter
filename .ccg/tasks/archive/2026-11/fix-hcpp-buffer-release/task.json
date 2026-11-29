@@ -1,0 +1,16 @@
+{
+  "id": "fix-hcpp-buffer-release",
+  "title": "Integrate SDK-gated HCPP and per-buffer release into the project engine",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "android",
+  "currentPhase": "completed",
+  "nextAction": "Archived experiment; retain the official engine with HCPP disabled",
+  "branch": "main",
+  "createdAt": "2026-11-29T00:00:00Z",
+  "completedAt": "2026-11-29T07:33:12.531239+00:00",
+  "disposition": "superseded_by_user_decision",
+  "supersededBy": "archive-hcpp-engine-restore-stock",
+  "limitations": "Stripped APK packaging and API34/35 or long-duration device coverage remain unverified"
+}

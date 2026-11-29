@@ -197,6 +197,9 @@ not invoke Cargo automatically. Normal builds must not enable the archived
 
 ### Android release
 
+Android builds use the pinned official Flutter stable engine with HCPP explicitly
+disabled. The default presentation path is SurfaceView with Impeller Vulkan.
+
 Create your own signing keystore, then copy the template and fill in its values:
 
 ```powershell

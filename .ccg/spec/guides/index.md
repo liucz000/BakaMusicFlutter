@@ -228,3 +228,11 @@ Dart or Rust. HCPP/SurfaceControl and the main SurfaceView/TextureView selection
 are separate controls. Preserve SurfaceView + Impeller Vulkan for the verified
 policy; any future HCPP re-enable needs same-payload device callback regression
 checks. Zero callback logs alone do not prove absence of GPU buffer leaks.
+
+## Local engine archive and storage verification
+
+Verify the artifact, patch and provenance archive before cleaning build inputs.
+Resolve output symlinks before sizing or cleaning: engine outputs can occupy a
+different Windows volume from the WSL checkout. Deleted Linux files and fstrim
+output do not prove host storage recovery. Shut down WSL before offline VHDX
+compaction; record the VHDX size and Windows volume free space before and after.

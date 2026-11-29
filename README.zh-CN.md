@@ -150,6 +150,9 @@ Rust 代码变化后需要重新编译；Flutter 不会自动运行 Cargo。
 
 ### Android 正式构建
 
+Android 构建使用固定版本的官方 Flutter stable 引擎，并显式关闭 HCPP。
+默认渲染路径为 SurfaceView + Impeller Vulkan。
+
 创建自己的签名密钥库，然后复制模板并填写签名配置：
 
 ```powershell
