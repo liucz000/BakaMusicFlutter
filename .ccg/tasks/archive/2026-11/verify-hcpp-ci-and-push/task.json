@@ -1,0 +1,14 @@
+{
+  "id": "verify-hcpp-ci-and-push",
+  "title": "Verify CI HCPP-off policy and push all completed commits",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "devops",
+  "currentPhase": "completed",
+  "nextAction": "Ship this archived audit with all completed main commits in the requested push",
+  "createdAt": "2026-11-29T07:47:08.0617784Z",
+  "branch": "main",
+  "completedAt": "2026-11-29T07:51:01.480514+00:00",
+  "result": "Current CI source disables HCPP; all three existing release APKs still enable it and predate the policy fix; 31 script tests passed"
+}
