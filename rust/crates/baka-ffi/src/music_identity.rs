@@ -70,6 +70,7 @@ const TOP_MID: &[&str] = &[
 ];
 #[derive(Clone, Default)]
 struct Artist {
+    reference: Map<String, Value>,
     name: Option<String>,
     id: Option<String>,
     entity_id: Option<Value>,
@@ -87,6 +88,7 @@ fn singer(v: &Value) -> Option<Artist> {
         return None;
     }
     let a = Artist {
+        reference: v.as_object().cloned().unwrap_or_default(),
         entity_id: typed_id(
             v,
             &[
@@ -137,6 +139,7 @@ fn singer(v: &Value) -> Option<Artist> {
         avatar: pick(
             v,
             &[
+                "artwork",
                 "avatar",
                 "img",
                 "picUrl",
@@ -178,11 +181,12 @@ fn artists(v: &Value) -> Vec<Artist> {
     .unwrap_or_default();
     if a.is_empty() {
         let first = Artist {
+            reference: Map::new(),
             name: text(&v["artist"]),
             id: pick(v, TOP_ID),
             entity_id: typed_id(v, TOP_ID),
             mid: pick(v, TOP_MID),
-            avatar: None,
+            avatar: pick(v, &["artistArtwork", "artistAvatar", "artistPic", "singerPic"]),
         };
         if first.name.is_some() || first.id.is_some() || first.mid.is_some() {
             a.push(first);
@@ -203,6 +207,7 @@ fn artists(v: &Value) -> Vec<Artist> {
             if count > 1 {
                 return (0..count)
                     .map(|i| Artist {
+                        reference: Map::new(),
                         name: names.get(i).cloned(),
                         id: ids.get(i).cloned(),
                         entity_id: ids.get(i).cloned().map(Value::String),
@@ -323,7 +328,13 @@ pub fn metadata(v: &Value) -> Value {
         let mid = a.mid.clone().or_else(|| a.id.clone().filter(|s| qq_mid(s)));
         let mut avatar = a.avatar.clone().filter(|s| !s.contains("5639395138885805"));
         if avatar.is_none() && provider_id.to_lowercase().contains("qq") && let Some(mid) = mid.as_ref().filter(|s| qq_mid(s)) { avatar = Some(format!("https://y.gtimg.cn/music/photo_new/T001R500x500M000{mid}.jpg")); }
-        let mut entity = json!({"id":a.entity_id.clone().unwrap_or_else(|| json!(id)),"kind":"artist","name":a.name.as_deref().unwrap_or(""),"providerId":provider_id.trim(),"avatar":avatar.unwrap_or_default()});
+        let mut entity = Value::Object(a.reference.clone());
+        // Retain provider reference fields, while the track owns routing identity.
+        entity.as_object_mut().unwrap().remove("platform");
+        entity["type"] = json!("artist");
+        for (key, value) in json!({"id":a.entity_id.clone().unwrap_or_else(|| json!(id)),"kind":"artist","name":a.name.as_deref().unwrap_or(""),"providerId":provider_id.trim(),"avatar":avatar.unwrap_or_default()}).as_object().unwrap() {
+            entity[key] = value.clone();
+        }
         if let Some(mid) = mid { entity["singerMID"] = json!(mid); entity["mid"] = json!(mid); }
         let mut copy = Map::new(); copy.insert("providerId".into(),json!(provider_id)); if display_name != provider_id { copy.insert("providerName".into(),json!(display_name)); } copy.insert("name".into(),json!(a.name.as_deref().unwrap_or(""))); put(&mut copy,"artistId",&a.id); if a.mid != a.id { put(&mut copy,"artistMid",&a.mid); }
         Some(json!({"title":label(a.name.as_deref().unwrap_or("未知作者"),&pairs(&a.id,&a.mid)),"copy":Value::Object(copy).to_string(),"entity":entity}))
@@ -404,13 +415,45 @@ mod tests {
         let cases: Value =
             serde_json::from_str(include_str!("../tests/music_identity_parity.json")).unwrap();
         for (index, case) in cases.as_array().unwrap().iter().enumerate() {
+            let mut actual = metadata(&case["input"]);
+            // Navigation now retains opaque provider artist reference fields.
+            // The desktop fixture still locks every original display/copy field.
+            for (child, expected) in actual["artist"]["children"]
+                .as_array_mut().unwrap().iter_mut()
+                .zip(case["expected"]["artist"]["children"].as_array().unwrap())
+            {
+                child["entity"].as_object_mut().unwrap().retain(|key, _| {
+                    expected["entity"].as_object().unwrap().contains_key(key)
+                });
+            }
             assert_eq!(
-                metadata(&case["input"]),
+                actual,
                 case["expected"],
                 "desktop case {index}: {}",
                 case["input"]
             );
         }
+    }
+
+    #[test]
+    fn artist_navigation_preserves_canonical_artwork_and_provider_reference() {
+        let track = json!({"id": 99, "providerId": "owner", "artwork": "song-cover",
+            "artists": [{"id": 7, "name": "Singer", "artwork": "artist-cover",
+                "providerId": "other", "platform": "other", "kind": "music", "type": "music",
+                "token": {"source": "opaque"}}]});
+        let result = metadata(&track);
+        let artist = &result["artist"]["children"][0]["entity"];
+        assert_eq!(artist["id"], 7);
+        assert_eq!(artist["providerId"], "owner");
+        assert_eq!(artist["kind"], "artist");
+        assert_eq!(artist["type"], "artist");
+        assert!(artist.get("platform").is_none());
+        assert_eq!(artist["artwork"], "artist-cover");
+        assert_eq!(artist["avatar"], "artist-cover");
+        assert_eq!(artist["token"], json!({"source": "opaque"}));
+        let top = metadata(&json!({"id":99,"providerId":"owner","artist":"Singer",
+            "artistId":7,"artistPic":"artist-cover","artwork":"song-cover"}));
+        assert_eq!(top["artist"]["children"][0]["entity"]["avatar"], "artist-cover");
     }
 }
 

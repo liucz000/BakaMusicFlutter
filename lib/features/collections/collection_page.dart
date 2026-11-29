@@ -114,6 +114,49 @@ class _CollectionPageState extends State<CollectionPage> {
   WorkspacePageRequests? _requests;
   ValueListenable<int>? _catalogRevision;
   bool _initialized = false, _resumeTracks = false, _resumeAlbums = false;
+  bool _artistDetailsLoaded = false, _artistDetailsLoading = false;
+
+  void _mergePageEntity(MusicEntity updated) {
+    // Page adapters retain the original request fields. Merge only enrichment,
+    // so a later page cannot restore an old avatar over a hydrated header.
+    _entity = _entity.merged({
+      for (final entry in updated.raw.entries)
+        if (_requestEntity.raw[entry.key] != entry.value)
+          entry.key: entry.value,
+    });
+  }
+
+  Future<void> _loadArtistDetails() async {
+    if (widget.localLoader != null ||
+        _entity.kind != SearchKind.artist ||
+        _artistDetailsLoaded ||
+        _artistDetailsLoading) {
+      return;
+    }
+    final request = _requests?.capture();
+    if (_requests != null && request == null) return;
+    _artistDetailsLoading = true;
+    try {
+      final permit = await request?.permit();
+      if (!mounted || request?.current == false) return;
+      final updated = await PluginDiscovery(RustBridge.instance)
+          .artistDetails(_requestEntity, workspacePermit: permit);
+      if (!mounted || request?.current == false) return;
+      setState(() {
+        _mergePageEntity(updated);
+        _artistDetailsLoaded = true;
+      });
+    } catch (_) {
+      // The seed and independently loaded collection remain usable offline.
+    } finally {
+      _artistDetailsLoading = false;
+      if (mounted &&
+          request?.current == false &&
+          _requests?.capture() != null) {
+        unawaited(_loadArtistDetails());
+      }
+    }
+  }
 
   Future<void> _loadAlbums({bool reset = false}) async {
     if (_albumsLoading && !reset) return;
@@ -154,6 +197,7 @@ class _CollectionPageState extends State<CollectionPage> {
       }
       _albumPage++;
       _albumCursor = nextCursor;
+      _mergePageEntity(updated);
       if (updated.albumCount != null) _albumCount = updated.albumCount;
       _songCount ??= updated.artistSongCount;
       _albumsEnd = end;
@@ -273,6 +317,7 @@ class _CollectionPageState extends State<CollectionPage> {
       _reindex();
     });
     if (!active) return;
+    unawaited(_loadArtistDetails());
     if (!_initialized) {
       unawaited(_initialize());
     } else {
@@ -319,6 +364,7 @@ class _CollectionPageState extends State<CollectionPage> {
     }
     if (mounted && request?.current != false) {
       _initialized = true;
+      unawaited(_loadArtistDetails());
       await _load(request: request);
     }
   }
@@ -456,7 +502,7 @@ class _CollectionPageState extends State<CollectionPage> {
             generation != _generation) {
           return;
         }
-        _entity = result.$1;
+        _mergePageEntity(result.$1);
         if (_entity.kind == SearchKind.artist &&
             _entity.artistSongCount != null) {
           _songCount = _entity.artistSongCount;
@@ -692,7 +738,11 @@ class _CollectionPageState extends State<CollectionPage> {
             ? tr('最近听过的歌曲')
             : '${_entity.subtitle} · ${_entity.kind.label}',
         description: _entity.description,
-        artwork: _entity.artwork ?? _tracks.firstOrNull?.artwork,
+        artwork:
+            _entity.artwork ??
+            (widget.localLoader == null && _entity.kind == SearchKind.artist
+                ? null
+                : _tracks.firstOrNull?.artwork),
         count: _showAlbums
             ? _albumCount ?? _entity.albumCount ?? _albums.length
             : (_entity.kind == SearchKind.artist

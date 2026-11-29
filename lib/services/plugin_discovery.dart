@@ -49,14 +49,14 @@ class MusicEntity {
   Object? get id => raw['id'];
   String get title =>
       (raw['title'] ?? raw['name'] ?? raw['albumName'] ?? tr("未命名")).toString();
-  String? get artwork =>
-      (raw['artwork'] ??
-              raw['coverImgUrl'] ??
-              raw['coverImg'] ??
-              raw['picUrl'] ??
-              raw['avatar'] ??
-              raw['cover'])
-          ?.toString();
+  String? get artwork => [
+    raw['artwork'],
+    raw['coverImgUrl'],
+    raw['coverImg'],
+    raw['picUrl'],
+    raw['avatar'],
+    raw['cover'],
+  ].whereType<String>().where((value) => value.trim().isNotEmpty).firstOrNull;
   String get subtitle {
     final creator =
         raw['artist'] ?? raw['author'] ?? raw['creator'] ?? raw['singer'];
@@ -115,13 +115,29 @@ class MusicEntity {
       ? MusicEntity.local(
           ownerId: providerId,
           kind: kind,
-          raw: {...raw, ...info, 'id': id},
+          raw: _mergedMetadata(info),
         )
       : MusicEntity(
           providerId: providerId,
           kind: kind,
-          raw: {...raw, ...info, 'id': id},
+          raw: _mergedMetadata(info),
         );
+
+  Map<String, dynamic> _mergedMetadata(Map<String, dynamic> info) => {
+    ...raw,
+    for (final entry in info.entries)
+      if (!const {
+            'id',
+            'providerId',
+            'platform',
+            'kind',
+            'type',
+          }.contains(entry.key) &&
+          entry.value != null &&
+          (entry.value is! String || (entry.value as String).trim().isNotEmpty))
+        entry.key: entry.value,
+    'id': id,
+  };
 
   Map<String, dynamic> toPluginJson() {
     if (isLocal) throw StateError('local_collection_has_no_provider_reference');
@@ -283,6 +299,27 @@ class DailyRecommendations {
 
 class PluginDiscovery {
   PluginDiscovery(this.bridge);
+  Future<MusicEntity> artistDetails(
+    MusicEntity artist, {
+    Map<String, dynamic>? workspacePermit,
+  }) async {
+    final plugin = bridge.pluginFor(artist.providerId);
+    if (plugin == null || !plugin.capabilities.contains('entities.get')) {
+      return artist;
+    }
+    final result = await bridge.callProviderCapability(
+      artist.providerId,
+      'entities.get',
+      {
+        'entity': {...artist.toPluginJson(), 'type': 'artist'},
+      },
+      workspacePermit: workspacePermit,
+    );
+    return result is Map
+        ? artist.merged(Map<String, dynamic>.from(result))
+        : artist;
+  }
+
   final RustBridge bridge;
   Future<DailyRecommendations> dailyRecommendations(
     String providerId, {
