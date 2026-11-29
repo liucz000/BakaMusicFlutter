@@ -240,3 +240,9 @@ compaction; record the VHDX size and Windows volume free space before and after.
 ## Imported source totals versus unique snapshot totals
 
 Keep worksNum as upstream display metadata. V2 page total describes the validated unique enumerated snapshot; duplicates or upstream unavailable slots can differ. Never weaken native incomplete-snapshot checks to hide provider pagination loss. Account-link providers must prove upstream exhaustion before reporting a smaller unique snapshot total, and preserve the original reference context across pages.
+
+## Artist references, metadata and image loading
+
+Song artist navigation preserves opaque provider artist fields through native identity normalization while keeping track-owned provider identity and canonical artist kind/type authoritative. Both More entry points and direct artist search share metadata hydration. Collection page responses contain the original request seed: merge enrichment deltas against that seed so later pagination cannot restore an old image over a hydrated header. Song/album/detail requests must update the same artist header without empty-field overwrite. Online artist portraits must not fall back to the first song's album cover; preserve explicit local artwork behavior.
+
+The shared image loading ceiling is20MiB in Dart, native artwork transport and OS artwork publication. Preserve smaller explicit request limits and enforce both declared length and streamed body limits; rebuild/exercise the native library when these limits change. Download/tag-embedding policies are separate. A successful image GET alone does not prove client display compatibility: verify size against the actual loader and retain source thumbnail optimizations.

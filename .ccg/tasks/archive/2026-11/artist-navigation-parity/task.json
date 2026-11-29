@@ -1,0 +1,37 @@
+{
+  "id": "artist-navigation-parity",
+  "title": "Unify artist navigation metadata and repair internal/public artist collections",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "client-plugins",
+  "currentPhase": "completed",
+  "nextAction": "Archived: client fixes committed locally; both plugin families pushed and verified in production",
+  "createdAt": "2026-11-29T10:30:00Z",
+  "branch": "main",
+  "commits": {
+    "client": [
+      "98b9cc8",
+      "0715961"
+    ],
+    "internal": [
+      "d1080b2",
+      "07631e1"
+    ],
+    "public": [
+      "8b341b7",
+      "9324801"
+    ]
+  },
+  "validation": {
+    "clientFlutter": 75,
+    "clientNative": 6,
+    "internalPassed": 526,
+    "publicPassed": 539,
+    "publicOptionalSkipped": 24,
+    "publishedPublicVariants": 10,
+    "internalPersonalizedAdmissions": 12,
+    "internalOrigins": 4,
+    "artworkMaxMiB": 20
+  }
+}
