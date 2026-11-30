@@ -287,3 +287,7 @@ Search quality metadata may be partial during playback. Restrict per-song candid
 ## Durable lyric caching
 
 Keep explicit source selection and saved lyric bodies independent of memory-cache eviction and elapsed time. A refresh may replace a saved successful body only while its publication fence is current; checking workspace/account ownership alone does not prevent a slower ordinary response overwriting a completed refresh. Bound individual bodies and in-memory retention separately. Persist provider/request identity with typed IDs, and retain existing sidecar direct reads.
+
+## Durable browsing cache publication
+
+Hydrate a disk body and install it under one cache publication fence; a separately read seed can resurrect a predecessor after refresh retirement. Followup transport admission must precede Cache::join: its factory executes under the cache mutex and must not acquire transport/registry/account locks. Memory hits skip SQLite hydration and writes; persistence uses remaining freshness and tracks successful writes to avoid sliding TTL. Retention budgets and concurrent execution limits are independent; queued requests remain owned by their consumers.

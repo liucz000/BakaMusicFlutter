@@ -75,6 +75,13 @@ impl RegisteredPlugin {
     pub fn task_source(&self) -> PendingPlugin {
         self.source.clone()
     }
+    pub fn read_storage_context(&self) -> Option<(String, String, String)> {
+        Some((
+            self.source.storage_root.clone()?,
+            self.source.id.clone(),
+            self.source.variables.clone(),
+        ))
+    }
     pub fn ready(
         host: Arc<PluginHost>,
         metadata: Value,
@@ -160,6 +167,15 @@ impl RegisteredPlugin {
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         super::lyric_request::clear_persisted(self);
+        if super::read_cache::store::clear(self).is_none() {
+            baka_logging::record(
+                "WARN",
+                "cache",
+                "ReadStore",
+                "Saved read invalidation failed",
+                "",
+            );
+        }
         self.account_revision
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     }

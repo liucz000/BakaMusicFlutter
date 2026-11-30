@@ -6,7 +6,7 @@ use super::{
 use baka_plugin_host::workspace_transport::WorkspaceRequestGuard;
 use futures_util::FutureExt;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::sync::{Arc, atomic::Ordering};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -75,19 +75,34 @@ pub(super) async fn read(
     }
     let account = slot.account_revision.load(Ordering::Acquire);
     let key = super::metadata_request::scope(slot, guard, account, entry, args);
+    let disk_key = read_cache::key(&json!([slot.descriptor_digest, entry, args]));
     let ttl = match entry {
         "search" => read_cache::SEARCH_TTL,
         "comments.list" => read_cache::COMMENT_TTL,
         "entities.get" | "collections.members" => read_cache::ENTITY_TTL,
         _ => read_cache::DISCOVERY_TTL,
     };
-    let work = slot.read_requests.join(
-        key,
-        policy,
-        ttl,
-        |_| true,
-        || {
-            let request = guard.admit_followup()?;
+    let accept: fn(&Value) -> bool = if entry == "entities.get" {
+        Value::is_object
+    } else {
+        |_| true
+    };
+    guard.publish(|| Ok(()))?;
+    let store = slot.publish_account(account, || {
+        let store = read_cache::store::Store::for_slot(slot);
+        slot.read_requests.hydrate(&key, ttl, accept, || {
+            store
+                .as_ref()
+                .and_then(|store| store.read(&disk_key))
+                .map(|saved| (saved.value, saved.remaining))
+        });
+        Ok(store)
+    })?;
+    // Admit before join takes the cache lock to preserve transport-first ordering.
+    let request = guard.admit_followup()?;
+    let work = slot
+        .read_requests
+        .join(key.clone(), policy, ttl, accept, || {
             let slot = slot.clone();
             let args = args.to_vec();
             let entry = entry.to_owned();
@@ -107,9 +122,18 @@ pub(super) async fn read(
                 slot.publish_account(account, || Ok(value))
             }
             .boxed())
-        },
-    )?;
+        })?;
     let result = work.await;
     guard.publish(|| Ok(()))?;
-    slot.publish_account(account, || result)
+    slot.publish_account(account, || {
+        if let (Ok(value), Some(store)) = (&result, store) {
+            slot.read_requests
+                .publish_fetched_value(&key, value, |remaining| {
+                    store.write(&disk_key, value, remaining).is_some()
+                });
+            slot.read_requests
+                .publish_retired(&key, || store.remove(&disk_key).is_some());
+        }
+        result
+    })
 }

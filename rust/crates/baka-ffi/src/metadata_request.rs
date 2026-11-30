@@ -63,27 +63,51 @@ pub(super) async fn get_policy(
         .load(std::sync::atomic::Ordering::Acquire);
     let args = vec![json!({"entity":track})];
     let key = scope(slot, guard, account, "entities.get", &args);
-    let work = slot
-        .info_requests
-        .join(key, policy, ENTITY_TTL, Value::is_object, || {
-            let request = guard.admit_followup()?;
-            let slot = slot.clone();
-            Ok(async move {
-                let value = request
-                    .run(async {
-                        let host = slot.get(rt).await?;
-                        host.call_entry("entities.get", &args)
-                            .await
-                            .map_err(|e| e.to_string())
-                    })
-                    .await?;
-                slot.publish_account(account, || Ok(value))
-            }
-            .boxed())
-        })?;
+    let disk_key = super::read_cache::key(&json!([slot.descriptor_digest, "entities.get", args]));
+    guard.publish(|| Ok(()))?;
+    let store = slot.publish_account(account, || {
+        let store = super::read_cache::store::Store::for_slot(slot);
+        slot.info_requests
+            .hydrate(&key, ENTITY_TTL, Value::is_object, || {
+                store
+                    .as_ref()
+                    .and_then(|store| store.read(&disk_key))
+                    .map(|saved| (saved.value, saved.remaining))
+            });
+        Ok(store)
+    })?;
+    // Admit before join takes the cache lock to preserve transport-first ordering.
+    let request = guard.admit_followup()?;
+    let work =
+        slot.info_requests
+            .join(key.clone(), policy, ENTITY_TTL, Value::is_object, || {
+                let slot = slot.clone();
+                Ok(async move {
+                    let value = request
+                        .run(async {
+                            let host = slot.get(rt).await?;
+                            host.call_entry("entities.get", &args)
+                                .await
+                                .map_err(|e| e.to_string())
+                        })
+                        .await?;
+                    slot.publish_account(account, || Ok(value))
+                }
+                .boxed())
+            })?;
     let result = work.await;
     guard.publish(|| Ok(()))?;
-    slot.publish_account(account, || result)
+    slot.publish_account(account, || {
+        if let (Ok(value), Some(store)) = (&result, store) {
+            slot.info_requests
+                .publish_fetched_value(&key, value, |remaining| {
+                    store.write(&disk_key, value, remaining).is_some()
+                });
+            slot.info_requests
+                .publish_retired(&key, || store.remove(&disk_key).is_some());
+        }
+        result
+    })
 }
 #[cfg(test)]
 #[path = "metadata_request_tests.rs"]

@@ -115,6 +115,205 @@ fn call(address: usize, entry: &str, args: Value) -> Result<Value, String> {
 const SCRIPT: &str = r#"// @baka-provider 2
 let calls=0, releases=[]; module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["entities.get", "auth.status", "auth.logout", "media.resolve"]},handlers:{entities:{get:async ({entity:t}) =>{calls++;await new Promise(r=>releases.push(r));if(t.fail)throw Error('fixture failure');return {title:'updated',id:t.id}}},auth:{status:({release})=>{if(release)releases.splice(0).forEach(r=>r());return calls},logout:()=>true},media:{resolve:async()=>{await new Promise(r=>setTimeout(r,50));return {url:'https://example.test/audio.mp3'}}}}};"#;
 
+const SAVED_SCRIPT: &str = r#"// @baka-provider 2
+let calls=0,version=1,failure='';module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:['entities.get','search','auth.status','auth.logout']},handlers:{entities:{get:({entity})=>{calls++;if(failure)throw Error(failure);return {id:entity.id,title:'title '+version}}},search:()=>{calls++;if(failure)throw Error(failure);return {items:[{id:42,title:'result '+version}],nextCursor:null}},auth:{status:({fail,v}={})=>{if(fail!==undefined)failure=fail;if(v!==undefined)version=v;return calls},logout:()=>true}}};"#;
+
+fn durable_engine(root: &std::path::Path) -> Engine {
+    let fixture = Engine::new(SAVED_SCRIPT);
+    let engine = unsafe { &*fixture.0 };
+    let mut source = engine.hosts.lock().unwrap()["test.fixture"].task_source();
+    source.storage_root = Some(root.to_str().unwrap().into());
+    let loaded = crate::load_pending(&engine.rt, &source, false).unwrap();
+    engine
+        .hosts
+        .lock()
+        .unwrap()
+        .insert("test.fixture".into(), loaded.host);
+    fixture
+}
+
+#[test]
+fn managed_parallel_disk_hydration_cache_hits_and_refreshes_complete_without_lock_inversion() {
+    let root = tempfile::tempdir().unwrap();
+    let fixture = durable_engine(root.path());
+    fixture.workspace(json!({"op":"restore","preferences":null}));
+    let revision = fixture.workspace(json!({"op":"snapshot"}))["revision"].clone();
+    fixture.workspace(
+        json!({"op":"commit","revision":revision,"transition":{"type":"unlock","confirmed":true}}),
+    );
+    fixture.transition("online");
+    let barrier = Arc::new(std::sync::Barrier::new(8));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut workers = Vec::new();
+    for worker in 0..8 {
+        let barrier = barrier.clone();
+        let tx = tx.clone();
+        let address = fixture.0 as usize;
+        workers.push(std::thread::spawn(move || {
+            barrier.wait();
+            let result = (|| -> Result<(), String> {
+                for pass in 0..6 {
+                    let track = json!({"providerId":"test.fixture","kind":"music","id":worker % 3});
+                    let policy = if pass % 3 == 0 { "refresh" } else { "preferCache" };
+                    // A refresh may supersede an older pending request; all
+                    // participants must still settle rather than deadlock.
+                    for (entry, input) in [
+                        ("__musicInfo", json!([track,{"cachePolicy":policy}])),
+                        ("__remoteRead", json!([{"entry":"search","args":[{"query":format!("saved-{}",worker%3)}],"cachePolicy":policy}]))
+                    ] {
+                        if let Err(error) = call(address, entry, input) {
+                            if error != "remote_read_superseded" { return Err(error); }
+                        }
+                    }
+                }
+                Ok(())
+            })();
+            tx.send(result).unwrap();
+        }));
+    }
+    drop(tx);
+    for _ in 0..8 {
+        rx.recv_timeout(Duration::from_secs(10))
+            .expect("managed concurrent reads must settle")
+            .unwrap();
+    }
+    for worker in workers {
+        worker.join().unwrap();
+    }
+}
+
+#[test]
+fn metadata_and_search_survive_engine_restart_and_expiry_without_hiding_auth_errors() {
+    let root = tempfile::tempdir().unwrap();
+    let track = json!([{"providerId":"test.fixture","kind":"music","id":"42"}]);
+    let search =
+        |policy: &str| json!([{"entry":"search","args":[{"query":"saved"}],"cachePolicy":policy}]);
+    let first = durable_engine(root.path());
+    assert_eq!(
+        first.call("__musicInfo", track.clone()).unwrap()["title"],
+        "title 1"
+    );
+    assert_eq!(
+        first.call("__remoteRead", search("preferCache")).unwrap()["items"][0]["title"],
+        "result 1"
+    );
+    assert_eq!(first.call("auth.status", json!([])).unwrap(), 2);
+    drop(first);
+
+    let db_path = root
+        .path()
+        .join("saved-reads")
+        .join(crate::read_cache::key(&json!(["test.fixture", {}])))
+        .join("reads.sqlite3");
+    let db = rusqlite::Connection::open(&db_path).unwrap();
+    let before: i64 = db
+        .query_row("SELECT SUM(saved_at) FROM reads", [], |row| row.get(0))
+        .unwrap();
+    let second = durable_engine(root.path());
+    second.call("__musicInfo", track.clone()).unwrap();
+    second.call("__remoteRead", search("preferCache")).unwrap();
+    let touched: i64 = db
+        .query_row("SELECT SUM(touched) FROM reads", [], |row| row.get(0))
+        .unwrap();
+    second.call("__musicInfo", track.clone()).unwrap();
+    second.call("__remoteRead", search("preferCache")).unwrap();
+    assert_eq!(
+        db.query_row("SELECT SUM(touched) FROM reads", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        touched,
+        "hot memory reads must not open/update disk cache"
+    );
+    assert_eq!(second.call("auth.status", json!([])).unwrap(), 0);
+    assert_eq!(
+        db.query_row("SELECT SUM(saved_at) FROM reads", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        before
+    );
+    drop(second);
+    db.execute("UPDATE reads SET expires_at=1", []).unwrap();
+
+    let third = durable_engine(root.path());
+    third
+        .call("auth.status", json!([{"fail":"offline"}]))
+        .unwrap();
+    assert_eq!(
+        third.call("__musicInfo", track.clone()).unwrap()["title"],
+        "title 1"
+    );
+    assert_eq!(
+        third.call("__remoteRead", search("preferCache")).unwrap()["items"][0]["title"],
+        "result 1"
+    );
+    assert!(
+        third
+            .call("__remoteRead", search("refresh"))
+            .unwrap_err()
+            .contains("offline")
+    );
+    let refresh_track = json!([track[0].clone(), {"cachePolicy":"refresh"}]);
+    assert!(
+        third
+            .call("__musicInfo", refresh_track.clone())
+            .unwrap_err()
+            .contains("offline")
+    );
+    assert_eq!(
+        db.query_row("SELECT MAX(expires_at) FROM reads", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    third
+        .call("auth.status", json!([{"fail":"HTTP 401"}]))
+        .unwrap();
+    assert!(
+        third
+            .call("__musicInfo", track.clone())
+            .unwrap_err()
+            .contains("401")
+    );
+    assert!(
+        third
+            .call("__remoteRead", search("preferCache"))
+            .unwrap_err()
+            .contains("401")
+    );
+    third
+        .call("auth.status", json!([{"fail":"","v":2}]))
+        .unwrap();
+    assert_eq!(
+        third.call("__musicInfo", refresh_track).unwrap()["title"],
+        "title 2"
+    );
+    assert_eq!(
+        third.call("__remoteRead", search("refresh")).unwrap()["items"][0]["title"],
+        "result 2"
+    );
+    drop(third);
+
+    let fourth = durable_engine(root.path());
+    assert_eq!(
+        fourth.call("__musicInfo", track.clone()).unwrap()["title"],
+        "title 2"
+    );
+    assert_eq!(fourth.call("auth.status", json!([])).unwrap(), 0);
+    fourth.call("auth.logout", json!([])).unwrap();
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM reads", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    drop(fourth);
+    let fifth = durable_engine(root.path());
+    assert_eq!(
+        fifth.call("__musicInfo", track).unwrap()["title"],
+        "title 1"
+    );
+    assert_eq!(fifth.call("auth.status", json!([])).unwrap(), 1);
+}
+
 #[test]
 fn metadata_selection_cancellation_keeps_detail_consumer_and_caches_success() {
     let engine = Engine::new(SCRIPT);

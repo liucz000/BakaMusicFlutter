@@ -59,13 +59,14 @@ pub(super) async fn shared(
         "lyrics.get",
         std::slice::from_ref(&track),
     );
+    // Admission takes the transport lock; do it before the cache mutex.
+    let request = guard.admit_followup()?;
     let work = slot.lyric_requests.join(
         key.clone(),
         policy,
         super::read_cache::LYRIC_TTL,
         has_lyrics,
         || {
-            let request = guard.admit_followup()?;
             let slot = slot.clone();
             let saved = saved.clone();
             Ok(async move {
