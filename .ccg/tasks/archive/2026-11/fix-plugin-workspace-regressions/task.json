@@ -1,0 +1,23 @@
+{
+  "id": "fix-plugin-workspace-regressions",
+  "title": "Fix four plugin and workspace regression tests",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "high",
+  "domain": "native/mobile",
+  "currentPhase": "completed",
+  "nextAction": "Archived after successful validation and atomic commits",
+  "createdAt": "2026-11-30T04:56:03.256065+00:00",
+  "branch": "main",
+  "externalReview": "Skipped: explicit user prohibition on external Claude calls",
+  "commits": [
+    "ab22d7e",
+    "98e2d29"
+  ],
+  "validation": {
+    "native": "520 passed; 17 ignored",
+    "flutter": "2627 passed; 15 skipped",
+    "focused": "38 passed; 1 skipped",
+    "dartAnalysis": "exit 0; 3 existing info diagnostics"
+  }
+}

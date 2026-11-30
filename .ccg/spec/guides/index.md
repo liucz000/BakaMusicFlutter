@@ -32,6 +32,12 @@ inside that animation in a regression and assert the origin route survives.
 Keep selection mode explicit while saving: do not null a selection callback to
 disable input when its presence also controls row rendering and playback actions.
 
+Native workspace shutdown is terminal for its engine. Widget scenarios that
+exercise application close must use separate test entrypoints/isolates rather
+than restoring the same singleton engine or adding a production reset. Unmount
+consumers, release held admissions and drive real I/O before disposing bindings,
+even after a failed assertion.
+
 ## Preserve behavior during performance work
 
 Keep caches bounded and key all layout/metadata inputs. Text metric caches must
