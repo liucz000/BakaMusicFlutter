@@ -69,15 +69,24 @@ class LauncherShortcutContract(unittest.TestCase):
             self.assertGreater(len(vector.findall(".//path")), 1)
         self.assertEqual(len(icons), 4)
 
-    def test_shortcuts_do_not_enable_external_uri_routing(self):
-        for intent_filter in self.activity.findall("intent-filter"):
-            self.assertFalse(any(data.get(ANDROID + "scheme") == "bakamusic"
-                                 for data in intent_filter.findall("data")))
-            self.assertFalse(any(category.get(ANDROID + "name") == "android.intent.category.BROWSABLE"
-                                 for category in intent_filter.findall("category")))
-        self.assertTrue(any(data.get(ANDROID + "scheme") == "content"
-                            for data in self.activity.findall("intent-filter/data")),
-                        "Existing original-audio opening must remain available")
+    def test_public_deep_links_have_isolated_native_delivery(self):
+        links = [f for f in self.activity.findall("intent-filter")
+                 if any(d.get(ANDROID + "scheme") == "bakamusic" for d in f.findall("data"))]
+        self.assertEqual(len(links), 1)
+        link = links[0]
+        self.assertEqual([a.get(ANDROID + "name") for a in link.findall("action")],
+                         ["android.intent.action.VIEW"])
+        self.assertEqual({c.get(ANDROID + "name") for c in link.findall("category")},
+                         {"android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"})
+        self.assertEqual([d.attrib for d in link.findall("data")], [{ANDROID + "scheme": "bakamusic"}])
+        native = self.activity.find("meta-data[@" + ANDROID + "name='flutter_deeplinking_enabled']")
+        self.assertIsNotNone(native)
+        self.assertEqual(native.get(ANDROID + "value"), "false")
+        audio = [f for f in self.activity.findall("intent-filter")
+                 if any(d.get(ANDROID + "scheme") == "content" for d in f.findall("data"))]
+        self.assertEqual(len(audio), 1, "Original audio opening stays independent")
+        self.assertNotIn("android.intent.category.BROWSABLE",
+                         {c.get(ANDROID + "name") for c in audio[0].findall("category")})
 
 
 if __name__ == "__main__":

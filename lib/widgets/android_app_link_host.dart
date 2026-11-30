@@ -9,12 +9,20 @@ import 'package:flutter_miuix/miuix.dart';
 import '../data/model/models.dart';
 import '../features/collections/collection_page.dart';
 import '../features/local_music/android_local_music_page.dart';
+import '../features/local_music/local_home_page.dart';
 import '../features/local_music/local_settings_page.dart';
 import '../features/local_music/local_track_list.dart';
 import '../features/search/search_page.dart';
 import '../features/settings/settings_page.dart';
 import '../l10n/strings.dart';
 import '../services/app_link.dart';
+import '../features/search/app_link_entity_page.dart';
+import '../features/home/home_page.dart';
+import '../features/library/library_page.dart';
+import '../features/downloads/downloads_page.dart';
+import '../features/plugins/plugins_page.dart';
+import '../features/queue/player_queue_page.dart';
+import '../player/player_page.dart';
 import '../services/library_service.dart';
 import '../services/local_music_runtime.dart';
 import '../services/player_service.dart';
@@ -47,8 +55,10 @@ class AndroidAppLinkHost extends StatefulWidget {
     this.workspace,
     this.onDeliver,
     this.pageBuilder,
+    this.decoder,
   });
   final Widget child;
+  final AppLinkDecoder? decoder;
   final MethodChannel channel;
   final bool? supported;
   final ValueListenable<AppLinkWorkspaceState>? workspace;
@@ -67,6 +77,7 @@ class _AndroidAppLinkHostState extends State<AndroidAppLinkHost>
   final _snackbar = MiuixSnackbarHostState();
   Route<void>? _route;
   WorkspaceMode? _routeMode;
+  bool _routeWaitsOnline = false;
   AppLifecycleState? _lifecycle;
   bool _draining = false, _scheduled = false, _again = false;
   bool get _supported => widget.supported ?? Platform.isAndroid;
@@ -136,11 +147,16 @@ class _AndroidAppLinkHostState extends State<AndroidAppLinkHost>
   Future<void> _drain() async {
     final old = _route;
     if (old != null &&
-        (!_workspace.operational || _routeMode != _workspace.mode)) {
+        ((!_workspace.operational && !(_routeWaitsOnline && _workspace.busy)) ||
+            (!_routeWaitsOnline && _routeMode != _workspace.mode))) {
       old.navigator?.removeRoute(old);
       _route = null;
     }
     if (_draining || !_ready) return;
+    if (_routeWaitsOnline && _workspace.mode == WorkspaceMode.online) {
+      _routeMode = WorkspaceMode.online;
+      _routeWaitsOnline = false;
+    }
     _draining = true;
     try {
       do {
@@ -150,9 +166,10 @@ class _AndroidAppLinkHostState extends State<AndroidAppLinkHost>
           if (!mounted) return;
           if (raw == null) break;
           try {
-            final link = AppLink.parse(raw);
+            final link = await (widget.decoder ?? AppLink.decode)(raw);
+            if (!mounted) return;
             if (link != null) _pending.add(link);
-          } on FormatException {
+          } catch (_) {
             _message(tr('链接无效，请检查搜索参数后重试。'));
           }
         }
@@ -203,6 +220,7 @@ class _AndroidAppLinkHostState extends State<AndroidAppLinkHost>
     );
     _route = route;
     _routeMode = mode;
+    _routeWaitsOnline = link.requiresOnline && mode == WorkspaceMode.local;
     if (previous?.isCurrent == true) {
       unawaited(navigator.pushReplacement<void, void>(route));
     } else {
@@ -252,16 +270,123 @@ class _AppLinkPage extends StatefulWidget {
 
 class _AppLinkPageState extends State<_AppLinkPage> {
   final _snackbar = MiuixSnackbarHostState();
-  late final Future<Widget> _page = _createPage();
+  late Future<Widget> _page = _createPage();
+  final _tabNotifier = ValueNotifier<int>(2);
+  bool get _active => mounted && (ModalRoute.of(context)?.isCurrent ?? true);
+
+  Future<void> _onlineSettings() async {
+    final controls = WorkspaceControlsScope.maybeOf(context);
+    await Navigator.of(context).push(
+      AdaptivePageRoute<void>(
+        builder: (_) => controls == null
+            ? const LocalSettingsPage(secondary: true)
+            : WorkspaceControlsScope(
+                runtime: controls.runtime,
+                player: controls.player,
+                activeDownloads: controls.activeDownloads,
+                child: const LocalSettingsPage(secondary: true),
+              ),
+      ),
+    );
+    if (!_active) return;
+    setState(() => _page = _createPage());
+  }
 
   Future<Widget> _createPage() async {
-    final local = widget.mode == WorkspaceMode.local;
+    final mode = WorkspaceApplication.current?.runtime.mode ?? widget.mode;
+    final local = mode == WorkspaceMode.local;
     final link = widget.link;
+    if (local && link.requiresOnline) {
+      return _frame(
+        tr('打开链接'),
+        (_) => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(tr('此链接需要在线音乐。请在设置中启用并切换到在线音乐，然后重试。')),
+              TextButton(onPressed: _onlineSettings, child: Text(tr('打开设置'))),
+              TextButton(
+                onPressed: () {
+                  if (_active) setState(() => _page = _createPage());
+                },
+                child: Text(tr('重试')),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (link.target == AppLinkTarget.entity ||
+        link.target == AppLinkTarget.link) {
+      return AppLinkEntityPage(link: link);
+    }
+    if (link.target == AppLinkTarget.player)
+      return PlayerPage(localWorkspace: local);
+    if (link.target == AppLinkTarget.queue)
+      return PlayerQueuePage(localWorkspace: local, initialWorkspace: mode);
+    if (link.target == AppLinkTarget.downloads) return const DownloadsPage();
+    if (link.target == AppLinkTarget.plugins) return const PluginsPage();
+    if (link.target == AppLinkTarget.home ||
+        link.target == AppLinkTarget.library) {
+      if (local) {
+        if (link.target == AppLinkTarget.library)
+          return const AndroidLocalMusicPage(playlists: true);
+        final session = LocalMusicRuntime.open();
+        void browse({bool search = false}) {
+          if (!_active) return;
+          unawaited(
+            Navigator.of(context).push(
+              AdaptivePageRoute<void>(
+                builder: (_) =>
+                    AndroidLocalMusicPage(searchRequest: search ? 1 : 0),
+              ),
+            ),
+          );
+        }
+
+        return LocalHomePage(
+          session: session,
+          secondary: true,
+          onOpenLibrary: browse,
+          onSearchLibrary: () => browse(search: true),
+          onAddDirectory: () async {
+            if (!_active) return;
+            browse();
+            final owner = await session;
+            if (!mounted || !(ModalRoute.of(context)?.isActive ?? false))
+              return;
+            if (LocalMusicRuntime.supportsDeviceScan) {
+              await LocalMusicRuntime.scanDevice(owner);
+            } else {
+              await LocalMusicRuntime.scanStorage(owner);
+            }
+          },
+        );
+      }
+      return _frame(
+        tr(link.target == AppLinkTarget.home ? '首页' : '音乐库'),
+        (padding) => link.target == AppLinkTarget.home
+            ? HomePage(padding: padding)
+            : LibraryPage(
+                padding: padding,
+                tabNotifier: _tabNotifier,
+                snackbarHost: _snackbar,
+              ),
+      );
+    }
     if (link.target == AppLinkTarget.search) {
       if (local) return const AndroidLocalMusicPage(searchRequest: 1);
       return _frame(
         tr('搜索'),
-        (padding) => SearchPage(padding: padding, snackbarHost: _snackbar),
+        (padding) => SearchPage(
+          padding: padding,
+          snackbarHost: _snackbar,
+          initialQuery: link.keyword,
+          initialPlatform: link.platform,
+          initialKind: SearchKind.values
+              .where((k) => k.key == link.kind)
+              .firstOrNull,
+        ),
       );
     }
     if (link.target == AppLinkTarget.settings) {
@@ -326,6 +451,7 @@ class _AppLinkPageState extends State<_AppLinkPage> {
   @override
   void dispose() {
     _snackbar.dispose();
+    _tabNotifier.dispose();
     super.dispose();
   }
 

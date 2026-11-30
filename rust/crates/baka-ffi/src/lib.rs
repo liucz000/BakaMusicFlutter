@@ -49,6 +49,7 @@ use std::sync::{Arc, Mutex};
 
 use baka_plugin_host::PluginHost;
 
+mod app_link;
 mod apple_playback;
 mod artwork_request;
 mod audio_download;
@@ -1030,6 +1031,13 @@ unsafe fn call_impl(
     let args_json = unsafe { read_str(args_json, "args_json")? };
     let (args, plugin_permit) = plugin_call::decode(&platform, &args_json)?;
 
+    if entry == "__appLink" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("app_link_invalid_envelope".into());
+        }
+        return to_c_string(app_link::command(&args[0])?.to_string());
+    }
+
     if entry == "__discoveryTags" {
         if !platform.is_empty() || args.len() != 1 {
             return Err("discovery_invalid_envelope".into());
@@ -1567,6 +1575,39 @@ fn to_c_string(s: String) -> Result<*mut c_char, String> {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+    #[test]
+    fn app_link_existing_abi_validates_envelope_and_stays_registry_independent() {
+        let engine = engine();
+        assert_eq!(
+            call(engine, "", "__appLink", json!([{"uri":"bakamusic://home"}])),
+            json!({"target":"home"})
+        );
+        assert_eq!(
+            call(
+                engine,
+                "",
+                "__appLink",
+                json!([{"uri":"https://example.test"}])
+            ),
+            Value::Null
+        );
+        for (platform, args) in [
+            ("", json!([])),
+            ("", json!([{}, {}])),
+            ("test.provider", json!([{"uri":"bakamusic://home"}])),
+            ("", json!([{"uri":"bakamusic://search?keyword=%FF"}])),
+            ("", json!([{"uri":"bakamusic://home","extra":1}])),
+        ] {
+            let platform = CString::new(platform).unwrap();
+            let entry = CString::new("__appLink").unwrap();
+            let args = CString::new(args.to_string()).unwrap();
+            let result =
+                unsafe { baka_call(engine, platform.as_ptr(), entry.as_ptr(), args.as_ptr()) };
+            assert!(result.is_null());
+            assert!(take_last_error().starts_with("app_link_invalid"));
+        }
+        unsafe { baka_engine_free(engine) };
+    }
     #[test]
     fn download_directory_checks_and_probe_cleanup() {
         assert!(prepare_download_directory("").is_err());

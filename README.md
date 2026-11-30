@@ -149,6 +149,40 @@ These open the current workspace without starting playback. Search opens local
 music search in the local workspace and source search in the online workspace.
 The number of shortcuts displayed depends on the launcher.
 
+### Android URL Scheme
+
+Open BakaMusic from another app with `bakamusic://`. Common destinations are
+`home`, `library`, `search`, `favorites`, `history`, `settings`, `player`, `queue`,
+`downloads` and `plugins`. For example, `bakamusic://queue` opens the queue.
+
+Search accepts optional `platform`, `type` and `keyword` parameters:
+
+```text
+bakamusic://search?platform=Example%20Music&type=album&keyword=Hello
+```
+
+`platform` identifies an installed provider by its exact package ID or unique
+name. Supported types are `music`, `album`, `artist` and `sheet`; Chinese labels
+歌曲、专辑、歌手、歌单 are also accepted. URL-encode each value. An unavailable
+or incompatible requested provider prompts for a selection instead of searching
+another provider automatically.
+
+V2 integrations can open an entity with
+`bakamusic://entity?ref=<encoded JSON reference>&data=<optional encoded metadata>`.
+The reference contains exactly `providerId`, `kind` and `id`; preserve string and
+numeric IDs as distinct values. Supported entity kinds are `music`, `album`,
+`artist`, `sheet` and `chart`. Metadata must not override identity fields.
+To preview a provider's share link, use
+`bakamusic://link?providerId=<package ID>&url=<encoded HTTP(S) share URL>`;
+the installed provider must support link resolution.
+
+Links open pages without starting playback, importing a collection or changing
+workspaces. Provider-specific searches, entities, share links, downloads and
+plugin management require online music. If needed, follow the page's Settings
+entry to enable and switch workspaces yourself. Ordinary search and library
+pages follow the current workspace. Malformed links and duplicate or unknown
+parameters are rejected; URL length is limited to 8192 UTF-8 bytes.
+
 ### iOS installation
 
 An unsigned IPA, when provided, must be signed on your own computer with your

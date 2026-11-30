@@ -39,6 +39,7 @@ void main() {
   Widget host({bool supported = true, bool navigate = false}) => BakaApp(
     home: AndroidAppLinkHost(
       supported: supported,
+      decoder: (raw) async => AppLink.parse(raw),
       channel: channel,
       workspace: workspace,
       onDeliver: navigate
@@ -63,6 +64,78 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'asynchronous native decoder keeps parameterized search and error recovery',
+    (tester) async {
+      pending.addAll([
+        'malformed',
+        'bakamusic://search?keyword=keep&type=album',
+      ]);
+      final links = <AppLink>[];
+      await tester.pumpWidget(
+        BakaApp(
+          home: AndroidAppLinkHost(
+            supported: true,
+            channel: channel,
+            workspace: workspace,
+            decoder: (raw) async {
+              if (raw == 'malformed') throw const FormatException('bad link');
+              return const AppLink(
+                target: AppLinkTarget.search,
+                keyword: 'keep',
+                kind: 'album',
+              );
+            },
+            onDeliver: (link, mode) async => links.add(link),
+            child: const Scaffold(body: Text('Listening')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(links.single.keyword, 'keep');
+      expect(links.single.kind, 'album');
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'blocked online link remains owned through explicit workspace switch',
+    (tester) async {
+      pending.add('bakamusic://entity');
+      await tester.pumpWidget(
+        BakaApp(
+          home: AndroidAppLinkHost(
+            supported: true,
+            channel: channel,
+            workspace: workspace,
+            decoder: (_) async => const AppLink(target: AppLinkTarget.entity),
+            pageBuilder: (_, _, _) =>
+                const Scaffold(body: Text('Blocked link')),
+            child: const Scaffold(body: Text('Listening')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      workspace.value = const AppLinkWorkspaceState(
+        mode: WorkspaceMode.local, operational: false, busy: true,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Blocked link'), findsOneWidget);
+      workspace.value = const AppLinkWorkspaceState(mode: WorkspaceMode.online);
+      await tester.pumpAndSettle();
+      expect(find.text('Blocked link'), findsOneWidget);
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await tester.pumpAndSettle();
+      workspace.value = const AppLinkWorkspaceState(mode: WorkspaceMode.local);
+      await tester.pumpAndSettle();
+      workspace.value = const AppLinkWorkspaceState(mode: WorkspaceMode.online);
+      await tester.pumpAndSettle();
+      expect(find.text('Listening'), findsOneWidget);
+      expect(find.text('Blocked link'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets(
     'cold delivery waits for operational idle workspace and keeps all shortcuts',
@@ -160,6 +233,7 @@ void main() {
             activeDownloads: downloads,
             child: AndroidAppLinkHost(
               supported: true,
+              decoder: (raw) async => AppLink.parse(raw),
               channel: channel,
               workspace: workspace,
               pageBuilder: (_, _, _) => Builder(

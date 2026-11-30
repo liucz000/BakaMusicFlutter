@@ -38,6 +38,8 @@ class SearchPage extends StatefulWidget {
     required this.padding,
     required this.snackbarHost,
     this.initialQuery,
+    this.initialKind,
+    this.initialPlatform,
     this.selectCover = false,
     this.selectLyric = false,
     this.lyricTarget,
@@ -46,6 +48,8 @@ class SearchPage extends StatefulWidget {
   final EdgeInsets padding;
   final MiuixSnackbarHostState snackbarHost;
   final String? initialQuery;
+  final SearchKind? initialKind;
+  final String? initialPlatform;
   final bool selectCover;
   final bool selectLyric;
   final Track? lyricTarget;
@@ -73,6 +77,8 @@ class _SearchPageState extends State<SearchPage> {
   String? _cursor;
   String? _error, _hotError;
   bool _restored = false;
+  bool _explicitPlatform = false;
+  String? _requestedPlatform, _platformError;
   bool _searchActive = false;
   bool _selectingCover = false;
   int _selectionRevision = 0;
@@ -96,6 +102,13 @@ class _SearchPageState extends State<SearchPage> {
       onChanged: _workspaceChanged,
     );
     _bridge.catalogRevision.addListener(_pluginsChanged);
+    _explicitPlatform = widget.initialPlatform != null;
+    _requestedPlatform = widget.initialPlatform;
+    _kind = widget.initialKind ?? SearchKind.music;
+    if (widget.initialQuery != null) {
+      _query.text = widget.initialQuery!;
+      _searchActive = true;
+    }
     _focus.addListener(_focusChanged);
     unawaited(_restore());
     _scroll.addListener(_more);
@@ -135,15 +148,17 @@ class _SearchPageState extends State<SearchPage> {
           prefs,
           lyrics: widget.selectLyric,
         );
-        if (!mounted || !request.current || revision != _selectionRevision)
-          return;
-        _kind =
-            SearchKind.values
-                .where((k) => k.key == saved['kind'])
-                .firstOrNull ??
-            SearchKind.music;
-        _platform =
-            _bridge.pluginFor(saved['providerId']?.toString() ?? '')?.id ?? '';
+        if (!mounted || !request.current) return;
+        if (widget.initialKind == null && revision == _selectionRevision)
+          _kind =
+              SearchKind.values
+                  .where((k) => k.key == saved['kind'])
+                  .firstOrNull ??
+              SearchKind.music;
+        if (!_explicitPlatform && revision == _selectionRevision)
+          _platform =
+              _bridge.pluginFor(saved['providerId']?.toString() ?? '')?.id ??
+              '';
       } on FormatException {
         // A malformed preference must not block search.
       } on TypeError {
@@ -151,14 +166,16 @@ class _SearchPageState extends State<SearchPage> {
       }
     }
     _restored = true;
-    if (widget.initialQuery != null || widget.selectLyric) {
+    if (revision == _selectionRevision &&
+        ((widget.initialQuery != null && widget.initialKind == null) ||
+            widget.selectLyric)) {
       _kind = SearchKind.music;
     }
     _pluginsChanged(request: request);
     final initialQuery =
         widget.initialQuery ??
         (widget.selectLyric ? widget.lyricTarget?.lyricSearchKeyword : null);
-    if (initialQuery != null) {
+    if (initialQuery != null && revision == _selectionRevision) {
       _query.text = initialQuery;
       _searchActive = true;
       await _search(word: initialQuery, request: request);
@@ -207,10 +224,27 @@ class _SearchPageState extends State<SearchPage> {
 
   void _pluginsChanged({WorkspacePageRequest? request}) {
     if (!_restored || !_requests.active) return;
+    _generation++;
+    _hotGeneration++;
+    _loading = false;
     final platforms = _searchablePlatforms;
     final previous = _platform;
+    if (_explicitPlatform) {
+      final requested = _requestedPlatform;
+      // Package IDs win; display names must identify exactly one eligible host.
+      final byId = _bridge.installedPluginInfo(requested ?? '');
+      final matches = byId != null
+          ? platforms.where((id) => id == requested).toList()
+          : platforms
+                .where((id) => _bridge.pluginFor(id)?.displayName == requested)
+                .toList();
+      _platform = matches.length == 1 ? matches.single : '';
+      _platformError = _platform.isEmpty
+          ? tr('指定的音乐插件不可用或不支持此搜索类型。请选择插件，或安装、启用后重试。')
+          : null;
+    }
     if (!platforms.contains(_platform)) {
-      _platform = platforms.firstOrNull ?? '';
+      if (!_explicitPlatform) _platform = platforms.firstOrNull ?? '';
       _generation++;
       _lyricProbes.retire();
       _items.clear();
@@ -229,6 +263,8 @@ class _SearchPageState extends State<SearchPage> {
   void _select({SearchKind? kind, String? platform}) {
     if (!_requests.active) return;
     _selectionRevision++;
+    _explicitPlatform = false;
+    _platformError = null;
     final previous = _platform;
     _lyricProbes.retire();
     setState(() {
@@ -957,6 +993,32 @@ class _SearchPageState extends State<SearchPage> {
                                   },
                                 ),
                             ],
+                          ),
+                        ),
+                      if (_platformError != null)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              children: [
+                                Text(_platformError!),
+                                TextButton(
+                                  onPressed: () {
+                                    _pluginsChanged();
+                                    unawaited(_search());
+                                  },
+                                  child: Text(tr('重试')),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.of(context).push(
+                                    AdaptivePageRoute<void>(
+                                      builder: (_) => const PluginsPage(),
+                                    ),
+                                  ),
+                                  child: Text(tr('管理插件')),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       if (_searchActive && platforms.isEmpty && _restored)

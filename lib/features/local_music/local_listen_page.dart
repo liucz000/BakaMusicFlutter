@@ -23,6 +23,7 @@ import '../../services/player_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../widgets/saved_track_artwork.dart';
 import '../../ui/shell/workspace_page_scaffold.dart';
+import '../../ui/wallpaper/theme_wallpaper.dart';
 import '../../services/local_library_service.dart';
 
 class LocalListenPage extends StatefulWidget {
@@ -36,6 +37,7 @@ class LocalListenPage extends StatefulWidget {
     this.upgradeNotice,
     this.onPlayQueue,
     this.deviceScan = false,
+    this.secondary = false,
   });
 
   final Future<void> Function(List<Track>, {int startIndex})? onPlayQueue;
@@ -44,6 +46,7 @@ class LocalListenPage extends StatefulWidget {
   final VoidCallback onOpenLibrary, onSearchLibrary;
   final Future<void> Function() onAddDirectory;
   final bool deviceScan;
+  final bool secondary;
   final Future<void> Function(LocalMusicSession session, Track track) onPlay;
 
   @override
@@ -306,6 +309,16 @@ class _LocalListenPageState extends State<LocalListenPage> {
     AppLocale.watch(context);
     final theme = MiuixTheme.of(context);
     return WorkspacePageScaffold(
+      secondary: widget.secondary,
+      topBar: widget.secondary
+          ? WallpaperSmallTopAppBar(
+              title: tr('首页'),
+              navigationIcon: MiuixIconButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: const Icon(Icons.arrow_back),
+              ),
+            )
+          : null,
       title: tr('首页'),
       subtitle: tr('今天，也有好音乐'),
       content: (padding) => AdaptivePageBody(

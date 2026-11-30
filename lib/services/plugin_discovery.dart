@@ -141,10 +141,13 @@ class MusicEntity {
 
   Map<String, dynamic> toPluginJson() {
     if (isLocal) throw StateError('local_collection_has_no_provider_reference');
+    final canonicalKind = kind == SearchKind.sheet && raw['type'] == 'chart'
+        ? 'chart'
+        : kind.key;
     if (providerId.isEmpty ||
         (raw.containsKey('providerId') && raw['providerId'] != providerId) ||
         (raw.containsKey('platform') && raw['platform'] != providerId) ||
-        (raw.containsKey('kind') && raw['kind'] != kind.key)) {
+        (raw.containsKey('kind') && raw['kind'] != canonicalKind)) {
       throw const FormatException('Conflicting collection identity');
     }
     return {
@@ -152,7 +155,7 @@ class MusicEntity {
         if (!const {'platform', 'providerId', 'kind', 'id'}.contains(entry.key))
           entry.key: entry.value,
       'providerId': providerId,
-      'kind': kind.key,
+      'kind': canonicalKind,
       'id': normalizeEntityId(id),
     };
   }

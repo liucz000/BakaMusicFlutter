@@ -70,6 +70,8 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
   });
   Widget view({
     String? query,
+    String? platform,
+    SearchKind? kind,
     bool cover = false,
     bool lyrics = false,
     Track? target,
@@ -79,6 +81,8 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
         padding: EdgeInsets.zero,
         snackbarHost: MiuixSnackbarHostState(),
         initialQuery: query,
+        initialPlatform: platform,
+        initialKind: kind,
         selectCover: cover,
         selectLyric: lyrics,
         lyricTarget: target,
@@ -103,6 +107,107 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
   BakaMenu<String> filterMenu(WidgetTester tester) => tester
       .widgetList<BakaMenu<String>>(find.byType(BakaMenu<String>))
       .singleWhere((menu) => menu.tooltip == '搜索筛选');
+
+  testWidgets(
+    'deep link chooses exact provider and album before saved defaults',
+    (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'search.selection.v2',
+        jsonEncode({'providerId': 'test.search.songs', 'kind': 'music'}),
+      );
+      await tester.pumpWidget(
+        view(
+          query: 'linked',
+          platform: 'test.search.albums',
+          kind: SearchKind.album,
+        ),
+      );
+      await settle(tester);
+      expect(find.text('linked:album:Albums'), findsOneWidget);
+      expect(find.text('linked:music:Songs'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('deep link unique display name selects provider', (tester) async {
+    await tester.pumpWidget(
+      view(query: 'named', platform: 'Albums', kind: SearchKind.album),
+    );
+    await settle(tester);
+    expect(find.text('named:album:Albums'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('disabled deep link provider does not use another album source', (
+    tester,
+  ) async {
+    await tester.runAsync(
+      () => bridge.setPluginEnabled('test.search.albums', false),
+    );
+    try {
+      await tester.pumpWidget(
+        view(
+          query: 'disabled',
+          platform: 'test.search.albums',
+          kind: SearchKind.album,
+        ),
+      );
+      await settle(tester);
+      expect(find.text('disabled:album:Both'), findsNothing);
+      expect(find.text('管理插件'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    } finally {
+      await tester.runAsync(
+        () => bridge.setPluginEnabled('test.search.albums', true),
+      );
+    }
+  });
+
+  testWidgets(
+    'ambiguous display name does not choose the first eligible provider',
+    (tester) async {
+      await tester.runAsync(
+        () => bridge.importPlugin('DuplicateAlbums.js', r'''
+// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.duplicate',sourceId:'search.v1',name:'Albums',author:'Tests',version:'1.0.0',supportedSearchType:['album'],capabilities:['search']},handlers:{search:()=>({items:[{id:1,title:'Must not select duplicate'}],nextCursor:null})}};
+'''),
+      );
+      try {
+        await tester.pumpWidget(
+          view(query: 'ambiguous', platform: 'Albums', kind: SearchKind.album),
+        );
+        await settle(tester);
+        expect(find.text('ambiguous:album:Albums'), findsNothing);
+        expect(find.text('Must not select duplicate'), findsNothing);
+        expect(find.text('管理插件'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      } finally {
+        await tester.runAsync(
+          () => bridge.setPluginEnabled('test.search.duplicate', false),
+        );
+      }
+    },
+  );
+
+  for (final platform in ['missing.provider', 'test.search.songs']) {
+    testWidgets('unavailable deep link provider does not fallback: $platform', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        view(query: 'keep-me', platform: platform, kind: SearchKind.album),
+      );
+      await settle(tester);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'keep-me',
+      );
+      expect(find.text('keep-me:album:Albums'), findsNothing);
+      expect(find.text('keep-me:album:Both'), findsNothing);
+      expect(find.text('管理插件'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   test(
     'lyric providers are separate from ordinary search capabilities',

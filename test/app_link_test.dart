@@ -1,9 +1,43 @@
 import 'package:baka_music/services/app_link.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:baka_music/services/plugin_discovery.dart';
 
 void main() {
+  test(
+    'chart presentation preserves canonical chart reference and typed ID',
+    () {
+      final entity = MusicEntity(
+        providerId: 'test.chart',
+        kind: SearchKind.sheet,
+        raw: {
+          'id': 7,
+          'kind': 'chart',
+          'type': 'chart',
+          'opaque': {'token': 'saved'},
+        },
+      );
+      expect(entity.toPluginJson(), {
+        'providerId': 'test.chart',
+        'kind': 'chart',
+        'id': 7,
+        'type': 'chart',
+        'opaque': {'token': 'saved'},
+      });
+      expect(
+        () => MusicEntity(
+          providerId: 'test.chart',
+          kind: SearchKind.sheet,
+          raw: {'id': 7, 'kind': 'album', 'type': 'chart'},
+        ).toPluginJson(),
+        throwsFormatException,
+      );
+    },
+  );
+
   test('all launcher destinations have strict internal URIs', () {
-    for (final target in AppLinkTarget.values) {
+    for (final target in AppLinkTarget.values.where(
+      (t) => t != AppLinkTarget.entity && t != AppLinkTarget.link,
+    )) {
       expect(AppLink.parse('bakamusic://${target.name}')?.target, target);
     }
   });

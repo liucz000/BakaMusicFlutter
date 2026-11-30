@@ -8,15 +8,12 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
 
-/** Retains launcher shortcut actions until the restored workspace can consume them. */
+/** Retains public links and launcher shortcuts until the restored workspace can consume them. */
 class SearchLinkPlugin : FlutterPlugin, ActivityAware, PluginRegistry.NewIntentListener,
     MethodChannel.MethodCallHandler {
     private companion object {
         const val CONSUMED = "cc.baka.music.searchLinkConsumed"
         const val MAX_PENDING = 16
-        const val ACTION_SHORTCUT = "cc.baka.music.action.SHORTCUT"
-        val TARGETS = setOf("search", "favorites", "history", "settings")
-            .map { "bakamusic://$it" }.toSet()
     }
 
     private var methods: MethodChannel? = null
@@ -38,18 +35,18 @@ class SearchLinkPlugin : FlutterPlugin, ActivityAware, PluginRegistry.NewIntentL
     override fun onNewIntent(intent: Intent): Boolean = accept(intent)
 
     private fun accept(intent: Intent?): Boolean {
-        if (intent?.action != ACTION_SHORTCUT) return false
-        val raw = intent.data?.toString() ?: return false
-        // Shortcuts carry only an exact destination. Public URI routing and
-        // search parameters require their own admission contract.
-        if (raw !in TARGETS) return false
+        if (intent == null) return false
+        val raw = intent.dataString
+        if (!AppLinkIntentPolicy.accepts(intent.action, raw)) return false
+        // Native Rust validates public URI syntax and V2 references. Keep the
+        // original bytes here so Android URI decoding cannot alter typed IDs.
         // The Activity's initial Intent survives configuration changes and engine
         // reattachment. Mark the delivery, rather than deduplicating URI values:
         // two deliberate launches of the same search must both work.
         if (intent.getBooleanExtra(CONSUMED, false)) return true
         intent.putExtra(CONSUMED, true)
         if (pending.size == MAX_PENDING) pending.removeFirst()
-        pending.addLast(raw)
+        pending.addLast(raw!!)
         methods?.invokeMethod("linksChanged", null)
         return true
     }

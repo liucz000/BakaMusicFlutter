@@ -1,0 +1,12 @@
+{
+  "branch": "main",
+  "createdAt": "2026-11-30T05:47:37.1392728Z",
+  "status": "completed",
+  "currentPhase": "completed",
+  "complexity": "L",
+  "domain": "mobile",
+  "title": "Android public deep links with V2 provider routing",
+  "risk": "high",
+  "nextAction": "Android device acceptance; optional platform URL registration in separate scope",
+  "id": "app-deep-links"
+}
