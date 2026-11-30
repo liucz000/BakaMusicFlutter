@@ -6,7 +6,7 @@ publish_to: 'none'
 # flutter_miuix 1.1.1 fixed a real bug here: CJK comments make `pub` fail to
 # parse the YAML on Chinese Windows (code page 936). Do not add CJK here.
 
-version: 0.5.6+5006
+version: 0.5.7+5007
 
 environment:
   # Keep developer builds aligned with the tested stable SDK and CI.
