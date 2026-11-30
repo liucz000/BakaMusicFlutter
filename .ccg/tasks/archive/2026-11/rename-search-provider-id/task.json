@@ -1,0 +1,12 @@
+{
+  "complexity": "L",
+  "id": "rename-search-provider-id",
+  "currentPhase": "completed",
+  "status": "completed",
+  "title": "Rename search deeplink selector to providerId without legacy compatibility",
+  "createdAt": "2026-11-30T08:27:39.9740328Z",
+  "branch": "main",
+  "domain": "app-links",
+  "risk": "medium",
+  "nextAction": "None; both feature commits pushed"
+}
