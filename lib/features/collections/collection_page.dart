@@ -129,6 +129,8 @@ class _CollectionPageState extends State<CollectionPage> {
   Future<void> _loadArtistDetails() async {
     if (widget.localLoader != null ||
         _entity.kind != SearchKind.artist ||
+        !PluginDiscovery(RustBridge.instance)
+            .supports(_entity.providerId, 'entities.get') ||
         _artistDetailsLoaded ||
         _artistDetailsLoading) {
       return;
@@ -150,9 +152,7 @@ class _CollectionPageState extends State<CollectionPage> {
       // The seed and independently loaded collection remain usable offline.
     } finally {
       _artistDetailsLoading = false;
-      if (mounted &&
-          request?.current == false &&
-          _requests?.capture() != null) {
+      if (mounted && request?.current == false && _requests?.active == true) {
         unawaited(_loadArtistDetails());
       }
     }
