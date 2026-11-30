@@ -23,6 +23,14 @@ impl Snapshot {
         }
         Ok(())
     }
+    fn check_audio_quality(&self, quality: &str) -> Result<(), String> {
+        let target = self.resolver.as_ref().unwrap_or(&self.provider);
+        super::quality_request::ensure_available(
+            &Value::Null,
+            quality,
+            &target.metadata["supportedQualities"],
+        )
+    }
     fn presentation(&self) -> Value {
         serde_json::json!({"ok":true,"dependencyKey":dependency_key(&self.provider_id),
             "dependencyRevision":self.revision,"providerId":self.provider_id,
@@ -404,6 +412,9 @@ pub(super) fn command_with_budget(
         .snapshot(lease)
         .ok_or("download_snapshot_missing")?;
     snapshot.check()?;
+    if kind == "audio" {
+        snapshot.check_audio_quality(args[1].as_str().unwrap())?;
+    }
     let source = snapshot.provider.task_source();
     let resolver = snapshot.resolver.as_ref().map(|r| r.task_source());
     let bindings = snapshot.bindings.clone();
@@ -577,6 +588,14 @@ mod snapshot_tests {
             (fixture, lease)
         }
         fn install(&self, id: &str, kind: &str) -> Arc<RegisteredPlugin> {
+            self.install_qualities(id, kind, &[])
+        }
+        fn install_qualities(
+            &self,
+            id: &str,
+            kind: &str,
+            qualities: &[&str],
+        ) -> Arc<RegisteredPlugin> {
             let engine = unsafe { &*self.0 };
             let registry = Arc::new(plugin_lifecycle::Owner::default());
             let lease = registry.capture().unwrap();
@@ -591,12 +610,44 @@ mod snapshot_tests {
                 storage_root: None,
                 snapshot: None,
             };
-            let metadata = json!({"id":id,"kind":kind,"sourceId":"qq.v1","sources":["qq.v1"],"capabilities":["media.prepare","media.resolve","media.video"]});
+            let metadata = json!({"id":id,"kind":kind,"sourceId":"qq.v1","sources":["qq.v1"],"capabilities":["media.prepare","media.resolve","media.video"],"supportedQualities":qualities});
             let slot = RegisteredPlugin::deferred(source, metadata, lease);
             engine.hosts.lock().unwrap().insert(id.into(), slot.clone());
             slot
         }
     }
+    #[test]
+    fn audio_quality_admission_uses_frozen_resolver_catalog_only() {
+        let (fixture, lease) = Fixture::new();
+        let engine = unsafe { &*fixture.0 };
+        fixture.install_qualities("cc.baka.qq", "provider", &["128k"]);
+        fixture.install_qualities("test.first", "resolver", &["128k", "320k"]);
+        *engine.bindings.lock().unwrap() = vec![
+            baka_core::plugin_contract::ResolverBinding::new(
+                "cc.baka.qq".into(),
+                "test.first".into(),
+            )
+            .unwrap(),
+        ];
+        let snapshot = capture(engine, "cc.baka.qq", "audio").unwrap().unwrap();
+        assert!(snapshot.check_audio_quality("320k").is_ok());
+        assert_eq!(
+            snapshot.check_audio_quality("hires").unwrap_err(),
+            "plugin_failure:quality_unavailable"
+        );
+        // Invalid fixture source bytes must never execute for a quality that
+        // the retained resolver explicitly does not support.
+        assert_eq!(
+            command(
+                engine,
+                &json!({"taskLease":lease,"providerId":"cc.baka.qq","kind":"audio",
+            "args":[{"providerId":"cc.baka.qq","kind":"music","id":1},"hires"]})
+            )
+            .unwrap_err(),
+            "plugin_failure:quality_unavailable"
+        );
+    }
+
     #[test]
     fn apple_download_license_uses_v2_payload_and_preserves_refresh_request() {
         use baka_core::workspace::NetworkCapability;

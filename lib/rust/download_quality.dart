@@ -30,9 +30,16 @@ class NativeDownloadQuality {
         void Function(Pointer<Utf8>)
       >('baka_string_free');
 
-  static List<String> order(String preferred, DownloadQualityPolicy policy) {
-    final input = jsonEncode({'preferred': preferred, 'policy': policy.name})
-        .toNativeUtf8();
+  static List<String> order(
+    String preferred,
+    DownloadQualityPolicy policy, {
+    Map<String, dynamic>? track,
+  }) {
+    final input = jsonEncode({
+      'preferred': preferred,
+      'policy': policy.name,
+      'track': ?track,
+    }).toNativeUtf8();
     Pointer<Utf8> output = nullptr;
     try {
       output = _order(input);

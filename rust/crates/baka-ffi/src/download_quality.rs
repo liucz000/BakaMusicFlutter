@@ -21,6 +21,15 @@ fn order(preferred: &str, policy: &str) -> Vec<String> {
     result
 }
 
+fn available_order(preferred: &str, policy: &str, track: &Value) -> Vec<String> {
+    order(preferred, policy)
+        .into_iter()
+        .filter(|quality| {
+            super::quality_request::ensure_available(track, quality, &Value::Null).is_ok()
+        })
+        .collect()
+}
+
 /// # Safety
 /// `input` must be a NUL-terminated UTF-8 JSON string.
 #[unsafe(no_mangle)]
@@ -35,7 +44,9 @@ pub unsafe extern "C" fn baka_download_quality_order(input: *const c_char) -> *m
         if !["lower", "higher", "skip"].contains(&policy) {
             return Err("invalid policy".into());
         }
-        super::to_c_string(serde_json::json!(order(preferred, policy)).to_string())
+        super::to_c_string(
+            serde_json::json!(available_order(preferred, policy, &value["track"])).to_string(),
+        )
     });
     match result {
         Ok(Ok(ptr)) => ptr,
@@ -52,6 +63,22 @@ pub unsafe extern "C" fn baka_download_quality_order(input: *const c_char) -> *m
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn download_candidates_respect_known_song_qualities_without_running_provider() {
+        let track = serde_json::json!({"qualities":{"flac":{},"128k":{"size":1024}}});
+        assert_eq!(available_order("hires", "lower", &track), ["flac", "128k"]);
+        assert_eq!(available_order("320k", "higher", &track), ["flac", "128k"]);
+        assert!(available_order("hires", "skip", &track).is_empty());
+        assert_eq!(available_order("flac", "skip", &track), ["flac"]);
+        assert_eq!(
+            available_order("custom", "higher", &Value::Null),
+            ["custom"]
+        );
+        assert_eq!(
+            available_order("hires", "lower", &serde_json::json!({})),
+            order("hires", "lower")
+        );
+    }
     #[test]
     fn desktop_direction_order() {
         assert_eq!(

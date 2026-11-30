@@ -14,6 +14,8 @@
 //! source; callers must retain that source. beginRestore closes the barrier,
 //! restore asserts all old platform writers have drained, fences active jobs and
 //! opens it. resume requeues suspended work without resetting retry budgets.
+//! Audio retry may refresh request.requestedQuality/request.qualityPolicy after
+//! writers drain; already transferred audio retains its requested quality.
 mod cleanup;
 #[cfg(test)]
 mod cleanup_tests;
@@ -147,6 +149,42 @@ fn projection(input: &Value) -> Result<Value, String> {
         return Err("invalid_job_payload".into());
     }
     Ok(result)
+}
+
+fn refresh_retry_request(job: &mut Value, cmd: &Value) -> Result<(), String> {
+    let Some(request) = cmd.get("request") else {
+        return Ok(());
+    };
+    let fields = request.as_object().ok_or("invalid_retry_request")?;
+    if job["artifactKind"] != "audio"
+        || fields
+            .keys()
+            .any(|key| !matches!(key.as_str(), "requestedQuality" | "qualityPolicy"))
+    {
+        return Err("invalid_retry_request".into());
+    }
+    cleanup::require_drained(job)?;
+    if fields.contains_key("requestedQuality") {
+        let quality = string(request, "requestedQuality")?;
+        if quality.len() > 256 {
+            return Err("invalid_requestedQuality".into());
+        }
+        if job["transferComplete"] == true && job["request"]["requestedQuality"] != quality {
+            return Err("download_quality_change_after_transfer".into());
+        }
+    }
+    if fields.contains_key("qualityPolicy")
+        && !matches!(
+            request["qualityPolicy"].as_str(),
+            Some("lower" | "higher" | "skip")
+        )
+    {
+        return Err("invalid_qualityPolicy".into());
+    }
+    for (key, value) in fields {
+        job["request"][key] = value.clone();
+    }
+    Ok(())
 }
 fn enqueue(tx: &Transaction<'_>, input: &Value, dedupe: bool) -> Result<Value, String> {
     let mut job = projection(input)?;
@@ -402,6 +440,9 @@ pub(crate) fn command(envelope: Value) -> Result<Value, String> {
                 )
             {
                 return Err("invalid_transition".into());
+            }
+            if op == "retry" {
+                refresh_retry_request(&mut job, cmd)?;
             }
             if op == "resume" && job["phase"] != "suspended" {
                 return Err("invalid_transition".into());
@@ -1097,6 +1138,120 @@ mod tests {
             "expired_unknown"
         );
     }
+    #[test]
+    fn retry_refreshes_audio_request_after_drain_and_survives_reopen() {
+        let mut f = Fixture::new();
+        let original = f.job(json!("quality-retry"));
+        f.ready();
+        let claimed = f.call(json!({"op":"next"})).unwrap()["job"].clone();
+        let failed = f
+            .call(json!({
+                "op":"event","eventId":"quality-failed","taskId":claimed["taskId"],
+                "generation":claimed["generation"],"operationSeq":claimed["operationSeq"],
+                "phase":"failed","receivedBytes":123,
+                "patch":{"actualQuality":"flac","filePath":"retained-partial"}
+            }))
+            .unwrap()["job"]
+            .clone();
+        let request = json!({"requestedQuality":"hires","qualityPolicy":"lower"});
+        assert_eq!(
+            f.call(json!({"op":"retry","taskId":failed["taskId"],
+            "expectedRevision":failed["revision"],"request":request}))
+                .unwrap_err(),
+            "workers_active"
+        );
+        let drained = f
+            .call(
+                json!({"op":"event","eventId":"quality-drained", "phase":"drained",
+            "taskId":claimed["taskId"],"generation":claimed["generation"],
+            "operationSeq":claimed["operationSeq"]}),
+            )
+            .unwrap()["job"]
+            .clone();
+        let command = json!({"op":"retry","taskId":drained["taskId"],
+            "expectedRevision":drained["revision"],"request":request});
+        let retried = f.call(command.clone()).unwrap()["job"].clone();
+        assert_eq!(retried["taskId"], original["taskId"]);
+        assert_eq!(retried["generation"], "2");
+        assert_eq!(retried["operationSeq"], "0");
+        assert_eq!(retried["request"]["requestedQuality"], "hires");
+        assert_eq!(retried["request"]["qualityPolicy"], "lower");
+        assert_eq!(retried["request"]["options"], json!({}));
+        assert_eq!(retried["actualQuality"], "flac");
+        assert_eq!(retried["receivedBytes"], 123);
+        assert_eq!(retried["filePath"], "retained-partial");
+        assert_eq!(f.call(command).unwrap_err(), "revision_conflict");
+        f.call(json!({"op":"close"})).unwrap();
+        let restored = f.exact(json!({"op":"open"})).unwrap();
+        assert_eq!(restored["jobs"][0], retried);
+    }
+
+    #[test]
+    fn retry_request_rejects_unsafe_changes_and_keeps_transferred_audio() {
+        let mut f = Fixture::new();
+        let original = f.job(json!("finished-audio"));
+        let mut job = f
+            .call(json!({"op":"cancel","taskId":original["taskId"],
+            "expectedRevision":original["revision"]}))
+            .unwrap()["job"]
+            .clone();
+        job["transferComplete"] = true.into();
+        job["actualQuality"] = "flac".into();
+        job["filePath"] = "published.flac".into();
+        {
+            let mut stores = STORES.get().unwrap().lock().unwrap();
+            let tx = stores.get_mut(&f.path).unwrap().transaction().unwrap();
+            save(&tx, &job).unwrap();
+            tx.commit().unwrap();
+        }
+        for request in [
+            json!(null),
+            json!({"qualityPolicy":"other"}),
+            json!({"requestedQuality":""}),
+            json!({"filePath":"replacement"}),
+            json!({"url":"https://secret.test"}),
+            json!({"requestedQuality":"hires"}),
+        ] {
+            assert!(
+                f.call(json!({"op":"retry","taskId":job["taskId"],
+                "expectedRevision":job["revision"],"request":request}))
+                    .is_err()
+            );
+            assert_eq!(f.exact(json!({"op":"list"})).unwrap()["jobs"][0], job);
+        }
+        let retried = f
+            .call(json!({"op":"retry","taskId":job["taskId"],
+            "expectedRevision":job["revision"],"request":{"qualityPolicy":"higher"}}))
+            .unwrap()["job"]
+            .clone();
+        assert_eq!(
+            retried["request"]["requestedQuality"],
+            job["request"]["requestedQuality"]
+        );
+        assert_eq!(retried["request"]["qualityPolicy"], "higher");
+        assert_eq!(retried["transferComplete"], true);
+        assert_eq!(retried["actualQuality"], "flac");
+        assert_eq!(retried["filePath"], "published.flac");
+
+        let video = f
+            .call(json!({"op":"enqueue","job":{
+            "entity":{"providerId":"org.example.music","kind":"music","id":"video"},
+            "artifactKind":"video","request":{"requestedQuality":"1080p"},"track":{}}}))
+            .unwrap()["job"]
+            .clone();
+        let video = f
+            .call(json!({"op":"cancel","taskId":video["taskId"],
+            "expectedRevision":video["revision"]}))
+            .unwrap()["job"]
+            .clone();
+        assert_eq!(
+            f.call(json!({"op":"retry","taskId":video["taskId"],
+            "expectedRevision":video["revision"],"request":{"requestedQuality":"720p"}}))
+                .unwrap_err(),
+            "invalid_retry_request"
+        );
+    }
+
     #[test]
     fn claims_fences_terminal_and_new_job() {
         let mut f = Fixture::new();

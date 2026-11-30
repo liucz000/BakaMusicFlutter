@@ -270,3 +270,10 @@ Retained attachment widgets and root-level previews must observe `artworkEpoch`,
 key their completed image state by scope, and reject fallbacks started by a
 retired attempt. Test actual decoded frames and in-flight requests across
 online/local/online, plus popup then page back under real WorkspaceShell.
+
+
+## Download quality preferences and explicit retries
+
+Keep the persisted download default independent from playback. Batch overrides are temporary; new batches read the saved download preference. A failed/cancelled audio job re-submitted from a batch must atomically refresh its requested quality and current missing-quality policy through the native ledger, after writers drain and under revision/generation guards. Preserve actual quality and completed transfer checkpoints; never relabel already transferred audio or resume partial bytes across qualities after restart.
+
+Search quality metadata may be partial during playback. Restrict per-song candidate filtering to native download ordering, and use the frozen selected resolver's catalog for task-owned source admission. Never turn arbitrary plugin/network/authentication errors into quality fallback. Exercise real queue retry/reopen, distinct audio bytes and HTTP Range behavior rather than fixtures that ignore the requested quality.

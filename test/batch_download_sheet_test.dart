@@ -1,15 +1,133 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:baka_music/data/model/models.dart';
+import 'package:baka_music/download/download_service.dart';
+import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/services/quality_resolver.dart';
 import 'package:baka_music/widgets/batch_download_sheet.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Track track(int i, {String platform = 'test'}) =>
     Track(providerId: platform, id: i, title: 'Song $i');
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory directory;
+  late DownloadService downloads;
+  late QualityResolver playbackResolver;
+
+  setUpAll(() async {
+    directory = await Directory.systemTemp.createTemp('baka-batch-sheet-');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => directory.path,
+        );
+    SharedPreferences.setMockInitialValues({
+      'download.directory': directory.path,
+      'download.preferredQuality': 'flac',
+    });
+    final bridge = await RustBridge.ensure({});
+    playbackResolver = QualityResolver(bridge);
+    downloads = await DownloadService.open(playbackResolver, bridge);
+  });
+
+  tearDownAll(() async {
+    await downloads.closeForTesting();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          null,
+        );
+    await directory.delete(recursive: true);
+  });
+
+  testWidgets(
+    'reads the saved default on each opening and keeps batch overrides temporary',
+    (tester) async {
+      final preferences = await SharedPreferences.getInstance();
+      expect(downloads.settingsNotifier.value.preferredQuality, 'flac');
+      expect(playbackResolver.preferredQuality, 'master');
+      addTearDown(() => downloads.setPreferredQuality('flac'));
+      (List<Track>, String)? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  result = await showModalBottomSheet<(List<Track>, String)>(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (_) => BatchDownloadSheet(
+                      load: (_) async => [track(1), track(2)],
+                    ),
+                  );
+                },
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      int selectedQualityIndex() => tester
+          .widget<MiuixWindowDropdownPreference>(
+            find.byType(MiuixWindowDropdownPreference),
+          )
+          .selectedIndex;
+      final qualityKeys = QualityResolver.qualityChoices.keys.toList();
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(selectedQualityIndex(), qualityKeys.indexOf('flac'));
+
+      // Saving a future default must not replace an open batch's selection.
+      await downloads.setPreferredQuality('192k');
+      await tester.pumpAndSettle();
+      expect(selectedQualityIndex(), qualityKeys.indexOf('flac'));
+      await tester.tap(find.text('Song 1'));
+      await tester.tap(find.byType(MiuixWindowDropdownPreference));
+      await tester.pumpAndSettle();
+      final chosenQuality = find
+          .text(QualityResolver.qualityChoices['320k']!)
+          .last;
+      await tester.ensureVisible(chosenQuality);
+      await tester.tap(chosenQuality);
+      await tester.pumpAndSettle();
+      expect(selectedQualityIndex(), qualityKeys.indexOf('320k'));
+      final submit = tester.widget<MiuixButton>(find.byType(MiuixButton));
+      expect(submit.onPressed, isNotNull);
+      await tester.tap(find.byType(MiuixButton));
+      await tester.pumpAndSettle();
+      expect(result!.$1.map((song) => song.id), [2]);
+      expect(result!.$2, '320k');
+      expect(downloads.settingsNotifier.value.preferredQuality, '192k');
+      await preferences.reload();
+      expect(preferences.getString('download.preferredQuality'), '192k');
+      expect(playbackResolver.preferredQuality, 'master');
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(selectedQualityIndex(), qualityKeys.indexOf('192k'));
+      // A new batch also resets track selection, independently of quality.
+      expect(
+        tester
+            .widgetList<MiuixCheckbox>(find.byType(MiuixCheckbox))
+            .every((checkbox) => checkbox.value == true),
+        isTrue,
+      );
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      expect(result, isNull);
+      expect(downloads.settingsNotifier.value.preferredQuality, '192k');
+    },
+  );
+
   for (final brightness in Brightness.values) {
     testWidgets('header follows $brightness theme without list divider', (
       tester,

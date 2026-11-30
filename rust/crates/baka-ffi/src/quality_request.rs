@@ -17,6 +17,27 @@ pub(crate) const ORDER: [&str; 14] = [
     "128k",
     "96k",
 ];
+
+/// Missing metadata is unknown, but an explicit song/catalog declaration can
+/// rule out a candidate before a provider turns it into an untyped error.
+pub(super) fn ensure_available(
+    track: &Value,
+    quality: &str,
+    supported: &Value,
+) -> Result<(), String> {
+    let qualities = track["qualities"]
+        .as_object()
+        .or_else(|| track["qualitys"].as_object());
+    let missing_from_song = qualities
+        .is_some_and(|values| !values.is_empty() && values.get(quality).is_none_or(Value::is_null));
+    let missing_from_source = supported
+        .as_array()
+        .is_some_and(|values| !values.is_empty() && !values.iter().any(|value| value == quality));
+    if missing_from_song || missing_from_source {
+        return Err("plugin_failure:quality_unavailable".into());
+    }
+    Ok(())
+}
 fn size_text(value: Option<&Value>) -> String {
     let Some(value) = value else {
         return String::new();
@@ -170,6 +191,23 @@ pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_explicit_quality_metadata_rules_out_a_candidate() {
+        let song = json!({"qualities":{"flac":{},"128k":{"size":1024},"hires":null}});
+        let supported = json!(["master", "hires", "flac", "128k"]);
+        for quality in ["hires", "320k"] {
+            assert_eq!(
+                ensure_available(&song, quality, &supported).unwrap_err(),
+                "plugin_failure:quality_unavailable"
+            );
+        }
+        assert!(ensure_available(&song, "flac", &supported).is_ok());
+        assert!(ensure_available(&json!({}), "custom", &Value::Null).is_ok());
+        assert!(ensure_available(&json!({"qualities":{}}), "hires", &json!([])).is_ok());
+        assert!(ensure_available(&json!({"qualitys":{"flac":{}}}), "hires", &Value::Null).is_err());
+        assert!(ensure_available(&json!({}), "hires", &json!(["128k"])).is_err());
+        assert!(ensure_available(&song, "flac", &json!(["128k"])).is_err());
+    }
     #[tokio::test]
     async fn enriches_alias_sizes_without_losing_identity_or_hash() {
         let host = PluginHost::new("test.fixture").await.unwrap();

@@ -138,7 +138,11 @@ Future<ResolvedMedia> resolveDownloadMedia({
   required void Function() checkCancelled,
 }) async {
   Object? lastError;
-  for (final quality in NativeDownloadQuality.order(preferred, policy)) {
+  for (final quality in NativeDownloadQuality.order(
+    preferred,
+    policy,
+    track: track.toPluginJson(),
+  )) {
     checkCancelled();
     try {
       final source = await resolve(track, quality);
@@ -202,8 +206,9 @@ class DownloadTask {
   final String url;
   final String quality;
 
-  /// Requested quality survives retries/restarts; missing-quality policy is
-  /// read when the task starts. `quality` records the actual resolved quality.
+  /// The requested quality and missing-quality policy are captured durably at
+  /// admission. Explicit retries refresh the policy. `quality` records the
+  /// actual resolved quality.
   final String? requestedQuality;
   final bool isVideo;
   final String? qualityLabel;
@@ -363,8 +368,10 @@ class DownloadSettings {
     this.fileNameTemplate = defaultDownloadFileTemplate,
     this.postprocess = const DownloadPostprocessOptions(),
     this.qualityPolicy = DownloadQualityPolicy.skip,
+    this.preferredQuality = QualityResolver.defaultPreferredQuality,
   });
 
+  final String preferredQuality;
   final String fileNameTemplate;
   final DownloadPostprocessOptions postprocess;
   final DownloadQualityPolicy qualityPolicy;
@@ -373,7 +380,9 @@ class DownloadSettings {
     String? fileNameTemplate,
     DownloadPostprocessOptions? postprocess,
     DownloadQualityPolicy? qualityPolicy,
+    String? preferredQuality,
   }) => DownloadSettings(
+    preferredQuality: preferredQuality ?? this.preferredQuality,
     fileNameTemplate: fileNameTemplate ?? this.fileNameTemplate,
     postprocess: postprocess ?? this.postprocess,
     qualityPolicy: qualityPolicy ?? this.qualityPolicy,
@@ -415,6 +424,7 @@ class DownloadService {
   static const _tasksPrefsKey = 'download.tasks.v1';
   static const _templatePrefsKey = 'download.fileNameTemplate';
   static const _qualityPolicyPrefsKey = 'download.whenQualityMissing';
+  static const _preferredQualityPrefsKey = 'download.preferredQuality';
   static const _metadataPrefsKey = 'download.writeMetadata';
   static const _coverPrefsKey = 'download.writeCover';
   static const _lyricsPrefsKey = 'download.writeLyrics';
@@ -930,14 +940,15 @@ class DownloadService {
         (_workspaceManaged && !_workspace!.active)) {
       return false;
     }
+    final requestedQuality = quality ?? settingsNotifier.value.preferredQuality;
     final previous = _taskFor(
       track,
       kind: video ? 'video' : 'audio',
-      quality: quality,
+      quality: requestedQuality,
     );
     if (previous != null) {
       if (previous.canRetry) {
-        await retry(previous.id);
+        await _retry(previous.id, quality: requestedQuality);
         return true;
       }
       return false;
@@ -945,7 +956,7 @@ class DownloadService {
     final result = await _ledger.send('enqueue', {
       'job': _jobInput(
         track,
-        quality: quality ?? _resolver.preferredQuality,
+        quality: requestedQuality,
         video: video,
         qualityLabel: qualityLabel,
       ),
@@ -970,7 +981,9 @@ class DownloadService {
         qualityLabel: quality.label,
       );
 
-  Future<void> retry(String taskId) async {
+  Future<void> retry(String taskId) => _retry(taskId);
+
+  Future<void> _retry(String taskId, {String? quality}) async {
     if (_workspaceSuspended || (_workspaceManaged && !_workspace!.active))
       return;
     final task = _tasks[taskId];
@@ -983,6 +996,11 @@ class DownloadService {
     final result = await _ledger.send('retry', {
       'taskId': taskId,
       'expectedRevision': current.revision,
+      if (!current.isVideo)
+        'request': {
+          'requestedQuality': ?quality,
+          'qualityPolicy': settingsNotifier.value.qualityPolicy.name,
+        },
     });
     _acceptJob(Map<String, dynamic>.from(result['job'] as Map));
     _notify();
@@ -1217,6 +1235,28 @@ class DownloadService {
     );
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_templatePrefsKey, template.trim());
+  }
+
+  Future<void> setPreferredQuality(String quality) async {
+    if (!QualityResolver.qualityChoices.containsKey(quality)) {
+      throw ArgumentError.value(quality, 'quality');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      if (!await prefs.setString(_preferredQualityPrefsKey, quality)) {
+        throw StateError(tr('下载音质保存失败'));
+      }
+    } catch (_) {
+      // SharedPreferences updates its cache before the backing store commits.
+      // Keep both the published setting and a later reopen on the saved value.
+      try {
+        await prefs.reload();
+      } catch (_) {}
+      rethrow;
+    }
+    settingsNotifier.value = settingsNotifier.value.copyWith(
+      preferredQuality: quality,
+    );
   }
 
   Future<void> setQualityPolicy(DownloadQualityPolicy policy) async {
@@ -1789,7 +1829,9 @@ class DownloadService {
               )
             : await resolveDownloadMedia(
                 track: task.track,
-                preferred: task.requestedQuality ?? _resolver.preferredQuality,
+                preferred:
+                    task.requestedQuality ??
+                    settingsNotifier.value.preferredQuality,
                 policy: DownloadQualityPolicy.values.firstWhere(
                   (v) => v.name == task.request['qualityPolicy'],
                   orElse: () => DownloadQualityPolicy.skip,
@@ -1800,8 +1842,7 @@ class DownloadService {
               ));
     cancellation.throwIfCancelled();
     // Never append bytes from a different quality after changing policy/retry.
-    final qualityChanged =
-        task.url.isNotEmpty && task.quality != resolved.quality;
+    final qualityChanged = task.quality != resolved.quality;
     if (qualityChanged) {
       final part = File(createDownloadPartPath(task.filePath, task.id));
       if (await part.exists()) await part.delete();
@@ -2029,7 +2070,8 @@ class DownloadService {
     cancellation.throwIfCancelled();
     final resolved = await resolveDownloadMedia(
       track: task.track,
-      preferred: task.requestedQuality ?? _resolver.preferredQuality,
+      preferred:
+          task.requestedQuality ?? settingsNotifier.value.preferredQuality,
       policy: DownloadQualityPolicy.values.firstWhere(
         (v) => v.name == task.request['qualityPolicy'],
         orElse: () => DownloadQualityPolicy.skip,
@@ -2108,7 +2150,13 @@ class DownloadService {
   Future<void> _restore() async {
     final prefs = await SharedPreferences.getInstance();
     final template = prefs.getString(_templatePrefsKey);
+    final preferredQuality = prefs.get(_preferredQualityPrefsKey);
     settingsNotifier.value = DownloadSettings(
+      preferredQuality:
+          preferredQuality is String &&
+              QualityResolver.qualityChoices.containsKey(preferredQuality)
+          ? preferredQuality
+          : QualityResolver.defaultPreferredQuality,
       qualityPolicy: DownloadQualityPolicy.values.firstWhere(
         (value) => value.name == prefs.getString(_qualityPolicyPrefsKey),
         orElse: () => DownloadQualityPolicy.skip,

@@ -39,8 +39,9 @@ void main() {
           checkCancelled: () {},
           resolve: (_, quality) async {
             tried.add(quality);
-            if (quality != target)
+            if (quality != target) {
               throw RustBridgeException('plugin_failure:quality_unavailable');
+            }
             return MediaSource(url: 'https://example.test/audio');
           },
         );
@@ -105,6 +106,33 @@ void main() {
       ['custom'],
     );
   });
+  for (final code in [
+    'authentication_required',
+    'permission_denied',
+    'temporary_unavailable',
+    'rate_limited',
+    'track_unavailable',
+    'signature_expired',
+  ]) {
+    test('$code never advances the quality fallback cursor', () async {
+      final error = RustBridgeException('plugin_failure:$code');
+      final tried = <String>[];
+      await expectLater(
+        resolveDownloadMedia(
+          track: track,
+          preferred: '320k',
+          policy: DownloadQualityPolicy.lower,
+          checkCancelled: () {},
+          resolve: (_, quality) async {
+            tried.add(quality);
+            throw error;
+          },
+        ),
+        throwsA(same(error)),
+      );
+      expect(tried, ['320k']);
+    });
+  }
   test('untyped resolver errors never trigger a quality retry storm', () async {
     var calls = 0;
     await expectLater(

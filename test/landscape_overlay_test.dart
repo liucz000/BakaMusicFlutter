@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:baka_music/data/model/models.dart';
+import 'package:baka_music/download/download_service.dart';
 import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/services/quality_resolver.dart';
 import 'package:baka_music/ui/adaptive/adaptive_sheet.dart';
 import 'package:baka_music/widgets/baka_menu.dart';
 import 'package:baka_music/widgets/batch_download_sheet.dart';
@@ -8,10 +12,13 @@ import 'package:baka_music/widgets/lyric_offset_sheet.dart';
 import 'package:baka_music/widgets/track_artwork.dart';
 import 'package:baka_music/widgets/track_quality_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => activeLanguage = 'zh-Hans');
 
   Widget app(
@@ -137,53 +144,113 @@ void main() {
     },
   );
 
-  testWidgets(
-    'batch selection stays lazy, reachable and retained in landscape',
-    (tester) async {
-      addTearDown(tester.view.reset);
-      var loads = 0;
-      (List<Track>, String)? selected;
-      void open(BuildContext context) async {
-        selected = await showAdaptiveSheet<(List<Track>, String)>(
-          context,
-          builder: (_) => BatchDownloadSheet(
-            load: (_) async {
-              loads++;
-              return [
-                for (var i = 0; i < 3000; i++)
-                  Track(providerId: 'fixture', id: i, title: 'Song $i'),
-              ];
-            },
-          ),
-        );
-      }
+  group('batch download landscape', () {
+    late Directory directory;
+    late DownloadService downloads;
 
-      await mount(tester, const Size(568, 320), open, scale: 1.6);
-      await tester.tap(find.text('open'));
-      await tester.pumpAndSettle();
-      final state = tester.state(find.byType(BatchDownloadSheet));
-      final scroll = find.byKey(const PageStorageKey('batch-download-scroll'));
-      await tester.scrollUntilVisible(
-        find.text('Song 3'),
-        180,
-        scrollable: find
-            .descendant(of: scroll, matching: find.byType(Scrollable))
-            .first,
+    setUpAll(() async {
+      directory = await Directory.systemTemp.createTemp(
+        'baka-landscape-batch-',
       );
-      await tester.tap(find.text('Song 3'));
-      await tester.pump();
-      expect(find.text('下载 2999 首').hitTestable(), findsOneWidget);
-      expect(find.byType(TrackArtwork).evaluate().length, lessThan(30));
-      await mount(tester, const Size(390, 844), open, scale: 1.6);
-      expect(tester.state(find.byType(BatchDownloadSheet)), same(state));
-      expect(loads, 1);
-      await tester.tap(find.text('下载 2999 首'));
-      await tester.pumpAndSettle();
-      expect(selected!.$1, hasLength(2999));
-      expect(selected!.$1.any((track) => track.id == 3), isFalse);
-      expect(tester.takeException(), isNull);
-    },
-  );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            (_) async => directory.path,
+          );
+      SharedPreferences.setMockInitialValues({
+        'download.directory': directory.path,
+        'download.preferredQuality': 'flac',
+      });
+      final bridge = await RustBridge.ensure({});
+      downloads = await DownloadService.open(QualityResolver(bridge), bridge);
+    });
+
+    tearDownAll(() async {
+      await downloads.closeForTesting();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            null,
+          );
+      await directory.delete(recursive: true);
+    });
+
+    testWidgets(
+      'batch selection stays lazy, reachable and retained in landscape',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        var loads = 0;
+        (List<Track>, String)? selected;
+        void open(BuildContext context) async {
+          selected = await showAdaptiveSheet<(List<Track>, String)>(
+            context,
+            builder: (_) => BatchDownloadSheet(
+              load: (_) async {
+                loads++;
+                return [
+                  for (var i = 0; i < 3000; i++)
+                    Track(providerId: 'fixture', id: i, title: 'Song $i'),
+                ];
+              },
+            ),
+          );
+        }
+
+        await mount(tester, const Size(568, 320), open, scale: 1.6);
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        final state = tester.state(find.byType(BatchDownloadSheet));
+        final qualityKeys = QualityResolver.qualityChoices.keys.toList();
+        final qualityPreference = find.byType(MiuixWindowDropdownPreference);
+        expect(
+          tester
+              .widget<MiuixWindowDropdownPreference>(qualityPreference)
+              .selectedIndex,
+          qualityKeys.indexOf('flac'),
+        );
+        await tester.ensureVisible(qualityPreference);
+        await tester.tap(qualityPreference);
+        await tester.pumpAndSettle();
+        final choice = find.text(QualityResolver.qualityChoices['192k']!).last;
+        await tester.ensureVisible(choice);
+        await tester.tap(choice);
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<MiuixWindowDropdownPreference>(qualityPreference)
+              .selectedIndex,
+          qualityKeys.indexOf('192k'),
+        );
+        expect(downloads.settingsNotifier.value.preferredQuality, 'flac');
+        final scroll = find.byKey(
+          const PageStorageKey('batch-download-scroll'),
+        );
+        await tester.scrollUntilVisible(
+          find.text('Song 3'),
+          180,
+          scrollable: find
+              .descendant(of: scroll, matching: find.byType(Scrollable))
+              .first,
+        );
+        await tester.tap(find.text('Song 3'));
+        await tester.pump();
+        expect(find.text('下载 2999 首').hitTestable(), findsOneWidget);
+        expect(find.byType(TrackArtwork).evaluate().length, lessThan(30));
+        await mount(tester, const Size(390, 844), open, scale: 1.6);
+        expect(tester.state(find.byType(BatchDownloadSheet)), same(state));
+        expect(loads, 1);
+        await tester.tap(find.text('下载 2999 首'));
+        await tester.pumpAndSettle();
+        expect(selected!.$1, hasLength(2999));
+        expect(selected!.$1.any((track) => track.id == 3), isFalse);
+        expect(selected!.$2, '192k');
+        final preferences = await SharedPreferences.getInstance();
+        await preferences.reload();
+        expect(preferences.getString('download.preferredQuality'), 'flac');
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
 
   testWidgets('quality picker remains selectable with a short IME viewport', (
     tester,

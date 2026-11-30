@@ -32,6 +32,7 @@ import '../../rust/bridge.dart';
 import '../../services/backup_file_service.dart';
 import '../../services/library_service.dart';
 import '../../services/player_service.dart';
+import '../../services/quality_resolver.dart';
 import 'background_playback_preferences.dart';
 import 'hpx_preferences.dart';
 import '../../services/hpx_settings.dart';
@@ -692,6 +693,29 @@ class _SettingsPageState extends State<SettingsPage> {
                 valueListenable: DownloadService.instance.settingsNotifier,
                 builder: (context, settings, _) => Column(
                   children: [
+                    MiuixOverlayDropdownPreference(
+                      title: tr('默认下载音质'),
+                      summary: tr('每次批量下载默认使用此音质，可在下载前临时调整'),
+                      items: QualityResolver.qualityChoices.values.toList(),
+                      selectedIndex: QualityResolver.qualityChoices.keys
+                          .toList()
+                          .indexOf(settings.preferredQuality),
+                      onSelectedIndexChange: (index) async {
+                        final quality = QualityResolver.qualityChoices.keys
+                            .elementAt(index);
+                        try {
+                          await DownloadService.instance.setPreferredQuality(
+                            quality,
+                          );
+                        } catch (error) {
+                          if (mounted) {
+                            widget.snackbarHost.showSnackbar(
+                              tr('保存失败：{0}', [error]),
+                            );
+                          }
+                        }
+                      },
+                    ),
                     MiuixOverlayDropdownPreference(
                       title: tr('下载格式转换'),
                       summary: tr(

@@ -52,11 +52,12 @@ class _BatchDownloadSheetState extends State<BatchDownloadSheet> {
   List<Track>? _tracks;
   final _selected = <int>{};
   Object? _error;
-  String _quality = QualityResolver.defaultPreferredQuality;
+  late String _quality;
 
   @override
   void initState() {
     super.initState();
+    _quality = DownloadService.instance.settingsNotifier.value.preferredQuality;
     _load();
   }
 
