@@ -62,11 +62,11 @@ class LauncherShortcutContract(unittest.TestCase):
             icons.add(icon)
             vector = ET.parse(RES / "drawable" / (icon[10:] + ".xml")).getroot()
             self.assertEqual(vector.tag, "vector")
-            self.assertEqual(vector.get(ANDROID + "width"), "48dp")
-            self.assertEqual(vector.get(ANDROID + "height"), "48dp")
-            self.assertEqual(vector.get(ANDROID + "viewportWidth"), "48")
-            self.assertEqual(vector.get(ANDROID + "viewportHeight"), "48")
-            self.assertGreater(len(vector.findall(".//path")), 1)
+            self.assertEqual(vector.get(ANDROID + "width"), "56dp")
+            self.assertEqual(vector.get(ANDROID + "height"), "56dp")
+            self.assertEqual(vector.get(ANDROID + "viewportWidth"), "30")
+            self.assertEqual(vector.get(ANDROID + "viewportHeight"), "30")
+            self.assertGreaterEqual(len(vector.findall(".//path")), 1)
         self.assertEqual(len(icons), 4)
 
     def test_public_deep_links_have_isolated_native_delivery(self):

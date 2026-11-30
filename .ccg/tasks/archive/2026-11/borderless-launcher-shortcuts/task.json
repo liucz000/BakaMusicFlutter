@@ -1,0 +1,13 @@
+{
+  "id": "borderless-launcher-shortcuts",
+  "title": "Match supplied APK borderless shortcut icons",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "low",
+  "domain": "android",
+  "currentPhase": "completed",
+  "nextAction": "Archived; launcher appearance awaits device verification",
+  "createdAt": "2026-11-30T07:58:06.440686+00:00",
+  "branch": "main",
+  "completedAt": "2026-11-30T08:01:42.325439+00:00"
+}
