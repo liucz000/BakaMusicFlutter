@@ -10,6 +10,8 @@ import 'package:baka_music/services/library_service.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/services/quality_resolver.dart';
 import 'package:baka_music/ui/shell/app_shell.dart';
+import 'package:baka_music/ui/shell/retained_tab_view.dart';
+import 'package:baka_music/widgets/glass_dock.dart';
 import 'package:baka_music/ui/wallpaper/theme_wallpaper.dart';
 import 'package:baka_music/ui/wallpaper/wallpaper_settings.dart';
 import 'package:baka_music/ui/shell/workspace_top_app_bar.dart';
@@ -255,6 +257,61 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    for (final dark in [false, true]) {
+      testWidgets('online bottom safe area $platform dark=$dark', (
+        tester,
+      ) async {
+        final boundary = GlobalKey();
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+        addTearDown(tester.view.reset);
+        WallpaperSettings.instance.value = WallpaperState(
+          options: WallpaperOptions(asset: assetA, enabled: true, scrim: .45),
+          imagePath: File('assets/branding/logo.png').absolute.path,
+        );
+        await tester.pumpWidget(
+          MiuixTheme(
+            data: dark ? MiuixThemeData.dark() : MiuixThemeData.light(),
+            child: MaterialApp(
+              theme: ThemeData(
+                platform: platform,
+                brightness: dark ? Brightness.dark : Brightness.light,
+                fontFamily: wallpaperQaFontFamily,
+              ),
+              home: RepaintBoundary(key: boundary, child: const AppShell()),
+            ),
+          ),
+        );
+        await settle(tester);
+        final dock = tester.getRect(find.byType(GlassNavigationBar));
+        expect(dock.bottom, closeTo(844 - 34 - 12, .01));
+        final pages = find.byType(RetainedTabView);
+        expect(
+          tester.getRect(pages).bottom,
+          closeTo(platform == TargetPlatform.iOS ? 844 : 810, .01),
+        );
+        await screenshot(tester, boundary, 'bottom-safe-area-$platform-$dark');
+        await tester.tap(find.byTooltip('搜索'));
+        await settle(tester);
+        final state = tester.state(find.byType(SearchPage));
+        for (final keyboard in [90.0, 300.0, 0.0]) {
+          tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+          await tester.pumpAndSettle();
+          expect(tester.getRect(find.byType(GlassNavigationBar)), dock);
+          final bottom = platform == TargetPlatform.iOS
+              ? keyboard
+              : (keyboard > 34 ? keyboard : 34.0);
+          expect(tester.getRect(pages).bottom, closeTo(844 - bottom, .01));
+          expect(tester.state(find.byType(SearchPage)), same(state));
+          expect(tester.takeException(), isNull);
+        }
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+  }
 
   for (final dark in [false, true]) {
     for (final highContrast in [false, true]) {

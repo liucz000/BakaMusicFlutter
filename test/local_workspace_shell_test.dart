@@ -9,6 +9,7 @@ import 'package:baka_music/widgets/glass_dock.dart';
 import 'package:baka_music/ui/adaptive/adaptive_page_body.dart';
 import 'package:baka_music/ui/shell/workspace_page_scaffold.dart';
 import 'package:baka_music/ui/shell/retained_tab_view.dart';
+import 'package:baka_music/ui/shell/workspace_content_body.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +17,90 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    for (final brightness in Brightness.values) {
+      for (final size in [const Size(390, 844), const Size(844, 390)]) {
+        testWidgets('local bottom safe area $platform $brightness $size', (
+          tester,
+        ) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+          addTearDown(tester.view.reset);
+          final scroll = ScrollController();
+          addTearDown(scroll.dispose);
+          await tester.pumpWidget(
+            MiuixTheme(
+              data: brightness == Brightness.dark
+                  ? MiuixThemeData.dark()
+                  : MiuixThemeData.light(),
+              child: MaterialApp(
+                theme: ThemeData(platform: platform, brightness: brightness),
+                home: LocalWorkspaceShell(
+                  miniPlayer: const SizedBox(
+                    height: 56,
+                    child: Text('safe-area-player'),
+                  ),
+                  pageBuilder: (context, index, _) => ColoredBox(
+                    key: ValueKey('safe-area-page-$index'),
+                    color: Colors.blue,
+                    child: ListView.builder(
+                      controller: scroll,
+                      padding: EdgeInsets.only(
+                        bottom: WorkspaceDockInsets.bottomOf(context),
+                      ),
+                      itemCount: 40,
+                      itemBuilder: (_, row) => SizedBox(
+                        key: ValueKey('safe-area-row-$row'),
+                        height: 64,
+                        child: Text('Song $row'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final page = find.byKey(const ValueKey('safe-area-page-0'));
+          final player = tester.getRect(find.text('safe-area-player'));
+          final portrait = size.width < size.height;
+          final dock = portrait
+              ? tester.getRect(find.byType(GlassNavigationBar))
+              : player;
+          expect(
+            dock.bottom,
+            closeTo(size.height - 34 - (portrait ? 12 : 8), .01),
+          );
+          scroll.jumpTo(scroll.position.maxScrollExtent);
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .getRect(find.byKey(const ValueKey('safe-area-row-39')))
+                .bottom,
+            closeTo(player.top - (portrait ? 8 : 4), .01),
+          );
+          for (final keyboard in [0.0, 90.0, 300.0, 0.0]) {
+            tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+            await tester.pumpAndSettle();
+            final bottom = platform == TargetPlatform.iOS
+                ? keyboard
+                : (keyboard > 34 ? keyboard : 34.0);
+            expect(
+              tester.getRect(page).bottom,
+              closeTo(size.height - bottom, .01),
+            );
+            expect(
+              tester.getRect(find.text('safe-area-player')).bottom,
+              closeTo(player.bottom, .01),
+            );
+            expect(tester.takeException(), isNull);
+          }
+          await tester.pumpWidget(const SizedBox());
+        });
+      }
+    }
+  }
   for (final brightness in Brightness.values) {
     for (final size in [const Size(390, 844), const Size(844, 390)]) {
       for (final reduced in [false, true]) {

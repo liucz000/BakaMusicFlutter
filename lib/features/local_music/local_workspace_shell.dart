@@ -128,6 +128,9 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
   Widget build(BuildContext context) {
     AppLocale.watch(context);
     final layout = AdaptiveLayout.of(context);
+    final bottomSafeArea = MediaQuery.viewPaddingOf(context).bottom;
+    final extendBottom = Theme.of(context).platform == TargetPlatform.iOS;
+    final bodyBottom = extendBottom ? 0.0 : bottomSafeArea;
     // The popup host owns the full window and applies IME avoidance once.
     // Tab back navigation uses route history so a blocked dialog/menu back
     // cannot also switch tabs or discard this workspace's base route.
@@ -141,9 +144,7 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
           child: Material(
             color: Colors.transparent,
             child: Padding(
-              padding: layout.bodyInsets.copyWith(
-                bottom: MediaQuery.viewPaddingOf(context).bottom,
-              ),
+              padding: layout.bodyInsets.copyWith(bottom: bodyBottom),
               child: MediaQuery.removePadding(
                 context: context,
                 removeLeft: true,
@@ -184,8 +185,7 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
                         contentWindowInsets: EdgeInsets.zero,
                         content: (padding) => WorkspaceContentBody(
                           padding: padding,
-                          bottomOffset: MediaQuery.viewPaddingOf(context)
-                              .bottom,
+                          bottomOffset: bodyBottom,
                           child: LocalPlaybackIntent(
                             revision: _playIntentRevision,
                             child: RetainedTabView(
@@ -212,7 +212,10 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
                             16,
                             layout.showBottomNavigation ? 8 : 4,
                             16,
-                            layout.showBottomNavigation ? 12 : 8,
+                            // Keep controls above the iOS home indicator while
+                            // the page viewport paints through to the bottom.
+                            (layout.showBottomNavigation ? 12 : 8) +
+                                (extendBottom ? bottomSafeArea : 0),
                           ),
                           child: Center(
                             heightFactor: 1,

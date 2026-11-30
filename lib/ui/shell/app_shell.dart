@@ -228,6 +228,9 @@ class _AppShellState extends State<AppShell> {
 
   Widget _buildShell(BuildContext context) {
     final wallpaper = WallpaperScope.activeOf(context);
+    final bottomSafeArea = MediaQuery.viewPaddingOf(context).bottom;
+    final extendBottom = Theme.of(context).platform == TargetPlatform.iOS;
+    final bodyBottom = extendBottom ? 0.0 : bottomSafeArea;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: bakaSystemBarStyle(MiuixTheme.of(context).brightness),
       child: Material(
@@ -246,9 +249,7 @@ class _AppShellState extends State<AppShell> {
                 child: MiuixScaffold(
                   containerColor: wallpaper ? Colors.transparent : null,
                   content: (_) => Padding(
-                    padding: layout.bodyInsets.copyWith(
-                      bottom: MediaQuery.viewPaddingOf(context).bottom,
-                    ),
+                    padding: layout.bodyInsets.copyWith(bottom: bodyBottom),
                     child: MediaQuery.removePadding(
                       context: context,
                       removeLeft: true,
@@ -292,11 +293,17 @@ class _AppShellState extends State<AppShell> {
                               snackbarHost: MiuixSnackbarHost(
                                 state: _snackbarHost,
                               ),
-                              bottomBar: _dock(layout),
+                              // iOS content paints beneath the home indicator;
+                              // only the floating controls reserve its inset.
+                              bottomBar: Padding(
+                                padding: EdgeInsets.only(
+                                  bottom: extendBottom ? bottomSafeArea : 0,
+                                ),
+                                child: _dock(layout),
+                              ),
                               content: (padding) => WorkspaceContentBody(
                                 padding: padding,
-                                bottomOffset: MediaQuery.viewPaddingOf(context)
-                                    .bottom,
+                                bottomOffset: bodyBottom,
                                 child: RetainedTabView(
                                   key: const ValueKey('app-retained-pages'),
                                   index: _tab,
