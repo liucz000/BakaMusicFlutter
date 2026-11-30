@@ -1,0 +1,12 @@
+{
+  "id": "organize-root-logs",
+  "title": "整理项目根目录散落日志",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "devops",
+  "currentPhase": "completed",
+  "nextAction": "归档完成；后续日志写入 artifacts/logs/<task>/",
+  "createdAt": "2026-11-30T11:52:16.764926Z",
+  "branch": "main"
+}

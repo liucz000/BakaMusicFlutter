@@ -291,3 +291,12 @@ Keep explicit source selection and saved lyric bodies independent of memory-cach
 ## Durable browsing cache publication
 
 Hydrate a disk body and install it under one cache publication fence; a separately read seed can resurrect a predecessor after refresh retirement. Followup transport admission must precede Cache::join: its factory executes under the cache mutex and must not acquire transport/registry/account locks. Memory hits skip SQLite hydration and writes; persistence uses remaining freshness and tracks successful writes to avoid sliding TTL. Retention budgets and concurrent execution limits are independent; queued requests remain owned by their consumers.
+
+## Local diagnostic output placement
+
+Write local test, analysis, build and crash diagnostic captures under
+`artifacts/logs/<task>/`, creating the directory before redirecting output.
+Do not redirect command output to loose log files in the repository root.
+The existing `*.log` and `/artifacts/` ignore rules keep these captures local;
+ignore rules do not relocate files already on disk. Preserve generated native
+libraries needed by host tests when tidying the workspace.
