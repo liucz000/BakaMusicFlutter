@@ -21,7 +21,6 @@ typedef AppLinkDecoder = Future<AppLink?> Function(String value);
 class AppLink {
   const AppLink({
     required this.target,
-    this.platform,
     this.kind,
     this.keyword,
     this.entity,
@@ -29,7 +28,7 @@ class AppLink {
     this.url,
   });
   final AppLinkTarget target;
-  final String? platform, kind, keyword, providerId, url;
+  final String? kind, keyword, providerId, url;
   final Map<String, dynamic>? entity;
   bool get requiresOnline =>
       target == AppLinkTarget.entity ||
@@ -37,7 +36,7 @@ class AppLink {
       target == AppLinkTarget.plugins ||
       target == AppLinkTarget.downloads ||
       (target == AppLinkTarget.search &&
-          (platform != null || kind != null || keyword != null));
+          (providerId != null || kind != null || keyword != null));
 
   static Future<AppLink?> decode(String value) async {
     final result = await RustBridge.instance.callEntry('', '__appLink', [
@@ -51,7 +50,6 @@ class AppLink {
     if (target == null) throw const FormatException('Unknown app destination');
     return AppLink(
       target: target,
-      platform: data['platform'] as String?,
       kind: data['kind'] as String?,
       keyword: data['keyword'] as String?,
       providerId: data['providerId'] as String?,

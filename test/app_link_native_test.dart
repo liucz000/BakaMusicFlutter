@@ -20,14 +20,14 @@ void main() {
           scheme: 'bakamusic',
           host: 'search',
           queryParameters: {
-            'platform': 'Example Music',
+            'providerId': 'org.example.catalog',
             'type': '专辑',
             'keyword': '雪 & + 007',
           },
         ).toString(),
       );
       expect(link?.target, AppLinkTarget.search);
-      expect(link?.platform, 'Example Music');
+      expect(link?.providerId, 'org.example.catalog');
       expect(link?.kind, 'album');
       expect(link?.keyword, '雪 & + 007');
       expect(link?.requiresOnline, isTrue);
@@ -65,6 +65,10 @@ void main() {
     () async {
       for (final uri in [
         'bakamusic://search?keyword=a&keyword=b',
+        'bakamusic://search?platform=org.example.catalog',
+        'bakamusic://search?providerId=Apple%20Music',
+        'bakamusic://search?providerId=org.example.catalog&platform=org.example.catalog',
+        'bakamusic://search?providerId=org.example.catalog&providerId=org.example.other',
         'bakamusic://search?type=unknown',
         'bakamusic://search?keyword=%FF',
         Uri(

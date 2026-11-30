@@ -90,7 +90,7 @@ fn parse(uri: &str) -> Result<Value, String> {
         }
     }
     let allowed: &[&str] = match target.as_str() {
-        "search" => &["platform", "type", "keyword"],
+        "search" => &["providerId", "type", "keyword"],
         "entity" => &["ref", "data"],
         "link" => &["providerId", "url"],
         "home" | "library" | "favorites" | "history" | "settings" | "player" | "queue"
@@ -103,10 +103,14 @@ fn parse(uri: &str) -> Result<Value, String> {
     let mut output = json!({"target":target});
     match target.as_str() {
         "search" => {
-            for key in ["platform", "keyword"] {
-                if let Some(value) = params.get(key) {
-                    output[key] = json!(value);
+            if let Some(provider) = params.get("providerId") {
+                if !valid_package_id(provider) {
+                    return Err(invalid());
                 }
+                output["providerId"] = json!(provider);
+            }
+            if let Some(keyword) = params.get("keyword") {
+                output["keyword"] = json!(keyword);
             }
             if let Some(kind) = params.get("type") {
                 output["kind"] = json!(match kind.to_ascii_lowercase().as_str() {
@@ -213,10 +217,40 @@ mod tests {
             );
         }
         assert_eq!(
-            parse("BAKAMUSIC://SEARCH?platform=Exact+Display&keyword=%E9%9B%AA%20%2B%20007")
+            parse("BAKAMUSIC://SEARCH?providerId=org.example.catalog&keyword=%E9%9B%AA%20%2B%20007")
                 .unwrap(),
-            json!({"target":"search","platform":"Exact Display","keyword":"雪 + 007"})
+            json!({"target":"search","providerId":"org.example.catalog","keyword":"雪 + 007"})
         );
+    }
+
+    #[test]
+    fn search_requires_package_identity_and_encoded_parameter_values() {
+        let keyword = "タッキー&翼 + #";
+        assert_eq!(
+            parse(&format!(
+                "bakamusic://search?providerId=org.example.catalog&type=song&keyword={}",
+                encode(keyword)
+            ))
+            .unwrap(),
+            json!({"target":"search","providerId":"org.example.catalog","kind":"music","keyword":keyword})
+        );
+        for uri in [
+            "bakamusic://search?platform=org.example.catalog",
+            "bakamusic://search?platform=QQ音乐&type=song&keyword=タッキー&翼",
+            "bakamusic://search?platform=Apple Music&type=song&keyword=xxx",
+            "bakamusic://search?providerId=org.example.catalog&platform=org.example.catalog",
+            "bakamusic://search?providerId=org.example.catalog&providerId=org.example.other",
+            "bakamusic://search?providerId=org.example.catalog&%70roviderId=org.example.catalog",
+            "bakamusic://search?providerId=QQ%E9%9F%B3%E4%B9%90",
+            "bakamusic://search?providerId=Apple%20Music",
+            "bakamusic://search?providerId=Apple+Music",
+            "bakamusic://search?providerId=",
+            "bakamusic://search?providerId=%20org.example.catalog",
+            "bakamusic://search?providerId=org.example.catalog&keyword=タッキー&翼",
+            "bakamusic://search?providerId=org.example.catalog&keyword=a b",
+        ] {
+            assert!(parse(uri).is_err(), "accepted {uri}");
+        }
     }
 
     #[test]

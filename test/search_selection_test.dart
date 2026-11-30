@@ -70,7 +70,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
   });
   Widget view({
     String? query,
-    String? platform,
+    String? providerId,
     SearchKind? kind,
     bool cover = false,
     bool lyrics = false,
@@ -81,7 +81,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
         padding: EdgeInsets.zero,
         snackbarHost: MiuixSnackbarHostState(),
         initialQuery: query,
-        initialPlatform: platform,
+        initialProviderId: providerId,
         initialKind: kind,
         selectCover: cover,
         selectLyric: lyrics,
@@ -119,7 +119,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
       await tester.pumpWidget(
         view(
           query: 'linked',
-          platform: 'test.search.albums',
+          providerId: 'test.search.albums',
           kind: SearchKind.album,
         ),
       );
@@ -130,12 +130,14 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
     },
   );
 
-  testWidgets('deep link unique display name selects provider', (tester) async {
+  testWidgets('deep link rejects a unique display name', (tester) async {
     await tester.pumpWidget(
-      view(query: 'named', platform: 'Albums', kind: SearchKind.album),
+      view(query: 'named', providerId: 'Albums', kind: SearchKind.album),
     );
     await settle(tester);
-    expect(find.text('named:album:Albums'), findsOneWidget);
+    expect(find.text('named:album:Albums'), findsNothing);
+    expect(find.text('named:album:Both'), findsNothing);
+    expect(find.text('管理插件'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -149,7 +151,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.no-types'
       await tester.pumpWidget(
         view(
           query: 'disabled',
-          platform: 'test.search.albums',
+          providerId: 'test.search.albums',
           kind: SearchKind.album,
         ),
       );
@@ -175,7 +177,11 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.duplicate
       );
       try {
         await tester.pumpWidget(
-          view(query: 'ambiguous', platform: 'Albums', kind: SearchKind.album),
+          view(
+            query: 'ambiguous',
+            providerId: 'Albums',
+            kind: SearchKind.album,
+          ),
         );
         await settle(tester);
         expect(find.text('ambiguous:album:Albums'), findsNothing);
@@ -190,23 +196,59 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.duplicate
     },
   );
 
-  for (final platform in ['missing.provider', 'test.search.songs']) {
-    testWidgets('unavailable deep link provider does not fallback: $platform', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        view(query: 'keep-me', platform: platform, kind: SearchKind.album),
+  testWidgets(
+    'missing package ID does not select a provider with the same display name',
+    (tester) async {
+      await tester.runAsync(
+        () => bridge.importPlugin('MisleadingName.js', r'''
+// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.search.misleading',sourceId:'search.v1',name:'missing.provider',author:'Tests',version:'1.0.0',supportedSearchType:['album'],capabilities:['search']},handlers:{search:()=>({items:[{id:1,title:'Must not select misleading name'}],nextCursor:null})}};
+'''),
       );
-      await settle(tester);
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        'keep-me',
-      );
-      expect(find.text('keep-me:album:Albums'), findsNothing);
-      expect(find.text('keep-me:album:Both'), findsNothing);
-      expect(find.text('管理插件'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-    });
+      try {
+        await tester.pumpWidget(
+          view(
+            query: 'missing-id',
+            providerId: 'missing.provider',
+            kind: SearchKind.album,
+          ),
+        );
+        await settle(tester);
+        expect(find.text('Must not select misleading name'), findsNothing);
+        expect(find.text('missing-id:album:Albums'), findsNothing);
+        expect(find.text('missing-id:album:Both'), findsNothing);
+        expect(find.text('管理插件'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      } finally {
+        await tester.runAsync(
+          () => bridge.setPluginEnabled('test.search.misleading', false),
+        );
+      }
+    },
+  );
+
+  for (final providerId in ['missing.provider', 'test.search.songs']) {
+    testWidgets(
+      'unavailable deep link provider does not fallback: $providerId',
+      (tester) async {
+        await tester.pumpWidget(
+          view(
+            query: 'keep-me',
+            providerId: providerId,
+            kind: SearchKind.album,
+          ),
+        );
+        await settle(tester);
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          'keep-me',
+        );
+        expect(find.text('keep-me:album:Albums'), findsNothing);
+        expect(find.text('keep-me:album:Both'), findsNothing);
+        expect(find.text('管理插件'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
   }
 
   test(

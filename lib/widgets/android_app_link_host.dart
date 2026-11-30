@@ -382,7 +382,7 @@ class _AppLinkPageState extends State<_AppLinkPage> {
           padding: padding,
           snackbarHost: _snackbar,
           initialQuery: link.keyword,
-          initialPlatform: link.platform,
+          initialProviderId: link.providerId,
           initialKind: SearchKind.values
               .where((k) => k.key == link.kind)
               .firstOrNull,

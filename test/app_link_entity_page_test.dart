@@ -24,10 +24,10 @@ collections:{members:()=>({items:[],nextCursor:null})},media:{prepare:()=>{throw
   });
   test('public decoder uses actual native normalization', () async {
     final link = await AppLink.decode(
-      'bakamusic://search?platform=test.app-link&type=album&keyword=hello%20world',
+      'bakamusic://search?providerId=test.app-link&type=album&keyword=hello%20world',
     );
     expect(link!.target, AppLinkTarget.search);
-    expect(link.platform, 'test.app-link');
+    expect(link.providerId, 'test.app-link');
     expect(link.kind, 'album');
     expect(link.keyword, 'hello world');
     expect(await AppLink.decode('https://example.com/music'), isNull);

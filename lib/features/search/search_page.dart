@@ -39,7 +39,7 @@ class SearchPage extends StatefulWidget {
     required this.snackbarHost,
     this.initialQuery,
     this.initialKind,
-    this.initialPlatform,
+    this.initialProviderId,
     this.selectCover = false,
     this.selectLyric = false,
     this.lyricTarget,
@@ -49,7 +49,7 @@ class SearchPage extends StatefulWidget {
   final MiuixSnackbarHostState snackbarHost;
   final String? initialQuery;
   final SearchKind? initialKind;
-  final String? initialPlatform;
+  final String? initialProviderId;
   final bool selectCover;
   final bool selectLyric;
   final Track? lyricTarget;
@@ -102,8 +102,8 @@ class _SearchPageState extends State<SearchPage> {
       onChanged: _workspaceChanged,
     );
     _bridge.catalogRevision.addListener(_pluginsChanged);
-    _explicitPlatform = widget.initialPlatform != null;
-    _requestedPlatform = widget.initialPlatform;
+    _explicitPlatform = widget.initialProviderId != null;
+    _requestedPlatform = widget.initialProviderId;
     _kind = widget.initialKind ?? SearchKind.music;
     if (widget.initialQuery != null) {
       _query.text = widget.initialQuery!;
@@ -231,14 +231,7 @@ class _SearchPageState extends State<SearchPage> {
     final previous = _platform;
     if (_explicitPlatform) {
       final requested = _requestedPlatform;
-      // Package IDs win; display names must identify exactly one eligible host.
-      final byId = _bridge.installedPluginInfo(requested ?? '');
-      final matches = byId != null
-          ? platforms.where((id) => id == requested).toList()
-          : platforms
-                .where((id) => _bridge.pluginFor(id)?.displayName == requested)
-                .toList();
-      _platform = matches.length == 1 ? matches.single : '';
+      _platform = platforms.contains(requested) ? requested! : '';
       _platformError = _platform.isEmpty
           ? tr('指定的音乐插件不可用或不支持此搜索类型。请选择插件，或安装、启用后重试。')
           : null;

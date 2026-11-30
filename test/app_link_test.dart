@@ -3,6 +3,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:baka_music/services/plugin_discovery.dart';
 
 void main() {
+  test('search provider identity requires the online workspace', () {
+    expect(
+      const AppLink(
+        target: AppLinkTarget.search,
+        providerId: 'org.example.catalog',
+      ).requiresOnline,
+      isTrue,
+    );
+    expect(const AppLink(target: AppLinkTarget.search).requiresOnline, isFalse);
+  });
+
   test(
     'chart presentation preserves canonical chart reference and typed ID',
     () {
