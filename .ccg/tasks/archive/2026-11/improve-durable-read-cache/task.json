@@ -1,0 +1,11 @@
+{
+  "id": "improve-durable-read-cache",
+  "complexity": "L",
+  "createdAt": "2026-11-30T06:40:52.0581071Z",
+  "domain": "native",
+  "risk": "high",
+  "status": "completed",
+  "nextAction": "Archived; device verification remains separate",
+  "title": "Persist browsing reads and preserve usable cached content during refresh and network failures",
+  "currentPhase": "completed"
+}
