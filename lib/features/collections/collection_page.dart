@@ -1227,13 +1227,17 @@ class _CollectionViewState extends State<CollectionView> {
                   : null,
               backgroundColor: tint,
               surfaceTintColor: Colors.transparent,
-              leading: _roundIcon(
-                widget.closeButton
-                    ? Icons.close_rounded
-                    : Icons.arrow_back_rounded,
-                widget.onBack,
-                colors,
-                tooltip: widget.closeButton ? tr('关闭') : tr('返回'),
+              leadingWidth: kToolbarHeight + 8,
+              leading: Padding(
+                padding: const EdgeInsetsDirectional.only(start: 8),
+                child: _roundIcon(
+                  widget.closeButton
+                      ? Icons.close_rounded
+                      : Icons.arrow_back_rounded,
+                  widget.onBack,
+                  colors,
+                  tooltip: widget.closeButton ? tr('关闭') : tr('返回'),
+                ),
               ),
               actions: [
                 if (overflowActions) ...[
