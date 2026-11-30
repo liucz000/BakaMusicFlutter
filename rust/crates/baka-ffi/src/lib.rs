@@ -234,7 +234,7 @@ fn load_host(
     network: baka_plugin_host::plugin_network::PluginNetwork,
     lease: &plugin_lifecycle::Lease,
 ) -> Result<Arc<PluginHost>, String> {
-    load_host_cancellable(rt, id, source, _url, variables, network, lease, None)
+    load_host_cancellable(rt, id, source, _url, variables, network, lease, true, None)
 }
 
 fn load_host_cancellable(
@@ -245,6 +245,7 @@ fn load_host_cancellable(
     variables: &str,
     network: baka_plugin_host::plugin_network::PluginNetwork,
     lease: &plugin_lifecycle::Lease,
+    initialize_lx: bool,
     cancellation: Option<&plugin_phone_import::Cancellation>,
 ) -> Result<Arc<PluginHost>, String> {
     let vars: serde_json::Value = serde_json::from_str(variables).map_err(|e| e.to_string())?;
@@ -268,8 +269,11 @@ fn load_host_cancellable(
             host.eval("delete globalThis.env")
                 .await
                 .map_err(|e| e.to_string())?;
-            if host.manifest().await.map_err(|e| e.to_string())?["conversion"]["format"]
-                == "lx-to-v2"
+            // Loading compiles LX originals; initialization executes them and
+            // is permitted only for enabled registry entries.
+            if initialize_lx
+                && host.manifest().await.map_err(|e| e.to_string())?["conversion"]["format"]
+                    == "lx-to-v2"
             {
                 tokio::time::timeout(
                     std::time::Duration::from_secs(70),
@@ -278,8 +282,10 @@ fn load_host_cancellable(
                         &[serde_json::json!({"__bakaLxInitialize":true})],
                         std::time::Duration::from_secs(70),
                     ),
-                ).await.map_err(|_| "LX initialization timed out".to_owned())?
-                    .map_err(|e| e.to_string())?;
+                )
+                .await
+                .map_err(|_| "LX initialization timed out".to_owned())?
+                .map_err(|e| e.to_string())?;
             }
             Ok::<(), String>(())
         };
@@ -341,13 +347,14 @@ fn load_pending(
     plugin: &PendingPlugin,
     lazy: bool,
 ) -> Result<LoadedPlugin, String> {
-    load_pending_cancellable(rt, plugin, lazy, None)
+    load_pending_cancellable(rt, plugin, lazy, true, None)
 }
 
 fn load_pending_cancellable(
     rt: &tokio::runtime::Runtime,
     plugin: &PendingPlugin,
     lazy: bool,
+    initialize_lx: bool,
     cancellation: Option<&plugin_phone_import::Cancellation>,
 ) -> Result<LoadedPlugin, String> {
     if cancellation.is_some_and(|cancel| !cancel.is_active()) {
@@ -376,6 +383,7 @@ fn load_pending_cancellable(
         &plugin.variables,
         plugin.network.clone(),
         &lease,
+        initialize_lx,
         cancellation,
     )?;
     if let Some(root) = &plugin.storage_root {
@@ -405,6 +413,7 @@ fn load_all(
     rt: &tokio::runtime::Runtime,
     pending: Vec<PendingPlugin>,
     lazy: bool,
+    update: &plugin_activation::RegistryUpdate,
     cancellation: Option<&plugin_phone_import::Cancellation>,
 ) -> LoadStage {
     let started = std::time::Instant::now();
@@ -414,7 +423,15 @@ fn load_all(
     let results = if workers < 2 {
         pending
             .iter()
-            .map(|plugin| load_pending_cancellable(rt, plugin, lazy, cancellation))
+            .map(|plugin| {
+                load_pending_cancellable(
+                    rt,
+                    plugin,
+                    lazy,
+                    update.is_enabled(&plugin.id),
+                    cancellation,
+                )
+            })
             .collect()
     } else {
         let queue = Mutex::new(pending.into_iter().enumerate());
@@ -429,7 +446,13 @@ fn load_all(
                             queue.next()
                         };
                         let Some((index, plugin)) = next else { break };
-                        let outcome = load_pending_cancellable(rt, &plugin, lazy, cancellation);
+                        let outcome = load_pending_cancellable(
+                            rt,
+                            &plugin,
+                            lazy,
+                            update.is_enabled(&plugin.id),
+                            cancellation,
+                        );
                         *slots[index].lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
                     }
                 });
@@ -754,6 +777,12 @@ unsafe fn reload_plugins_impl(
     if phone_manifests.is_some_and(|value| !value.is_object()) {
         return Err("phone_import_invalid_manifests".into());
     }
+    // An explicit LX enable must observe initialization even when its
+    // descriptor has a valid snapshot from a stopped installation.
+    let enabling = plugins["activation"]["toggle"]["id"]
+        .as_str()
+        .filter(|_| plugins["activation"]["toggle"]["enabled"] == true)
+        .map(str::to_owned);
     let plugins = update.load_entries();
     if plugins.len() > 64 {
         return Err("At most 64 installed plugins are supported".into());
@@ -811,7 +840,15 @@ unsafe fn reload_plugins_impl(
         });
     }
 
-    let stage = load_all(&engine.rt, pending, lazy, cancellation.as_ref());
+    if let Some(plugin) = pending
+        .iter_mut()
+        .find(|plugin| enabling.as_deref() == Some(plugin.id.as_str()))
+        && lazy_plugin::cached_metadata(plugin)
+            .is_some_and(|metadata| metadata["conversion"]["format"] == "lx-to-v2")
+    {
+        plugin.snapshot = None;
+    }
+    let stage = load_all(&engine.rt, pending, lazy, &update, cancellation.as_ref());
     let mut loaded = Vec::with_capacity(stage.results.len());
     // Preserve input-order error precedence, including duplicate platforms.
     for outcome in stage.results {
@@ -1624,6 +1661,202 @@ mod tests {
     fn catalog(engine: *mut BakaEngine) -> Value {
         json_result(unsafe { baka_plugin_catalog(engine) })
     }
+
+    fn lx_package(engine: *mut BakaEngine, original: &str, enabled: bool) -> Value {
+        let converted = call(
+            engine,
+            "",
+            "__pluginConvertLegacyLx",
+            json!([{
+                "id":"registry-lx","name":"Registry LX.js","source":original,
+                "enabled":enabled,"variables":{"secret":"keep"}
+            }]),
+        );
+        json!({
+            "id":converted["id"],"source":converted["source"],"enabled":enabled,
+            "variables":{"secret":"keep"},"legacyLxId":"registry-lx",
+            "legacyLxSource":original
+        })
+    }
+
+    #[test]
+    fn disabled_lx_registry_restores_cold_and_cached_without_executing_original() {
+        let e = engine();
+        let stopped = lx_package(e, "throw Error('disabled source executed')", false);
+        let id = stopped["id"].as_str().unwrap();
+        for lazy in [false, true] {
+            let cold = restore(
+                e,
+                json!({"plugins":[package("test.keep","Keep","return 42"),stopped],"bindings":[]}),
+                lazy,
+            )
+            .unwrap();
+            assert_eq!(cold["plugins"][1]["enabled"], false);
+            assert_eq!(cold["plugins"][1]["variables"], stopped["variables"]);
+            assert_eq!(cold["plugins"][1]["legacyLxId"], "registry-lx");
+            assert!(cold["plugins"][1]["lazySnapshot"].is_string());
+            let cached =
+                restore(e, json!({"plugins":cold["plugins"],"bindings":[]}), true).unwrap();
+            assert_eq!(cached["plugins"], cold["plugins"]);
+            assert_eq!(cached["catalog"].as_array().unwrap().len(), 1);
+            assert!(!unsafe { &*e }.hosts.lock().unwrap().contains_key(id));
+            assert_eq!(call(e, "test.keep", "media.resolve", json!([{}])), 42);
+        }
+        unsafe { baka_engine_free(e) };
+    }
+
+    #[test]
+    fn disabled_lx_registry_cached_enable_failure_preserves_active_registry() {
+        let e = engine();
+        let stopped = lx_package(e, "throw Error('explicit enable failed')", false);
+        let id = stopped["id"].as_str().unwrap();
+        let initial = restore(
+            e,
+            json!({"plugins":[package("test.keep","Keep","return ++n"),stopped],"bindings":[]}),
+            true,
+        )
+        .unwrap();
+        assert_eq!(call(e, "test.keep", "media.resolve", json!([{}])), 1);
+        let error = restore(
+            e,
+            json!({
+                "plugins":initial["plugins"],"bindings":[],
+                "activation":{"toggle":{"id":id,"enabled":true}}
+            }),
+            true,
+        )
+        .unwrap_err();
+        assert!(error.contains("explicit enable failed"), "{error}");
+        assert_eq!(catalog(e), initial["catalog"]);
+        assert!(!unsafe { &*e }.hosts.lock().unwrap().contains_key(id));
+        assert_eq!(call(e, "test.keep", "media.resolve", json!([{}])), 2);
+        let retry = restore(e, json!({"plugins":initial["plugins"],"bindings":[]}), true).unwrap();
+        assert_eq!(retry["plugins"], initial["plugins"]);
+        unsafe { baka_engine_free(e) };
+    }
+
+    #[test]
+    fn disabled_lx_registry_rejects_malformed_original_with_stale_snapshot() {
+        let e = engine();
+        let original = "throw Error('disabled source executed')";
+        let stopped = lx_package(e, original, false);
+        let initial = restore(
+            e,
+            json!({"plugins":[package("test.keep","Keep","return 42"),stopped],"bindings":[]}),
+            true,
+        )
+        .unwrap();
+        let mut malformed = initial["plugins"].clone();
+        malformed[1]["source"] = json!(malformed[1]["source"].as_str().unwrap().replacen(
+            &serde_json::to_string(original).unwrap(),
+            &serde_json::to_string("const = ;").unwrap(),
+            1,
+        ));
+        assert_ne!(malformed[1]["source"], initial["plugins"][1]["source"]);
+        for lazy in [false, true] {
+            assert!(restore(e, json!({"plugins":malformed,"bindings":[]}), lazy).is_err());
+            assert_eq!(catalog(e), initial["catalog"]);
+            assert_eq!(call(e, "test.keep", "media.resolve", json!([{}])), 42);
+        }
+        unsafe { baka_engine_free(e) };
+    }
+
+    #[test]
+    fn disabled_lx_registry_explicit_enable_initializes_refreshed_cached_source() {
+        let e = engine();
+        let original = "if(env.secret!=='keep')throw Error('saved setting lost');lx.on('request',()=> 'https://fixture.invalid/kept');lx.send('inited',{sources:{tx:{actions:['musicUrl'],qualitys:['128k','flac']}}});";
+        let stopped = lx_package(e, original, false);
+        let id = stopped["id"].as_str().unwrap();
+        let cold = restore(e, json!({"plugins":[stopped],"bindings":[]}), true).unwrap();
+        assert_eq!(
+            cold["plugins"][0]["metadata"]["supportedQualities"],
+            json!([])
+        );
+
+        // Explicit enable first refreshes LX metadata through the source converter.
+        let mut refreshed = lx_package(e, original, true);
+        refreshed["enabled"] = json!(false);
+        let prepared = restore(
+            e,
+            json!({
+                "plugins":[refreshed],"bindings":[],
+                "activation":{"import":{"id":id,"isNew":false}}
+            }),
+            true,
+        )
+        .unwrap();
+        assert!(!unsafe { &*e }.hosts.lock().unwrap().contains_key(id));
+        let enabled = restore(
+            e,
+            json!({
+                "plugins":prepared["plugins"],"bindings":[],
+                "activation":{"toggle":{"id":id,"enabled":true}}
+            }),
+            true,
+        )
+        .unwrap();
+        assert_eq!(enabled["plugins"][0]["id"], id);
+        assert_eq!(enabled["plugins"][0]["variables"], json!({"secret":"keep"}));
+        assert_eq!(enabled["catalog"][0]["sources"], json!(["qq.v1"]));
+        assert_eq!(
+            enabled["catalog"][0]["supportedQualities"],
+            json!(["128k", "flac"])
+        );
+        assert_eq!(
+            call(e, "", "__startupProfile", json!([]))["runtimeStates"][id]["state"],
+            "ready"
+        );
+
+        // Toggle normalization takes precedence over both the input enabled flag
+        // and its formerly enabled snapshot, even when the source also changes.
+        let poisoned = lx_package(e, "throw Error('disable must not initialize')", false);
+        let mut disabling = enabled["plugins"].clone();
+        disabling[0]["source"] = poisoned["source"].clone();
+        let disabled = restore(
+            e,
+            json!({
+                "plugins":disabling,"bindings":[],
+                "activation":{"toggle":{"id":id,"enabled":false}}
+            }),
+            true,
+        )
+        .unwrap();
+        assert_eq!(disabled["plugins"][0]["enabled"], false);
+        assert_eq!(disabled["catalog"], json!([]));
+        assert!(unsafe { &*e }.hosts.lock().unwrap().is_empty());
+        unsafe { baka_engine_free(e) };
+    }
+
+    #[test]
+    fn ordinary_v2_registry_cached_enable_remains_deferred() {
+        let e = engine();
+        let initial = reload(e, json!([package("test.lazy", "Lazy", "return 42")])).unwrap();
+        let disabled = restore(
+            e,
+            json!({
+                "plugins":initial["plugins"],"bindings":[],
+                "activation":{"toggle":{"id":"test.lazy","enabled":false}}
+            }),
+            true,
+        )
+        .unwrap();
+        assert_eq!(disabled["catalog"], json!([]));
+        restore(
+            e,
+            json!({
+                "plugins":disabled["plugins"],"bindings":[],
+                "activation":{"toggle":{"id":"test.lazy","enabled":true}}
+            }),
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            call(e, "", "__startupProfile", json!([]))["runtimeStates"]["test.lazy"]["state"],
+            "pending"
+        );
+        unsafe { baka_engine_free(e) };
+    }
+
     #[test]
     fn lazy_restore_routes_playback_without_loading_unrelated_plugins() {
         let e = engine();
