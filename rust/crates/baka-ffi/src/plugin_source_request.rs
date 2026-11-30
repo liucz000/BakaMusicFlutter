@@ -63,6 +63,8 @@ async fn fetch(workspace: &WorkspaceTransport, args: &[Value]) -> Result<Value, 
             let client = baka_plugin_host::http_client_builder()
                 .connect_timeout(Duration::from_secs(15))
                 .timeout(Duration::from_secs(20))
+                // Script hosts may reject anonymous HTTP clients with 403.
+                .user_agent("BakaMusic/Flutter")
                 .redirect(redirects)
                 .build()
                 .map_err(|_| "plugin_source_client_failed")?;
@@ -188,6 +190,13 @@ mod tests {
                     let mut byte = [0];
                     stream.read_exact(&mut byte).unwrap();
                     head.push(byte[0]);
+                }
+                // Model script hosts that reject anonymous download clients.
+                let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+                if !head.contains("\r\nuser-agent: bakamusic/flutter\r\n") {
+                    stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    let _ = finished.recv_timeout(Duration::from_secs(25));
+                    return;
                 }
                 if chunked {
                     stream.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n").unwrap();

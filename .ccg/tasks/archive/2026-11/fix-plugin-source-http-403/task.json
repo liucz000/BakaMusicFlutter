@@ -1,0 +1,12 @@
+{
+  "id": "fix-plugin-source-http-403",
+  "title": "Fix online plugin source import HTTP 403",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "native",
+  "currentPhase": "completed",
+  "nextAction": "Archived; available for the next client build",
+  "createdAt": "2026-11-30T05:25:24.2913933Z",
+  "branch": "main"
+}
