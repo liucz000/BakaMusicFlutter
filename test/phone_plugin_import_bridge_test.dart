@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:baka_music/plugins/phone_plugin_import.dart';
+import 'package:baka_music/plugins/plugin_contract.dart'
+    show pluginSourceByteLimit;
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/workspace_plugin_binding.dart';
 import 'package:baka_music/services/workspace_service.dart';
@@ -272,6 +274,55 @@ void main() {
         expect(paths, isNot(contains('/never.js')));
         expect(bridge.installedPlugins, hasLength(3));
       }
+
+      // Each source is admitted separately: a subscription may exceed the
+      // source limit in aggregate without any member exceeding it.
+      String paddedScript(String id, String name, int bytes) {
+        final source = script(id, name);
+        return '$source\n/*${'x' * (bytes - utf8.encode(source).length - 5)}*/';
+      }
+
+      responses['/large.json'] = jsonEncode({
+        'plugins': ['large-two.js', 'large-three.js'],
+      });
+      responses['/large-two.js'] = paddedScript(
+        'test.phone.two',
+        'Large second',
+        6 * 1024 * 1024,
+      );
+      responses['/large-three.js'] = paddedScript(
+        'test.phone.three',
+        'Large third',
+        6 * 1024 * 1024,
+      );
+      pending = await submit('/large.json');
+      final large = await client.preview(pending.submissionId!);
+      expect(large.items.map((item) => item.name), [
+        'Large second',
+        'Large third',
+      ]);
+      await client.install(large);
+      expect(bridge.installedPlugins, hasLength(3));
+      expect(bridge.pluginFor('test.phone.two')!.displayName, 'Large second');
+      expect(bridge.pluginFor('test.phone.three')!.displayName, 'Large third');
+
+      // An oversized child still fails the preview atomically.
+      responses['/large-three.js'] = paddedScript(
+        'test.phone.three',
+        'Oversized',
+        pluginSourceByteLimit + 1,
+      );
+      final beforeOversized = prefs.getString('plugins.registry.v2');
+      pending = await submit('/large.json');
+      await expectLater(
+        client.preview(pending.submissionId!),
+        throwsStateError,
+      );
+      expect(prefs.getString('plugins.registry.v2'), beforeOversized);
+      expect(bridge.pluginFor('test.phone.three')!.displayName, 'Large third');
+      await client.stop();
+      responses.remove('/large-two.js');
+      responses.remove('/large-three.js');
 
       responses['/lx.js'] = '''/**
  * @name Phone LX

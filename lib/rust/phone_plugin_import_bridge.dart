@@ -124,7 +124,6 @@ class _RustPhonePluginImportClient implements PhonePluginImportClient {
       final items = <PhoneImportPreviewItem>[];
       final manifests = <String, Object?>{};
       final ids = <String>{};
-      var bytes = 0;
       Future<void> fetch(String url, {bool subscription = true}) async {
         _check(epoch);
         final session = _status!.sessionId;
@@ -133,9 +132,10 @@ class _RustPhonePluginImportClient implements PhonePluginImportClient {
         ]) as Map;
         _check(epoch);
         final source = result['source'] as String;
-        bytes += utf8.encode(source).length;
-        if (bytes > 10 * 1024 * 1024) {
-          throw StateError('phone_import_total_size_limit');
+        // Subscription children have independent source budgets, just like
+        // ordinary URL imports. The subscription is not one combined script.
+        if (utf8.encode(source).length > contract.pluginSourceByteLimit) {
+          throw StateError('phone_import_source_size_limit');
         }
         final entries = pluginSubscriptionEntries(source);
         if (entries != null) {
