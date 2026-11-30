@@ -1,0 +1,12 @@
+{
+  "id": "fix-collection-toolbar-insets",
+  "title": "Align shared collection toolbar edge insets",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived; implementation commit 001aeb4, widget and device geometry verified",
+  "createdAt": "2026-11-30T13:19:16.5108825Z",
+  "branch": "main"
+}
