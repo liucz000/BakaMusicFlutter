@@ -1,0 +1,10 @@
+# Local review and iOS status
+
+- Reproduced: iOS content ends at 810pt in an 844pt window with 34pt bottom safe area. Both workspaces exhibit the same viewport cutoff. Six iOS geometry cases failed before the fix; Android viewport assertions passed (two initial landscape test assertions also included an unrelated horizontal rail/menu shift and were narrowed to vertical clearance).
+- Fix: iOS viewport extends to the window bottom; bottom safe area moves into dock padding. Android retains its prior viewport inset. Keyboard offset now matches actual consumed viewport padding; no new navigation or playback logic.
+- Coverage: online/local, portrait/landscape, light/dark, dock/player vertical clearance, keyboard open/close, retained search state and final list row above dock controls. Existing Android tests and all required navigation-transition regressions remain covered.
+- Validation: 90 widget tests passed across local_workspace_shell, wallpaper_shell, app_page_transitions, secondary_navigation, adaptive_detail_workspace_transition, settings_keyboard_layout and adaptive_layout. Scoped analyzer completed without errors/warnings; four existing Material import deprecation infos. Scoped git diff --check passed.
+- Visual: inspected the iOS-themed host wallpaper preview. The content viewport reaches the window bottom and the floating navigation retains home-indicator clearance. Host previews use test fonts and do not constitute physical-device verification.
+- iOS status: implemented, awaiting affected-iPhone confirmation with the requested 0.5.7 IPA. No Swift/ABI change. Apple compilation, XCTest, simulator and physical-device proof remain pending; existing parity and free-account signing/renewal limits remain open. The private ignored IOS_STATUS.md has been updated in place; this tracked snapshot carries the task status without publishing private historical contents.
+- Review: no Critical/Warning findings. External Claude calls were skipped per the machine-wide user override. Unrelated pre-existing working-tree edits are excluded.
+- No new spec convention is needed for the platform-specific inset correction.

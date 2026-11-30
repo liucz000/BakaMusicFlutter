@@ -1,0 +1,12 @@
+{
+  "id": "fix-ios-bottom-safe-area",
+  "title": "Fix iOS workspace bottom safe-area gap",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived; host regression passed, affected iPhone verification pending",
+  "createdAt": "2026-11-30T13:43:18.6970281Z",
+  "branch": "main"
+}
