@@ -1,0 +1,21 @@
+{
+  "id": "fix-batch-download-quality",
+  "title": "修复批量下载音质回退并增加默认下载音质",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "high",
+  "domain": "mobile",
+  "currentPhase": "completed",
+  "nextAction": "已归档；非下载模块的4项测试失败保留待另行处理",
+  "createdAt": "2026-11-29T15:45:56.452141+00:00",
+  "branch": "main",
+  "externalReview": "Skipped: user prohibits external Claude calls on this machine",
+  "validation": {
+    "native": "baka-ffi library: 515 passed, 17 ignored; build passed",
+    "affected": "preference/policy 19 passed; batch/settings 14 passed; real FFI scenario 1 passed; landscape 6 passed",
+    "repository": "Initial full invocation interrupted; 93-file continuation: 348 passed, 8 skipped, 4 failed; workspace teardown stopped after stall",
+    "device": "Not performed"
+  },
+  "completedAt": "2026-11-30T04:51:50.045351+00:00",
+  "implementationCommit": "a7f4ecd2adfa4d370cd19e5dd1ac1ce0c85ee70c"
+}
