@@ -1,0 +1,12 @@
+{
+  "domain": "app-links",
+  "id": "review-deeplink-encoding",
+  "status": "completed",
+  "complexity": "M",
+  "createdAt": "2026-11-30T08:25:09.7059891Z",
+  "title": "审查 deeplink 编码反馈与插件身份设计",
+  "currentPhase": "completed",
+  "nextAction": "Report findings; implementation recommendations await a separate change request",
+  "branch": "main",
+  "risk": "low"
+}
