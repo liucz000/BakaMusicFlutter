@@ -1,0 +1,12 @@
+{
+  "title": "Android launcher shortcuts",
+  "risk": "medium",
+  "domain": "mobile",
+  "nextAction": "Public DeepLink/V2 design deferred; device launcher acceptance remains separate",
+  "createdAt": "2026-11-30T05:34:28.6552821Z",
+  "id": "android-launcher-shortcuts",
+  "currentPhase": "completed",
+  "complexity": "L",
+  "status": "completed",
+  "branch": "main"
+}

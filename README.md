@@ -143,6 +143,12 @@ card. Confirmation keeps the current session; future launches default to online
 unless you explicitly choose to remember the last workspace. Import a compatible
 plugin to use online sources.
 
+On Android 7.1 and later, touch and hold the app icon in a compatible launcher
+for **Search**, **Favorites**, **Recently played** and **Settings** shortcuts.
+These open the current workspace without starting playback. Search opens local
+music search in the local workspace and source search in the online workspace.
+The number of shortcuts displayed depends on the launcher.
+
 ### iOS installation
 
 An unsigned IPA, when provided, must be signed on your own computer with your

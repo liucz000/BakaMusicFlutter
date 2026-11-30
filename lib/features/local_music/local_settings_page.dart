@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../ui/shell/workspace_page_scaffold.dart';
+import '../../ui/wallpaper/theme_wallpaper.dart';
 import '../../l10n/strings.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../widgets/baka_card.dart';
@@ -28,7 +29,9 @@ import '../../ui/adaptive/adaptive_page_route.dart';
 
 /// Local settings never instantiate the legacy plugin/download settings owner.
 class LocalSettingsPage extends StatefulWidget {
-  const LocalSettingsPage({super.key});
+  const LocalSettingsPage({super.key, this.secondary = false});
+
+  final bool secondary;
 
   @override
   State<LocalSettingsPage> createState() => _LocalSettingsPageState();
@@ -42,6 +45,16 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
   Widget build(BuildContext context) => WorkspacePageScaffold(
     title: tr('设置'),
     subtitle: tr('让音乐更合心意'),
+    secondary: widget.secondary,
+    topBar: widget.secondary
+        ? WallpaperSmallTopAppBar(
+            title: tr('设置'),
+            navigationIcon: MiuixIconButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: const Icon(Icons.arrow_back),
+            ),
+          )
+        : null,
     content: (padding) => AdaptivePageBody(
       padding: padding,
       builder: (context, insets) => ListView(

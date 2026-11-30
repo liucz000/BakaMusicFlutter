@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@drawable/ic_search_shortcut"
+        android:shortcutShortLabel="@string/search_shortcut_label"
+        android:shortcutLongLabel="@string/search_shortcut_long_label">
+        <intent
+            android:action="cc.baka.music.action.SHORTCUT"
+            android:targetPackage="cc.baka.music"
+            android:targetClass="cc.baka.music.MainActivity"
+            android:data="bakamusic://search" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="favorites"
+        android:enabled="true"
+        android:icon="@drawable/ic_favorites_shortcut"
+        android:shortcutShortLabel="@string/favorites_shortcut_label"
+        android:shortcutLongLabel="@string/favorites_shortcut_long_label">
+        <intent
+            android:action="cc.baka.music.action.SHORTCUT"
+            android:targetPackage="cc.baka.music"
+            android:targetClass="cc.baka.music.MainActivity"
+            android:data="bakamusic://favorites" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="history"
+        android:enabled="true"
+        android:icon="@drawable/ic_history_shortcut"
+        android:shortcutShortLabel="@string/history_shortcut_label"
+        android:shortcutLongLabel="@string/history_shortcut_long_label">
+        <intent
+            android:action="cc.baka.music.action.SHORTCUT"
+            android:targetPackage="cc.baka.music"
+            android:targetClass="cc.baka.music.MainActivity"
+            android:data="bakamusic://history" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="settings"
+        android:enabled="true"
+        android:icon="@drawable/ic_settings_shortcut"
+        android:shortcutShortLabel="@string/settings_shortcut_label"
+        android:shortcutLongLabel="@string/settings_shortcut_long_label">
+        <intent
+            android:action="cc.baka.music.action.SHORTCUT"
+            android:targetPackage="cc.baka.music"
+            android:targetClass="cc.baka.music.MainActivity"
+            android:data="bakamusic://settings" />
+    </shortcut>
+</shortcuts>

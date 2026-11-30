@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_shortcut_label">Search</string>
+    <string name="search_shortcut_long_label">Search music</string>
+    <string name="favorites_shortcut_label">Favorites</string>
+    <string name="favorites_shortcut_long_label">Favorite songs</string>
+    <string name="history_shortcut_label">History</string>
+    <string name="history_shortcut_long_label">Recently played</string>
+    <string name="settings_shortcut_label">Settings</string>
+    <string name="settings_shortcut_long_label">Music settings</string>
+</resources>

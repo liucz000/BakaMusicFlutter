@@ -52,6 +52,9 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        if (!flutterEngine.plugins.has(SearchLinkPlugin::class.java)) {
+            flutterEngine.plugins.add(SearchLinkPlugin())
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cc.baka.music/screen")
             .setMethodCallHandler { call, result ->
                 if (call.method == "setStatusBarHidden") {
