@@ -283,3 +283,7 @@ online/local/online, plus popup then page back under real WorkspaceShell.
 Keep the persisted download default independent from playback. Batch overrides are temporary; new batches read the saved download preference. A failed/cancelled audio job re-submitted from a batch must atomically refresh its requested quality and current missing-quality policy through the native ledger, after writers drain and under revision/generation guards. Preserve actual quality and completed transfer checkpoints; never relabel already transferred audio or resume partial bytes across qualities after restart.
 
 Search quality metadata may be partial during playback. Restrict per-song candidate filtering to native download ordering, and use the frozen selected resolver's catalog for task-owned source admission. Never turn arbitrary plugin/network/authentication errors into quality fallback. Exercise real queue retry/reopen, distinct audio bytes and HTTP Range behavior rather than fixtures that ignore the requested quality.
+
+## Durable lyric caching
+
+Keep explicit source selection and saved lyric bodies independent of memory-cache eviction and elapsed time. A refresh may replace a saved successful body only while its publication fence is current; checking workspace/account ownership alone does not prevent a slower ordinary response overwriting a completed refresh. Bound individual bodies and in-memory retention separately. Persist provider/request identity with typed IDs, and retain existing sidecar direct reads.

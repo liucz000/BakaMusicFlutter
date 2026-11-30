@@ -1,0 +1,1 @@
+Raise each value to 16 MiB and each memory cache to 64 MiB. Persist successful lyrics without TTL, preserve selected source routing and refresh failure recovery. Preserve unrelated pending work. External Claude disabled by user.

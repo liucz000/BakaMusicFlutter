@@ -1,0 +1,11 @@
+{
+  "risk": "medium",
+  "id": "retain-lyric-cache",
+  "currentPhase": "completed",
+  "createdAt": "2026-11-30T06:29:44.2790602Z",
+  "title": "Increase read cache budgets and retain lyric bodies across restarts",
+  "status": "completed",
+  "complexity": "M",
+  "nextAction": "Archived; device verification remains separate",
+  "domain": "native"
+}
