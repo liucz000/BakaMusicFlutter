@@ -1,79 +1,129 @@
 use baka_plugin_host::PluginHost;
 use futures_util::FutureExt;
 use serde_json::Value;
-use std::{
-    collections::VecDeque,
-    sync::{Arc, Mutex},
-};
+use std::sync::Arc;
+pub(super) type Requests = super::read_cache::Cache;
 
-#[derive(Default)]
-pub(super) struct Requests {
-    pending: super::shared_request::Requests,
-    completed: Mutex<VecDeque<(String, Value)>>,
+#[path = "lyric_store.rs"]
+mod store;
+
+fn saved_location(
+    slot: &super::RegisteredPlugin,
+    track: &Value,
+) -> Option<(std::path::PathBuf, String)> {
+    let source = slot.task_source();
+    let root = std::path::PathBuf::from(source.storage_root?);
+    if !root.is_absolute() {
+        return None;
+    }
+    // A durable account namespace is rotated on authentication changes. Runtime
+    // workspace epochs still guard publication, but do not erase saved lyrics.
+    let namespace = super::read_cache::key(&serde_json::json!([source.id, source.variables]));
+    let root = root.join("saved-lyrics").join(namespace);
+    Some((root, super::read_cache::key(track)))
 }
 
-impl Requests {
-    fn cached(&self, key: &str) -> Option<Value> {
-        self.completed
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, value)| value.clone())
+pub(super) fn clear_persisted(slot: &super::RegisteredPlugin) {
+    if let Some((root, _)) = saved_location(slot, &Value::Null) {
+        if store::clear(&root).is_none() {
+            baka_logging::record(
+                "WARN",
+                "lyrics",
+                "LyricStore",
+                "Saved lyric invalidation failed",
+                "",
+            );
+        }
     }
 }
 
-/// Parsed successful results are cached; in-flight work is owned only by its
-/// consumers. Complete arguments and the original permit identify each result.
+/// Complete entity inputs remain semantic; read controls never reach providers.
 pub(super) async fn shared(
     slot: &Arc<super::RegisteredPlugin>,
     rt: Arc<tokio::runtime::Runtime>,
     args: &[Value],
     guard: &baka_plugin_host::workspace_transport::WorkspaceRequestGuard,
 ) -> Result<Value, String> {
+    let track = args.first().ok_or("missing track")?.clone();
+    let policy = super::read_cache::Policy::options(args.get(1))?;
+    let saved = saved_location(slot, &track);
     guard.publish(|| Ok(()))?;
-    let key = serde_json::json!([guard.cache_scope(), args]).to_string();
-    let cached = slot.lyric_requests.cached(&key);
-    if let Some(value) = cached {
-        return slot.publish(|| Ok(value));
-    }
-    let work = slot.lyric_requests.pending.join(key.clone(), || {
-        // Another thread can complete between the first cache lookup and
-        // acquiring the pending map. Do not start a second request in that gap.
-        if let Some(value) = slot.lyric_requests.cached(&key) {
-            return Ok(futures_util::future::ready(Ok(value)).boxed());
-        }
-        let request = guard.admit_followup()?;
-        let slot = slot.clone();
-        let args = args.to_vec();
-        Ok(async move {
-            let value = request
-                .run(async {
-                    let host = slot.get(rt).await?;
-                    get_lyric(&host, &args).await
-                })
-                .await?;
-            if has_lyrics(&value) {
-                slot.publish(|| {
-                    let mut cache = slot
-                        .lyric_requests
-                        .completed
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner());
-                    if cache.len() >= 32 {
-                        cache.pop_front();
-                    }
-                    cache.push_back((key, value.clone()));
-                    Ok(())
-                })?;
+    slot.publish(|| Ok(()))?;
+    let account = slot
+        .account_revision
+        .load(std::sync::atomic::Ordering::Acquire);
+    let key = super::metadata_request::scope(
+        slot,
+        guard,
+        account,
+        "lyrics.get",
+        std::slice::from_ref(&track),
+    );
+    let work = slot.lyric_requests.join(
+        key.clone(),
+        policy,
+        super::read_cache::LYRIC_TTL,
+        has_lyrics,
+        || {
+            let request = guard.admit_followup()?;
+            let slot = slot.clone();
+            let saved = saved.clone();
+            Ok(async move {
+                let fallback_guard = request.guard();
+                let value = request
+                    .run(async {
+                        if policy == super::read_cache::Policy::PreferCache {
+                            if let Some((root, key)) = &saved {
+                                if let Some(value) = store::read(root, key) {
+                                    return Ok(value);
+                                }
+                            }
+                        }
+                        let host = slot.get(rt.clone()).await?;
+                        let original = host
+                            .call_entry("lyrics.get", &[serde_json::json!({"entity":track})])
+                            .await
+                            .map_err(|e| e.to_string());
+                        if original.as_ref().is_ok_and(has_lyrics) {
+                            return original;
+                        }
+                        let Ok(info) = super::metadata_request::get_policy(
+                            &slot,
+                            rt,
+                            &track,
+                            policy,
+                            &fallback_guard,
+                        )
+                        .await
+                        else {
+                            return original;
+                        };
+                        let mut enriched = track.clone();
+                        super::quality_request::merge_metadata(&mut enriched, info);
+                        if enriched == track {
+                            return original;
+                        }
+                        host.call_entry("lyrics.get", &[serde_json::json!({"entity":enriched})])
+                            .await
+                            .map_err(|e| e.to_string())
+                    })
+                    .await?;
+                slot.publish_account(account, || Ok(value))
             }
-            Ok(value)
-        }
-        .boxed())
-    })?;
+            .boxed())
+        },
+    )?;
     let result = work.await;
+    let cache_key = key;
     guard.publish(|| Ok(()))?;
-    slot.publish(|| result)
+    slot.publish_account(account, || {
+        if let (Ok(value), Some((root, key))) = (&result, saved) {
+            slot.lyric_requests.publish_value(&cache_key, value, || {
+                let _ = store::write(&root, &key, value);
+            });
+        }
+        result
+    })
 }
 
 #[cfg(test)]
@@ -160,6 +210,113 @@ fn has_lyrics(value: &Value) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn saved_lyrics_survive_host_recreation_refresh_and_failure() {
+        let root = tempfile::tempdir().unwrap();
+        let empty = std::ffi::CString::new("{}").unwrap();
+        let ptr = unsafe { crate::baka_engine_new(empty.as_ptr()) };
+        assert!(!ptr.is_null());
+        let engine = unsafe { &*ptr };
+        let source = crate::PendingPlugin {
+            registry: engine.plugin_lifecycle.clone(), lease: None,
+            network: engine.plugin_network.clone(), id: "test.saved".into(),
+            source: r#"// @baka-provider 2
+let calls=0,fail=false;module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.saved',sourceId:'saved.v1',name:'Saved',author:'Tests',version:'1.0.0',capabilities:['lyrics.get','auth.status']},handlers:{lyrics:{get:()=>{calls++;if(fail)throw Error('offline');return {rawLrc:'[00:01]body '+calls}}},auth:{status:({offline})=>{if(offline!==undefined)fail=offline;return calls}}}};"#.into(),
+            src_url: String::new(), variables: "{}".into(),
+            storage_root: Some(root.path().to_str().unwrap().into()), snapshot: None,
+        };
+        let first = crate::load_pending(&engine.rt, &source, false)
+            .unwrap()
+            .host;
+        engine.rt.block_on(async {
+            let guard = engine
+                .plugin_network
+                .workspace
+                .admit(baka_core::workspace::NetworkCapability::Plugin)
+                .unwrap()
+                .guard();
+            let args = [json!({"id":"selected", "kind":"music"})];
+            let initial = shared(&first, engine.rt.clone(), &args, &guard)
+                .await
+                .unwrap();
+            let reopened =
+                tokio::task::block_in_place(|| crate::load_pending(&engine.rt, &source, false))
+                    .unwrap()
+                    .host;
+            assert_eq!(
+                shared(&reopened, engine.rt.clone(), &args, &guard)
+                    .await
+                    .unwrap(),
+                initial
+            );
+            let host = reopened.get(engine.rt.clone()).await.unwrap();
+            assert_eq!(
+                host.call_entry("auth.status", &[json!({})]).await.unwrap(),
+                0
+            );
+            let refresh = [args[0].clone(), json!({"cachePolicy":"refresh"})];
+            shared(&reopened, engine.rt.clone(), &refresh, &guard)
+                .await
+                .unwrap();
+            assert_eq!(
+                host.call_entry("auth.status", &[json!({})]).await.unwrap(),
+                1
+            );
+            let replacement = shared(&reopened, engine.rt.clone(), &refresh, &guard)
+                .await
+                .unwrap();
+            assert_ne!(replacement, initial);
+            host.call_entry("auth.status", &[json!({"offline":true})])
+                .await
+                .unwrap();
+            assert!(
+                shared(&reopened, engine.rt.clone(), &refresh, &guard)
+                    .await
+                    .is_err()
+            );
+            assert_eq!(
+                shared(&reopened, engine.rt.clone(), &args, &guard)
+                    .await
+                    .unwrap(),
+                replacement
+            );
+            let third =
+                tokio::task::block_in_place(|| crate::load_pending(&engine.rt, &source, false))
+                    .unwrap()
+                    .host;
+            assert_eq!(
+                shared(&third, engine.rt.clone(), &args, &guard)
+                    .await
+                    .unwrap(),
+                replacement
+            );
+            third.account_changed();
+            let fourth =
+                tokio::task::block_in_place(|| crate::load_pending(&engine.rt, &source, false))
+                    .unwrap()
+                    .host;
+            assert_eq!(
+                shared(&fourth, engine.rt.clone(), &args, &guard)
+                    .await
+                    .unwrap(),
+                initial
+            );
+            assert_eq!(
+                fourth
+                    .get(engine.rt.clone())
+                    .await
+                    .unwrap()
+                    .call_entry("auth.status", &[json!({})])
+                    .await
+                    .unwrap(),
+                1
+            );
+        });
+        unsafe {
+            crate::baka_engine_free(ptr);
+        }
+    }
 
     #[test]
     fn imported_tracks_retry_with_provider_metadata_and_preserve_identity() {

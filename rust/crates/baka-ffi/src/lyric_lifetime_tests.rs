@@ -9,7 +9,7 @@ impl Fixture {
         let script = r#"// @baka-provider 2
 let calls=0,releases=[];module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["lyrics.get", "auth.status", "auth.logout"]},handlers:{lyrics:{get:async ({entity:t}) =>{calls++;if(t.wait)await new Promise(r=>releases.push(r));
                 if(t.mode==='error')throw Error('fixture error');
-                return {rawLrc:t.mode==='empty'?'':'[00:01.00]'+t.id};}},auth:{status:()=>calls,logout:()=>{releases.splice(0).forEach(r=>r());return true}}}};"#;
+                return {rawLrc:t.mode==='empty'?'':'[00:01.00]'+t.id};}},auth:{status:({release})=>{if(release)releases.splice(0).forEach(r=>r());return calls},logout:()=>true}}};"#;
         let sources = CString::new(json!({"test.fixture":script}).to_string()).unwrap();
         let ptr = unsafe { baka_engine_new(sources.as_ptr()) };
         assert!(!ptr.is_null());
@@ -76,8 +76,13 @@ fn shared_lyrics_keep_independent_consumer_and_reject_old_tokens_even_on_cache_h
         engine.playback.begin();
         assert!(playback.await.unwrap_err().contains("superseded"));
         let host = slot.get(engine.rt.clone()).await.unwrap();
-        assert_eq!(host.call_entry("auth.status", &[json!({})]).await.unwrap(), 1);
-        host.call_entry("auth.logout", &[json!({})]).await.unwrap();
+        assert_eq!(
+            host.call_entry("auth.status", &[json!({})]).await.unwrap(),
+            1
+        );
+        host.call_entry("auth.status", &[json!({"release":true})])
+            .await
+            .unwrap();
         let result = ordinary.await.unwrap();
         assert!(has_lyrics(&result));
         assert_eq!(
@@ -86,7 +91,10 @@ fn shared_lyrics_keep_independent_consumer_and_reject_old_tokens_even_on_cache_h
                 .unwrap(),
             result
         );
-        assert_eq!(host.call_entry("auth.status", &[json!({})]).await.unwrap(), 1);
+        assert_eq!(
+            host.call_entry("auth.status", &[json!({})]).await.unwrap(),
+            1
+        );
         assert!(
             engine
                 .playback
@@ -125,12 +133,17 @@ fn last_lyric_consumer_deadline_drops_entry_and_allows_a_fresh_retry() {
                 .unwrap_err(),
             "lyric deadline"
         );
-        assert!(slot.lyric_requests.completed.lock().unwrap().is_empty());
+        assert!(slot.lyric_requests.completed_len() == 0);
         let mut retry = Box::pin(shared(&slot, engine.rt.clone(), &args, &guard));
         assert!(futures_util::poll!(retry.as_mut()).is_pending());
         let host = slot.get(engine.rt.clone()).await.unwrap();
-        assert_eq!(host.call_entry("auth.status", &[json!({})]).await.unwrap(), 2);
-        host.call_entry("auth.logout", &[json!({})]).await.unwrap();
+        assert_eq!(
+            host.call_entry("auth.status", &[json!({})]).await.unwrap(),
+            2
+        );
+        host.call_entry("auth.status", &[json!({"release":true})])
+            .await
+            .unwrap();
         assert!(has_lyrics(&retry.await.unwrap()));
     });
 }
@@ -158,7 +171,7 @@ fn lyric_cache_is_bounded_and_empty_errors_and_full_inputs_remain_retryable() {
                 }
             }
         }
-        assert!(slot.lyric_requests.completed.lock().unwrap().is_empty());
+        assert!(slot.lyric_requests.completed_len() == 0);
         for id in 0..33 {
             shared(
                 &slot,
@@ -169,7 +182,7 @@ fn lyric_cache_is_bounded_and_empty_errors_and_full_inputs_remain_retryable() {
             .await
             .unwrap();
         }
-        assert_eq!(slot.lyric_requests.completed.lock().unwrap().len(), 32);
+        assert_eq!(slot.lyric_requests.completed_len(), 32);
         shared(
             &slot,
             engine.rt.clone(),
@@ -187,7 +200,10 @@ fn lyric_cache_is_bounded_and_empty_errors_and_full_inputs_remain_retryable() {
         .await
         .unwrap();
         let host = slot.get(engine.rt.clone()).await.unwrap();
-        assert_eq!(host.call_entry("auth.status", &[json!({})]).await.unwrap(), 38);
+        assert_eq!(
+            host.call_entry("auth.status", &[json!({})]).await.unwrap(),
+            38
+        );
     });
 }
 
@@ -214,7 +230,7 @@ fn cached_lyrics_never_cross_workspace_reentry() {
     );
     let current = fixture.slot();
     assert!(!Arc::ptr_eq(&slot, &current));
-    assert!(current.lyric_requests.completed.lock().unwrap().is_empty());
+    assert!(current.lyric_requests.completed_len() == 0);
     engine
         .rt
         .block_on(shared(

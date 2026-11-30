@@ -355,7 +355,7 @@ fn bound_resolver_retains_context_and_probe_does_not_consume_plugin_budget() {
 #[test]
 fn source_resolution_is_independent_of_metadata_and_times_out_after_three_seconds() {
     let script = r#"// @baka-provider 2
-let infoStarted=false; module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["entities.get", "auth.logout", "media.resolve"],supportedQualities:['flac','128k']},handlers:{entities:{get:async()=>{infoStarted=true;await new Promise(r=>setTimeout(r,4500));return {title:'Updated'}}},auth:{logout:async()=>infoStarted},media:{resolve:async({entity:t,quality:q},sdk) =>{
+let infoStarted=false; module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["entities.get", "auth.status", "media.resolve"],supportedQualities:['flac','128k']},handlers:{entities:{get:async()=>{infoStarted=true;await new Promise(r=>setTimeout(r,4500));return {title:'Updated'}}},auth:{status:async()=>infoStarted},media:{resolve:async({entity:t,quality:q},sdk) =>{
             if(t.title!=='Original') throw Error('metadata changed source input');
             if(q==='flac') await new Promise(r=>setTimeout(r,8000));
             return {url:'https://example.test/'+q};
@@ -373,7 +373,7 @@ let infoStarted=false; module.exports={manifest:{apiVersion:2,kind:'provider',id
         )
     });
     let deadline = Instant::now() + Duration::from_secs(2);
-    while call(engine, "auth.logout", json!([])) != true {
+    while call(engine, "auth.status", json!([])) != true {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }

@@ -125,9 +125,10 @@ mod playback_stats;
 mod playback_tests;
 
 mod metadata_request;
+mod read_cache;
+mod remote_read;
 mod playlist_sync;
 mod playlist_sync_store;
-mod shared_request;
 mod workspace_download_tasks;
 mod workspace_queues;
 

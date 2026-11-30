@@ -19,7 +19,7 @@ use std::{
 };
 use tokio::sync::watch;
 
-const SOURCE_TTL: Duration = Duration::from_secs(45);
+use super::read_cache::SOURCE_TTL;
 const MAX_CACHE: usize = 32;
 const TOTAL_BUDGET: Duration = Duration::from_secs(30);
 const ATTEMPT_BUDGET: Duration = Duration::from_secs(8);
@@ -43,10 +43,36 @@ struct Cached {
     created: Instant,
     value: Value,
 }
+struct SourceGeneration {
+    generation: u64,
+    consumers: usize,
+}
+struct SourceFlight<'a> {
+    cache: &'a Mutex<SourceCache>,
+    key: String,
+    generation: u64,
+}
+impl Drop for SourceFlight<'_> {
+    fn drop(&mut self) {
+        let mut cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(entry) = cache.generations.get_mut(&self.key) {
+            entry.consumers -= 1;
+            if entry.consumers == 0 {
+                cache.generations.remove(&self.key);
+            }
+        }
+    }
+}
+#[derive(Default)]
+struct SourceCache {
+    completed: HashMap<String, Cached>,
+    generations: HashMap<String, SourceGeneration>,
+    sequence: u64,
+}
 pub struct Playback {
     revision: AtomicU64,
     generation: watch::Sender<u64>,
-    sources: Mutex<HashMap<String, Cached>>,
+    sources: Mutex<SourceCache>,
     prefetched: Mutex<Option<String>>,
     platform: Mutex<PlatformPlayback>,
     selection: Mutex<()>,
@@ -56,7 +82,7 @@ impl Default for Playback {
         Self {
             revision: AtomicU64::new(0),
             generation: watch::channel(0).0,
-            sources: Mutex::new(HashMap::new()),
+            sources: Mutex::new(SourceCache::default()),
             prefetched: Mutex::new(None),
             platform: Mutex::new(PlatformPlayback::default()),
             selection: Mutex::new(()),
@@ -113,6 +139,7 @@ impl Playback {
         self.sources
             .lock()
             .unwrap_or_else(|p| p.into_inner())
+            .completed
             .clear();
     }
 }
@@ -158,28 +185,78 @@ pub fn progress(engine: &BakaEngine, input: &Value) -> Value {
     drop(previous);
     json!({"track":next,"providerId":next["providerId"],"preferred":input["preferred"],"token":token,"prefetch":true,"softwareFlac":input["softwareFlac"]})
 }
-fn cached(cache: &Mutex<HashMap<String, Cached>>, key: &str, ttl: Duration) -> Option<Value> {
+fn cached(cache: &Mutex<SourceCache>, key: &str, ttl: Duration) -> Option<Value> {
     let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
-    cache.retain(|_, entry| entry.created.elapsed() < ttl);
-    cache.get(key).map(|entry| entry.value.clone())
+    cache
+        .completed
+        .retain(|_, entry| entry.created.elapsed() < ttl);
+    cache.completed.get(key).map(|entry| entry.value.clone())
 }
-fn remember(cache: &Mutex<HashMap<String, Cached>>, key: String, value: Value) {
+fn begin_source<'a>(
+    cache: &'a Mutex<SourceCache>,
+    key: &str,
+    fresh: bool,
+) -> Result<SourceFlight<'a>, String> {
+    let mut state = cache.lock().unwrap_or_else(|p| p.into_inner());
+    if !state.generations.contains_key(key) && state.generations.len() >= 96 {
+        return Err("remote_read_capacity".into());
+    }
+    let generation = if !fresh {
+        state.generations.get(key).map(|entry| entry.generation)
+    } else {
+        None
+    };
+    let generation = generation.unwrap_or_else(|| {
+        state.sequence = state.sequence.wrapping_add(1);
+        state.sequence
+    });
+    let entry = state
+        .generations
+        .entry(key.to_owned())
+        .or_insert(SourceGeneration {
+            generation,
+            consumers: 0,
+        });
+    entry.generation = generation;
+    entry.consumers += 1;
+    if fresh {
+        state.completed.remove(key);
+    }
+    Ok(SourceFlight {
+        cache,
+        key: key.to_owned(),
+        generation,
+    })
+}
+
+fn remember(
+    cache: &Mutex<SourceCache>,
+    key: String,
+    generation: u64,
+    value: Value,
+) -> Result<(), String> {
     let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
-    if cache.len() >= MAX_CACHE
-        && let Some(oldest) = cache
+    if cache.generations.get(&key).map(|entry| entry.generation) != Some(generation) {
+        return Err("remote_read_superseded".into());
+    }
+    if cache.completed.len() >= MAX_CACHE {
+        if let Some(oldest) = cache
+            .completed
             .iter()
             .min_by_key(|(_, entry)| entry.created)
             .map(|(key, _)| key.clone())
-    {
-        cache.remove(&oldest);
+        {
+            cache.completed.remove(&oldest);
+        }
     }
-    cache.insert(
+    cache.completed.insert(
         key,
         Cached {
             created: Instant::now(),
             value,
         },
     );
+    Ok(())
 }
 fn plugin<'a>(catalog: &'a [Value], id: &str) -> Option<&'a Value> {
     catalog.iter().find(|p| p["id"] == id)
@@ -236,6 +313,7 @@ struct Request<'a> {
     bindings: Vec<baka_core::plugin_contract::ResolverBinding>,
     preferred: String,
     software_flac: bool,
+    fresh: bool,
     guard: WorkspaceRequestGuard,
     token: Option<u64>,
     prefetch: bool,
@@ -274,6 +352,11 @@ impl Request<'_> {
         let input = raw.clone();
         let rt = self.engine.rt.clone();
         let guard = self.guard.clone();
+        let policy = if self.fresh {
+            super::read_cache::Policy::Refresh
+        } else {
+            super::read_cache::Policy::PreferCache
+        };
         // Separate tasks retain independent wakeups when a URL timeout cancels
         // its QuickJS promise. Abort the metadata task on every exit path.
         struct PendingInfo(tokio::task::JoinHandle<Option<Value>>);
@@ -286,15 +369,22 @@ impl Request<'_> {
             let slot = host?;
             tokio::time::timeout(
                 ATTEMPT_BUDGET,
-                super::metadata_request::get(&slot, rt, &[input], &guard),
+                super::metadata_request::get_policy(&slot, rt, &input, policy, &guard),
             )
             .await
             .ok()?
             .ok()
         }));
         let original = self.try_track_raw(provider, raw).await;
-        if original.is_ok() {
-            return original;
+        if let Ok(mut result) = original {
+            // Use enrichment already available, without waiting for slow
+            // metadata after a playable source has completed.
+            if info.0.is_finished() {
+                if let Some(delta) = (&mut info.0).await.ok().flatten() {
+                    super::quality_request::merge_metadata(&mut result["track"], delta);
+                }
+            }
+            return Ok(result);
         }
         let info = (&mut info.0).await.ok().flatten();
         if let Some(Value::Object(fields)) = info {
@@ -496,8 +586,14 @@ async fn resolve_admitted(
     if token.is_some_and(|t| t != *cancellation.borrow()) {
         return Err("Playback request superseded".into());
     }
+    let mut accounts: Vec<_> = hosts
+        .iter()
+        .map(|(id, slot)| (id.clone(), slot.account_revision.load(Ordering::Acquire)))
+        .collect();
+    accounts.sort_by(|a, b| a.0.cmp(&b.0));
     let key = json!([
         guard.cache_scope(),
+        accounts,
         revision,
         platform,
         track,
@@ -506,22 +602,18 @@ async fn resolve_admitted(
         input["softwareFlac"]
     ])
     .to_string();
-    if input["fresh"] == true {
-        engine
-            .playback
-            .sources
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(&key);
-    }
     if input["fresh"] != true
         && let Some(mut result) = cached(&engine.playback.sources, &key, SOURCE_TTL)
     {
+        for (id, revision) in &accounts {
+            hosts[id].publish_account(*revision, || Ok(()))?;
+        }
         result["cacheHit"] = json!(true);
         result["elapsedMs"] = json!(0);
         result["timings"] = json!([]);
         return Ok(result);
     }
+    let source_generation = begin_source(&engine.playback.sources, &key, input["fresh"] == true)?;
     let mut request = Request {
         engine,
         hosts,
@@ -529,6 +621,7 @@ async fn resolve_admitted(
         bindings,
         preferred: preferred.to_owned(),
         software_flac: input["softwareFlac"] == true,
+        fresh: input["fresh"] == true,
         guard: guard.clone(),
         token,
         prefetch: input["prefetch"] == true,
@@ -547,9 +640,16 @@ async fn resolve_admitted(
     result["cacheHit"] = json!(false);
     result["elapsedMs"] = json!(request.started.elapsed().as_millis());
     result["timings"] = json!(request.timings);
+    for (id, revision) in &accounts {
+        request.hosts[id].publish_account(*revision, || Ok(()))?;
+    }
     guard.publish(|| {
-        remember(&engine.playback.sources, key, result.clone());
-        Ok(())
+        remember(
+            &engine.playback.sources,
+            key,
+            source_generation.generation,
+            result.clone(),
+        )
     })?;
     Ok(result)
 }
@@ -561,6 +661,31 @@ mod performance_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn source_refresh_fences_prior_publication_and_capacity_preserves_live_sources() {
+        let cache = Mutex::new(SourceCache::default());
+        let old = begin_source(&cache, "same", false).unwrap();
+        let refresh = begin_source(&cache, "same", true).unwrap();
+        assert_eq!(
+            remember(&cache, "same".into(), old.generation, json!(1)).unwrap_err(),
+            "remote_read_superseded"
+        );
+        remember(&cache, "same".into(), refresh.generation, json!(2)).unwrap();
+        assert_eq!(cached(&cache, "same", SOURCE_TTL).unwrap(), 2);
+        drop(old);
+        drop(refresh);
+        assert!(cache.lock().unwrap().generations.is_empty());
+        let flights: Vec<_> = (0..96)
+            .map(|i| begin_source(&cache, &i.to_string(), false).unwrap())
+            .collect();
+        assert_eq!(
+            begin_source(&cache, "overflow", false).err().unwrap(),
+            "remote_read_capacity"
+        );
+        remember(&cache, "0".into(), flights[0].generation, json!("usable")).unwrap();
+        drop(flights);
+        assert!(cache.lock().unwrap().generations.is_empty());
+    }
     #[test]
     fn borrowed_prefetch_key_matches_the_original_owned_request_encoding() {
         let track = json!({

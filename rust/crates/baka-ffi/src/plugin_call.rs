@@ -123,7 +123,10 @@ async fn execute(
                         lyric_request::shared(
                             &slot,
                             engine.rt.clone(),
-                            std::slice::from_ref(track),
+                            &[
+                                track.clone(),
+                                serde_json::json!({"cachePolicy": input["cachePolicy"]}),
+                            ],
                             guard,
                         )
                         .await
@@ -131,7 +134,10 @@ async fn execute(
                         metadata_request::enriched(
                             &slot,
                             engine.rt.clone(),
-                            std::slice::from_ref(track),
+                            &[
+                                track.clone(),
+                                serde_json::json!({"cachePolicy": input["cachePolicy"]}),
+                            ],
                             guard,
                         )
                         .await
@@ -140,6 +146,23 @@ async fn execute(
             )
             .await;
         return slot.publish(|| result);
+    }
+    if entry == "__remoteRead" {
+        return remote_read::execute(&slot, engine.rt.clone(), args, guard).await;
+    }
+    if entry == "__qualityChoices" {
+        return quality_request::resolve_shared(&slot, engine.rt.clone(), args, guard).await;
+    }
+    if remote_read::allowed(entry) {
+        return remote_read::read(
+            &slot,
+            engine.rt.clone(),
+            entry,
+            args,
+            read_cache::Policy::PreferCache,
+            guard,
+        )
+        .await;
     }
     if entry == "__musicInfo" {
         return metadata_request::enriched(&slot, engine.rt.clone(), args, guard).await;
@@ -227,8 +250,7 @@ async fn execute(
 
     if host.account_revision() != account_before {
         let _operation = engine.operation.lock().unwrap_or_else(|p| p.into_inner());
-        slot.account_revision
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        slot.account_changed();
         super::download_source::registry_changed(engine)?;
     }
     slot.publish(|| Ok(result))

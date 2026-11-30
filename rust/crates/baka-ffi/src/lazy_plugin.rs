@@ -11,6 +11,8 @@ pub(super) struct RegisteredPlugin {
     pub metadata: Value,
     pub descriptor_digest: String,
     pub account_revision: Arc<std::sync::atomic::AtomicU64>,
+    account_publication: std::sync::Mutex<()>,
+    pub read_requests: super::read_cache::Cache,
     pub info_requests: super::metadata_request::Requests,
     pub lyric_requests: super::lyric_request::Requests,
     source: PendingPlugin,
@@ -83,8 +85,10 @@ impl RegisteredPlugin {
             descriptor_digest: fingerprint(&source, &metadata),
             metadata,
             account_revision: Default::default(),
+            account_publication: Default::default(),
+            read_requests: Default::default(),
             info_requests: Default::default(),
-            lyric_requests: Default::default(),
+            lyric_requests: super::read_cache::Cache::bounded(32),
             source,
             lease,
             host: OnceLock::from(Ok(host)),
@@ -99,8 +103,10 @@ impl RegisteredPlugin {
             descriptor_digest: fingerprint(&source, &metadata),
             metadata,
             account_revision: Default::default(),
+            account_publication: Default::default(),
+            read_requests: Default::default(),
             info_requests: Default::default(),
-            lyric_requests: Default::default(),
+            lyric_requests: super::read_cache::Cache::bounded(32),
             source,
             lease,
             host: OnceLock::new(),
@@ -126,6 +132,36 @@ impl RegisteredPlugin {
     }
     pub fn publish<T>(&self, action: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
         self.lease.publish(action)
+    }
+    pub fn publish_account<T>(
+        &self,
+        revision: u64,
+        action: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.publish(|| {
+            // Match lease publication's transport-before-registry order.
+            let _publication = self
+                .account_publication
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            if self
+                .account_revision
+                .load(std::sync::atomic::Ordering::Acquire)
+                != revision
+            {
+                return Err("plugin_account_changed".into());
+            }
+            action()
+        })
+    }
+    pub fn account_changed(&self) {
+        let _publication = self
+            .account_publication
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        super::lyric_request::clear_persisted(self);
+        self.account_revision
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     }
     #[cfg(test)]
     pub fn ready_host(&self) -> Option<Arc<PluginHost>> {

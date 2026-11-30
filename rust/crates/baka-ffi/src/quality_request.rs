@@ -156,6 +156,55 @@ pub(super) fn merge_metadata(track: &mut Value, mut info: Value) {
     normalize(track);
 }
 
+/// Shared metadata makes bound and direct quality menus observe the same delta.
+pub(super) async fn resolve_shared(
+    slot: &std::sync::Arc<super::RegisteredPlugin>,
+    rt: std::sync::Arc<tokio::runtime::Runtime>,
+    args: &[Value],
+    guard: &baka_plugin_host::workspace_transport::WorkspaceRequestGuard,
+) -> Result<Value, String> {
+    let mut track = baka_core::entity_snapshot::canonicalize(args.first().ok_or("missing track")?)?;
+    let policy = super::read_cache::Policy::options(args.get(3))?;
+    let account = slot
+        .account_revision
+        .load(std::sync::atomic::Ordering::Acquire);
+    let can_enrich = slot.metadata["capabilities"]
+        .as_array()
+        .is_some_and(|caps| caps.iter().any(|cap| cap == "entities.get"));
+    if can_enrich {
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            super::metadata_request::get_policy(slot, rt, &track, policy, guard),
+        )
+        .await
+        {
+            Ok(Ok(info)) => merge_metadata(&mut track, info),
+            Ok(Err(error))
+                if policy == super::read_cache::Policy::Refresh
+                    || error == "remote_read_superseded"
+                    || error == "plugin_account_changed" =>
+            {
+                return Err(error);
+            }
+            Err(_) if policy == super::read_cache::Policy::Refresh => {
+                return Err("Quality metadata timed out".into());
+            }
+            _ => {}
+        }
+    }
+    guard.publish(|| Ok(()))?;
+    slot.publish_account(account, || Ok(()))?;
+    normalize(&mut track);
+    let allowed = args
+        .get(1)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    Ok(
+        json!({"choices":choices_with_policy(&track,allowed,args.get(2)==Some(&json!(true))),"track":track}),
+    )
+}
+
 pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String> {
     let mut track = baka_core::entity_snapshot::canonicalize(args.first().ok_or("missing track")?)?;
     normalize(&mut track);

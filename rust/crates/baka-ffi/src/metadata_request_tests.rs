@@ -30,15 +30,7 @@ impl Engine {
         let slot = engine.hosts.lock().unwrap()["test.fixture"].clone();
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
-            let count: usize = slot
-                .info_requests
-                .0
-                .lock()
-                .unwrap()
-                .values()
-                .filter_map(WeakShared::upgrade)
-                .filter_map(|work| work.strong_count().map(|n| n - 1))
-                .sum();
+            let count = slot.info_requests.waiters();
             if count == expected {
                 return;
             }
@@ -121,10 +113,10 @@ fn call(address: usize, entry: &str, args: Value) -> Result<Value, String> {
 }
 
 const SCRIPT: &str = r#"// @baka-provider 2
-let calls=0, releases=[]; module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["entities.get", "auth.status", "auth.logout", "media.resolve"]},handlers:{entities:{get:async ({entity:t}) =>{calls++;await new Promise(r=>releases.push(r));if(t.fail)throw Error('fixture failure');return {title:'updated',id:t.id}}},auth:{status:()=>calls,logout:()=>{releases.splice(0).forEach(r=>r());return true}},media:{resolve:async()=>{await new Promise(r=>setTimeout(r,50));return {url:'https://example.test/audio.mp3'}}}}};"#;
+let calls=0, releases=[]; module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["entities.get", "auth.status", "auth.logout", "media.resolve"]},handlers:{entities:{get:async ({entity:t}) =>{calls++;await new Promise(r=>releases.push(r));if(t.fail)throw Error('fixture failure');return {title:'updated',id:t.id}}},auth:{status:({release})=>{if(release)releases.splice(0).forEach(r=>r());return calls},logout:()=>true},media:{resolve:async()=>{await new Promise(r=>setTimeout(r,50));return {url:'https://example.test/audio.mp3'}}}}};"#;
 
 #[test]
-fn metadata_selection_cancellation_keeps_detail_consumer_and_does_not_cache_completion() {
+fn metadata_selection_cancellation_keeps_detail_consumer_and_caches_success() {
     let engine = Engine::new(SCRIPT);
     let token = engine.call("__playbackBegin", json!([])).unwrap();
     let playback = engine.spawn(
@@ -142,18 +134,21 @@ fn metadata_selection_cancellation_keeps_detail_consumer_and_does_not_cache_comp
     engine.call("__playbackBegin", json!([])).unwrap();
     assert!(playback.join().unwrap().unwrap_err().contains("superseded"));
     engine.waiters(1);
-    engine.call("auth.logout", json!([])).unwrap();
+    engine
+        .call("auth.status", json!([{"release":true}]))
+        .unwrap();
     assert_eq!(detail.join().unwrap().unwrap()["title"], "updated");
-    // Completed values are not retained as a stale token or an error cache.
-    let again = engine.spawn(
-        "__musicInfo",
-        json!([{"providerId":"test.fixture","kind":"music","id":1}]),
+    // Only the raw successful delta is retained; the caller still owns its seed.
+    assert_eq!(
+        engine
+            .call(
+                "__musicInfo",
+                json!([{"providerId":"test.fixture","kind":"music","id":1}])
+            )
+            .unwrap()["title"],
+        "updated"
     );
-    engine.waiters(1);
-    engine.wait_calls(2);
-    engine.call("auth.logout", json!([])).unwrap();
-    assert!(again.join().unwrap().is_ok());
-    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 2);
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 1);
 }
 
 #[test]
@@ -176,7 +171,9 @@ fn metadata_shares_resolver_and_presentation_without_delaying_playable_source() 
     assert!(resolved["source"]["url"].is_string());
     assert_eq!(engine.call("auth.status", json!([])).unwrap(), 1);
     engine.waiters(1);
-    engine.call("auth.logout", json!([])).unwrap();
+    engine
+        .call("auth.status", json!([{"release":true}]))
+        .unwrap();
     assert!(display.join().unwrap().is_ok());
 }
 
@@ -195,7 +192,9 @@ fn metadata_does_not_share_different_full_inputs_and_retries_failures() {
     engine.waiters(2);
     engine.wait_calls(2);
     assert_eq!(engine.call("auth.status", json!([])).unwrap(), 2);
-    engine.call("auth.logout", json!([])).unwrap();
+    engine
+        .call("auth.status", json!([{"release":true}]))
+        .unwrap();
     assert!(a.join().unwrap().unwrap_err().contains("fixture failure"));
     assert!(b.join().unwrap().is_ok());
     let retry = engine.spawn(
@@ -204,7 +203,9 @@ fn metadata_does_not_share_different_full_inputs_and_retries_failures() {
     );
     engine.waiters(1);
     engine.wait_calls(3);
-    engine.call("auth.logout", json!([])).unwrap();
+    engine
+        .call("auth.status", json!([{"release":true}]))
+        .unwrap();
     assert!(retry.join().unwrap().is_err());
     assert_eq!(engine.call("auth.status", json!([])).unwrap(), 3);
 }
@@ -270,7 +271,9 @@ fn metadata_shares_managed_stream_and_plugin_consumers_but_never_reuses_old_epoc
     );
     engine.waiters(1);
     engine.wait_calls(1);
-    engine.call("auth.logout", json!([])).unwrap();
+    engine
+        .call("auth.status", json!([{"release":true}]))
+        .unwrap();
     assert_eq!(current.join().unwrap().unwrap()["title"], "updated");
 }
 
@@ -348,4 +351,160 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceI
         );
         server.join().unwrap();
     }
+}
+
+#[test]
+fn shared_metadata_refreshes_bound_quality_choices_without_losing_typed_tokens() {
+    let engine = Engine::new(
+        r#"// @baka-provider 2
+let calls=0;module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:['entities.get','auth.status','auth.logout']},handlers:{entities:{get:({entity:t})=>{calls++;return {title:'enriched',qualities:{flac:{size:100},master:{size:200}},opaqueSeen:t.token}}},auth:{status:()=>calls,logout:()=>true}}};"#,
+    );
+    let track = json!({"providerId":"test.fixture","kind":"music","id":1,"token":"private","title":"old","qualities":{"flac":{"hash":"keep"}}});
+    let choices = engine
+        .call("__qualityChoices", json!([track, ["master", "flac"], true]))
+        .unwrap();
+    assert_eq!(choices["choices"][0]["value"], "master");
+    assert_eq!(choices["track"]["qualities"]["flac"]["hash"], "keep");
+    assert_eq!(
+        engine.call("__musicInfo", json!([track])).unwrap()["opaqueSeen"],
+        "private"
+    );
+    assert_eq!(engine.call("__remoteRead",json!([{"entry":"entities.get","args":[{"entity":track}],"cachePolicy":"preferCache"}])).unwrap()["title"],"enriched");
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 1);
+    engine
+        .call(
+            "__qualityChoices",
+            json!([track,["master","flac"],true,{"cachePolicy":"refresh"}]),
+        )
+        .unwrap();
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 2);
+    engine.call("auth.logout", json!([])).unwrap();
+    engine.call("__musicInfo", json!([track])).unwrap();
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 3);
+    let mut string_id = track;
+    string_id["id"] = json!("1");
+    engine.call("__musicInfo", json!([string_id])).unwrap();
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 4);
+}
+
+#[test]
+fn remote_read_refresh_coalesces_and_rejects_old_publication() {
+    let engine = Engine::new(
+        r#"// @baka-provider 2
+let calls=0,releases=[];module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:['search','auth.status']},handlers:{search:async()=>{let call=++calls;await new Promise(resolve=>releases[call]=resolve);return {items:[{value:call}],nextCursor:null}},auth:{status:({release})=>{if(release)releases[release]?.();return calls}}}};"#,
+    );
+    let input = |policy| json!([{"entry":"search","args":[{"query":"same","kind":"music"}],"cachePolicy":policy}]);
+    let ordinary = engine.spawn("__remoteRead", input("preferCache"));
+    engine.wait_calls(1);
+    let refresh = engine.spawn("__remoteRead", input("refresh"));
+    engine.wait_calls(2);
+    let second = engine.spawn("__remoteRead", input("refresh"));
+    let slot = unsafe { &*engine.0 }.hosts.lock().unwrap()["test.fixture"].clone();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while slot.read_requests.waiters() != 3 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    engine.call("auth.status", json!([{"release":2}])).unwrap();
+    assert_eq!(refresh.join().unwrap().unwrap()["items"][0]["value"], 2);
+    assert_eq!(second.join().unwrap().unwrap()["items"][0]["value"], 2);
+    engine.call("auth.status", json!([{"release":1}])).unwrap();
+    assert_eq!(
+        ordinary.join().unwrap().unwrap_err(),
+        "remote_read_superseded"
+    );
+    assert_eq!(
+        engine.call("__remoteRead", input("preferCache")).unwrap()["items"][0]["value"],
+        2
+    );
+    for entry in [
+        "media.resolve",
+        "auth.logout",
+        "collections.mutate",
+        "lyrics.get",
+    ] {
+        assert!(
+            engine
+                .call("__remoteRead", json!([{"entry":entry,"args":[{}]}]))
+                .unwrap_err()
+                .contains("unsupported")
+        );
+    }
+    assert!(
+        engine
+            .call("__remoteRead", input("invalid"))
+            .unwrap_err()
+            .contains("cachePolicy")
+    );
+}
+
+#[test]
+fn account_transition_retires_an_inflight_entity_read() {
+    let engine = Engine::new(SCRIPT);
+    let pending = engine.spawn(
+        "__musicInfo",
+        json!([{"providerId":"test.fixture","kind":"music","id":1}]),
+    );
+    engine.wait_calls(1);
+    engine.call("auth.logout", json!([])).unwrap();
+    engine
+        .call("auth.status", json!([{"release":true}]))
+        .unwrap();
+    assert_eq!(
+        pending.join().unwrap().unwrap_err(),
+        "plugin_account_changed"
+    );
+}
+
+#[test]
+fn generic_artist_entity_reads_keep_their_kind_and_refresh_scope() {
+    let engine = Engine::new(
+        r#"// @baka-provider 2
+let calls=0;module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:['entities.get','auth.status']},handlers:{entities:{get:({entity:t})=>{calls++;if(t.kind!=='artist')throw Error('wrong kind');return {...t,artwork:'portrait-'+calls}}},auth:{status:()=>calls}}};"#,
+    );
+    let input = |policy| json!([{"entry":"entities.get","args":[{"entity":{"providerId":"test.fixture","kind":"artist","id":1,"opaque":"retain"}}],"cachePolicy":policy}]);
+    assert_eq!(
+        engine.call("__remoteRead", input("preferCache")).unwrap()["artwork"],
+        "portrait-1"
+    );
+    assert_eq!(
+        engine.call("__remoteRead", input("preferCache")).unwrap()["opaque"],
+        "retain"
+    );
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 1);
+    assert_eq!(
+        engine.call("__remoteRead", input("refresh")).unwrap()["artwork"],
+        "portrait-2"
+    );
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 2);
+}
+
+#[test]
+fn explicit_quality_refresh_reports_failure_and_preserves_successful_metadata_cache() {
+    let engine = Engine::new(
+        r#"// @baka-provider 2
+let calls=0,offline=false;module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:['entities.get','auth.status']},handlers:{entities:{get:()=>{calls++;if(offline)throw Error('fixture offline');return {qualities:{master:{size:200}}}}},auth:{status:({fail})=>{if(fail)offline=true;return calls}}}};"#,
+    );
+    let track = json!({"providerId":"test.fixture","kind":"music","id":1,"qualities":{"flac":{"size":100}}});
+    let args = |policy| json!([track,["master","flac"],false,{"cachePolicy":policy}]);
+    assert_eq!(
+        engine
+            .call("__qualityChoices", args("preferCache"))
+            .unwrap()["choices"][0]["value"],
+        "master"
+    );
+    engine.call("auth.status", json!([{"fail":true}])).unwrap();
+    assert!(
+        engine
+            .call("__qualityChoices", args("refresh"))
+            .unwrap_err()
+            .contains("fixture offline")
+    );
+    assert_eq!(
+        engine
+            .call("__qualityChoices", args("preferCache"))
+            .unwrap()["choices"][0]["value"],
+        "master"
+    );
+    assert_eq!(engine.call("auth.status", json!([])).unwrap(), 2);
 }
