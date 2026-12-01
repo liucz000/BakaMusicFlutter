@@ -1,7 +1,7 @@
 {
   "title": "Diagnose and fix Lyricon showing only title for cached songs on second device",
   "status": "completed",
-  "nextAction": "User confirmed playback functionality; listing requested in upstream issue 145",
+  "nextAction": "User confirmed playback functionality; listing requested in dedicated upstream issue 146",
   "branch": "main",
   "id": "fix-lyricon-cached-title-stall",
   "domain": "lyrics",

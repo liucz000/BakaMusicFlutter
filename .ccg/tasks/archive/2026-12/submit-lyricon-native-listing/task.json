@@ -9,5 +9,5 @@
   "nextAction": "Await upstream maintainer listing",
   "createdAt": "2026-12-01T14:11:40.3093626Z",
   "branch": "main",
-  "upstreamComment": "https://github.com/tomakino/LyricProvider/issues/145#issuecomment-7313854146"
+  "upstreamIssue": "https://github.com/tomakino/LyricProvider/issues/146"
 }

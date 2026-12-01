@@ -6,7 +6,7 @@
   "branch": "main",
   "complexity": "L",
   "status": "completed",
-  "nextAction": "User confirmed playback functionality; listing requested in upstream issue 145",
+  "nextAction": "User confirmed playback functionality; listing requested in dedicated upstream issue 146",
   "risk": "medium",
   "currentPhase": "completed",
   "implementationCommit": "38c0a13"
