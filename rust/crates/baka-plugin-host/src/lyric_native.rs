@@ -3,6 +3,7 @@
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 pub mod export;
+pub mod lyricon;
 mod formats;
 mod rules;
 mod secondary;

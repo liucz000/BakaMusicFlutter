@@ -268,6 +268,7 @@ tasks.matching { it.name == "packageRelease" }.configureEach {
 
 // Pure JVM checks for SAF provider metadata normalization.
 dependencies {
+    implementation("io.github.proify.lyricon:provider:0.1.85")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation(project(":just_audio"))
     androidTestImplementation("androidx.media3:media3-exoplayer:1.11.1")

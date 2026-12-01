@@ -52,6 +52,9 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        if (!flutterEngine.plugins.has(LyriconPlugin::class.java)) {
+            flutterEngine.plugins.add(LyriconPlugin())
+        }
         if (!flutterEngine.plugins.has(SearchLinkPlugin::class.java)) {
             flutterEngine.plugins.add(SearchLinkPlugin())
         }

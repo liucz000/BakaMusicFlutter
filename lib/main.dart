@@ -38,6 +38,7 @@ import 'core/startup_tasks.dart';
 import 'ui/startup_failure.dart';
 import 'desktop_lyrics/desktop_lyric_service.dart';
 import 'services/bluetooth_lyric_service.dart';
+import 'services/lyricon_service.dart';
 import 'services/audio_mixing_settings.dart';
 import 'services/external_document_inbox.dart';
 import 'desktop_lyrics/desktop_lyric_overlay.dart';
@@ -231,6 +232,12 @@ Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
   );
   // Global playback controls and persisted overlay settings must be ready
   // before either workspace becomes interactive.
+  await StartupTrace.stage(
+    'lyricon',
+    LyriconService.instance.initialize,
+  ).catchError((Object error) {
+    LyriconService.instance.error.value = error.toString();
+  });
   await StartupTrace.stage(
     'desktopLyrics',
     DesktopLyricService.instance.initialize,

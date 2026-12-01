@@ -2230,6 +2230,9 @@ class RustBridge {
         romanization: json['romanization']?.toString(),
         downloadLrc: json['downloadLrc'] as String?,
         systemLrc: json['systemLrc'] as String?,
+        lyriconLines: (json['lyriconLines'] as List?)
+            ?.map((line) => Map<String, dynamic>.from(line as Map))
+            .toList(growable: false),
         parsedLines: (json['parsedLines'] as List?)
             ?.map(
               (line) =>
@@ -2509,6 +2512,7 @@ class LyricText {
     this.parsedLines,
     this.downloadLrc,
     this.systemLrc,
+    this.lyriconLines,
   });
 
   /// Rust-decoded, repaired and serialized enhanced LRC for sidecar and tags.
@@ -2517,6 +2521,9 @@ class LyricText {
 
   /// Plain original-line LRC serialized from the repaired native model.
   final String? systemLrc;
+
+  /// Ready-to-send Lyricon lines; Rust owns time and vocal-role conversion.
+  final List<Map<String, dynamic>>? lyriconLines;
   final String? romanization;
   final List<LyricLine>? parsedLines;
   final String rawLrc;

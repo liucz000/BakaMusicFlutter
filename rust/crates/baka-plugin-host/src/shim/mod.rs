@@ -174,6 +174,7 @@ fn install_misc(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
                         crate::lyric_native::export::format(&lines, &raw, &Default::default());
                     serde_json::to_string(&serde_json::json!({
                         "parsedLines": lines,
+                        "lyriconLines": crate::lyric_native::lyricon::serialize(&lines),
                         "downloadLrc": download_lrc,
                         "systemLrc": crate::lyric_native::export::system_lrc(&lines),
                     }))

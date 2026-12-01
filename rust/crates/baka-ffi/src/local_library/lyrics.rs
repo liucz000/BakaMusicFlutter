@@ -291,7 +291,7 @@ fn select(
     artist: Option<&str>,
 ) -> Value {
     let Some(index) = best(&options) else {
-        return json!({"rawLrc":"","parsedLines":[],"source":"none"});
+        return json!({"rawLrc":"","parsedLines":[],"lyriconLines":[],"source":"none"});
     };
     let mut chosen = options.remove(index);
     // An alternate exact-name version may hold extra fields. Transfer only when
@@ -324,8 +324,9 @@ fn select(
     }
     let download = lyric_native::export::format(&chosen.lines, &chosen.raw, &Default::default());
     let system = lyric_native::export::system_lrc(&chosen.lines);
+    let lyricon = lyric_native::lyricon::serialize(&chosen.lines);
     json!({"rawLrc":chosen.raw,"translation":translation,"romanization":romanization,
-        "parsedLines":chosen.lines,"downloadLrc":download,"systemLrc":system,"source":source})
+        "parsedLines":chosen.lines,"lyriconLines":lyricon,"downloadLrc":download,"systemLrc":system,"source":source})
 }
 
 /// A document grant covers this media only; never infer neighboring sidecars.
@@ -747,5 +748,16 @@ mod tests {
         assert_eq!(lines[0]["romanization"], "sora");
         assert_eq!(lines[1]["isBG"], true);
         assert_eq!(lines[2]["isDuet"], true);
+        let lyricon = &result["lyriconLines"];
+        assert_eq!(lyricon[0]["text"], lines[0]["lrc"]);
+        assert_eq!(lyricon[0]["translation"], lines[0]["translation"]);
+        assert_eq!(lyricon[0]["roma"], "sora");
+        assert!(
+            lyricon
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|line| { line["text"] == "reply" && line["isAlignedRight"] == true })
+        );
     }
 }

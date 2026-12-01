@@ -34,6 +34,14 @@ async fn qrc_literal_quotes_survive_plugin_parse_and_download() {
     assert_eq!(lines[1]["romanization"], "next");
     assert_eq!(lines[2]["time"], 180.0);
     assert_eq!(lines[2]["words"][0]["endTime"], 181.0);
+    let lyricon = result["lyriconLines"].as_array().unwrap();
+    assert_eq!(lyricon.len(), lines.len());
+    assert_eq!(lyricon[0]["text"], "the \"LITE\"");
+    assert_eq!(lyricon[0]["begin"], 22013);
+    assert_eq!(lyricon[0]["words"][1]["begin"], 23013);
+    assert_eq!(lyricon[0]["translation"], lines[0]["translation"]);
+    assert_eq!(lyricon[1]["roma"], "next");
+    assert_eq!(lyricon[2]["end"], 181000);
     let output = result["downloadLrc"].as_str().unwrap();
     let system = result["systemLrc"].as_str().unwrap();
     assert!(system.contains("[00:22.01]the \"LITE\""));
@@ -77,6 +85,7 @@ async fn native_parser_through_plugin_boundary() {
             !result["parsedLines"].as_array().unwrap().is_empty(),
             "{result}"
         );
+        assert!(!result["lyriconLines"].as_array().unwrap().is_empty());
     }
 }
 
@@ -172,4 +181,32 @@ async fn download_export_includes_auxiliary_only_and_ttml_lyrics() {
         assert!(lrc.starts_with("[00:01.000]"), "{result}");
         assert!(!lrc.contains("<tt"));
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lyricon_exports_repaired_ttml_vocals_and_empty_lyrics() {
+    let host = PluginHost::new(common::ID).await.unwrap();
+    host.load_v2_script(&common::source(
+        &["lyrics.get"],
+        "{lyrics:{get:async(t)=>t}}",
+    ))
+    .await
+    .unwrap();
+    let raw = r#"<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div><p begin="1s" end="4s" ttm:agent="v1"><span begin="1s" end="4s">main</span><span ttm:role="x-bg" begin="2s" end="3s">(reply)</span></p><p begin="4s" end="5s" ttm:agent="v2">partner</p></div></body></tt>"#;
+    let result = host
+        .call_entry("lyrics.get", &[serde_json::json!({"rawLrc":raw})])
+        .await
+        .unwrap();
+    assert!(result["parseError"].is_null(), "{result}");
+    let lyricon = result["lyriconLines"].as_array().unwrap();
+    assert_eq!(lyricon.len(), 2, "{result}");
+    assert_eq!(lyricon[0]["text"], "main");
+    assert_eq!(lyricon[0]["secondary"], "reply");
+    assert_eq!(lyricon[0]["secondaryWords"][0]["begin"], 2000);
+    assert_eq!(lyricon[1]["isAlignedRight"], true);
+    let empty = host
+        .call_entry("lyrics.get", &[serde_json::json!({"rawLrc":""})])
+        .await
+        .unwrap();
+    assert_eq!(empty["lyriconLines"], serde_json::json!([]));
 }

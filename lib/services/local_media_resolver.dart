@@ -41,6 +41,9 @@ class LocalMediaResolver {
       romanization: lyrics['romanization'] as String?,
       downloadLrc: lyrics['downloadLrc'] as String?,
       systemLrc: lyrics['systemLrc'] as String?,
+      lyriconLines: (lyrics['lyriconLines'] as List?)
+          ?.map((line) => Map<String, dynamic>.from(line as Map))
+          .toList(growable: false),
       parsedLines: (lyrics['parsedLines'] as List)
           .map(
             (line) =>
