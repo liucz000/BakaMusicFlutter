@@ -1,0 +1,13 @@
+{
+  "id": "fix-shortcut-theme-and-glyphs",
+  "title": "Use shared rounded shortcut glyphs and verify launcher light/dark contrast on device",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "android",
+  "currentPhase": "completed",
+  "nextAction": "Archived after successful build, local review and actual device light/dark menu verification",
+  "createdAt": "2026-12-01T11:45:57.824414+00:00",
+  "branch": "main",
+  "completedAt": "2026-12-01T11:55:58.110609+00:00"
+}

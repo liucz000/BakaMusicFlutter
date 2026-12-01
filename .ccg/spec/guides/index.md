@@ -300,3 +300,7 @@ Do not redirect command output to loose log files in the repository root.
 The existing `*.log` and `/artifacts/` ignore rules keep these captures local;
 ignore rules do not relocate files already on disk. Preserve generated native
 libraries needed by host tests when tidying the workspace.
+
+## Android launcher shortcut icon validation
+
+Static shortcut drawables must use explicit day/night color resources and shared app glyph shapes on a transparent canvas. MIUI can retain old shortcut glyph bitmaps across an APK upgrade: verify the installed APK identity and restart the launcher before judging an icon update; do not clear launcher data. Then toggle system light/dark with the launcher running and inspect actual menu colors in each mode. APK resource compilation or a standalone preview alone does not establish launcher rendering.

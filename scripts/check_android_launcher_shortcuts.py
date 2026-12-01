@@ -12,6 +12,18 @@ RES = MAIN / "res"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 TARGETS = {"search", "favorites", "history", "settings"}
 ACTION = "cc.baka.music.action.SHORTCUT"
+FOREGROUND = "@color/shortcut_icon_foreground"
+
+
+def contrast_ratio(foreground, background):
+    def luminance(color):
+        channels = [int(color[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+        linear = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+                  for value in channels]
+        return sum(value * weight for value, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+
+    values = sorted((luminance(foreground), luminance(background)))
+    return (values[1] + 0.05) / (values[0] + 0.05)
 
 
 class LauncherShortcutContract(unittest.TestCase):
@@ -62,12 +74,38 @@ class LauncherShortcutContract(unittest.TestCase):
             icons.add(icon)
             vector = ET.parse(RES / "drawable" / (icon[10:] + ".xml")).getroot()
             self.assertEqual(vector.tag, "vector")
-            self.assertEqual(vector.get(ANDROID + "width"), "56dp")
-            self.assertEqual(vector.get(ANDROID + "height"), "56dp")
-            self.assertEqual(vector.get(ANDROID + "viewportWidth"), "30")
-            self.assertEqual(vector.get(ANDROID + "viewportHeight"), "30")
-            self.assertGreaterEqual(len(vector.findall(".//path")), 1)
+            self.assertEqual(vector.attrib, {
+                ANDROID + "width": "24dp",
+                ANDROID + "height": "24dp",
+                ANDROID + "viewportWidth": "24",
+                ANDROID + "viewportHeight": "24",
+            }, "Keep the native glyph canvas transparent and untinted")
+            self.assertEqual([child.tag for child in vector], ["path"],
+                             "Only the glyph outline belongs in a shortcut; no background tile")
+            path = vector.find("path")
+            self.assertEqual(set(path.attrib), {ANDROID + "pathData", ANDROID + "fillColor"})
+            self.assertTrue(path.get(ANDROID + "pathData", "").strip())
+            self.assertEqual(path.get(ANDROID + "fillColor"), FOREGROUND,
+                             "Glyph colors must resolve through the day/night resource")
         self.assertEqual(len(icons), 4)
+
+    def test_shortcut_foreground_resolves_with_day_and_night_contrast(self):
+        for qualifier, surface in (("values", "#FFFFFF"), ("values-night", "#222224")):
+            with self.subTest(qualifier=qualifier):
+                definitions = [
+                    item.text.strip() if item.text else ""
+                    for path in (RES / qualifier).glob("*.xml")
+                    for item in ET.parse(path).getroot().findall("color")
+                    if item.get("name") == FOREGROUND.removeprefix("@color/")
+                ]
+                self.assertEqual(len(definitions), 1,
+                                 "Each theme must define its own shortcut foreground")
+                color = definitions[0]
+                self.assertRegex(color, r"^#(?:FF)?[0-9a-fA-F]{6}$",
+                                 "Use an opaque color so menu contrast is predictable")
+                rgb = "#" + color[-6:]
+                self.assertGreaterEqual(contrast_ratio(rgb, surface), 4.5,
+                                        "Shortcut glyph must remain legible on the MIUI menu surface")
 
     def test_public_deep_links_have_isolated_native_delivery(self):
         links = [f for f in self.activity.findall("intent-filter")

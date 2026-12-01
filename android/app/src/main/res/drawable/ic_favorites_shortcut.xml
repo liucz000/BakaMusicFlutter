@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Material Icons Rounded: same glyph as Flutter Icons.favorite_rounded.
+     Copyright 2019 Google LLC. All Rights Reserved.
+     Glyph outlines adapted from the Flutter Material Icons font (CC-BY-4.0). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="56dp" android:height="56dp"
-    android:viewportWidth="30" android:viewportHeight="30">
-    <group android:pivotX="15" android:pivotY="15"
-        android:scaleX="0.96" android:scaleY="0.96" android:translateX="0.3">
-        <path android:fillColor="#00000000" android:strokeColor="#050F19"
-            android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
-            android:pathData="M15,25L4.5,14.5C-2,7.5 8,0.5 15,8C22,0.5 32,7.5 25.5,14.5Z" />
-    </group>
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@color/shortcut_icon_foreground"
+        android:pathData="M13.35938 20.10938C12.60938 20.8125 11.4375 20.8125 10.64062 20.10938L10.54688 20.01562C5.29688 15.28125 1.875 12.14062 2.01562 8.29688C2.0625 6.5625 2.95312 4.96875 4.35938 3.98438C6.98438 2.20312 10.21875 3.04688 12 5.10938C13.78125 3.04688 17.01562 2.20312 19.64062 3.98438C21.04688 4.96875 21.9375 6.5625 21.98438 8.29688C22.125 12.14062 18.70312 15.28125 13.45312 20.0625L13.35938 20.10938Z" />
 </vector>

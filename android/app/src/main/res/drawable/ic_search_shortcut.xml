@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Material Icons Rounded: same glyph as Flutter Icons.search_rounded.
+     Copyright 2019 Google LLC. All Rights Reserved.
+     Glyph outlines adapted from the Flutter Material Icons font (CC-BY-4.0). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="56dp" android:height="56dp"
-    android:viewportWidth="30" android:viewportHeight="30">
-    <group android:pivotX="15" android:pivotY="15"
-        android:scaleX="0.96" android:scaleY="0.96" android:translateX="0.3">
-        <path android:fillColor="#050F19"
-            android:pathData="M13,3C7.489,3 3,7.489 3,13C3,18.511 7.489,23 13,23C15.3965,23 17.5974,22.149 19.3223,20.7363L25.293,26.707A1.0001,1.0001 0,1 0,26.707 25.293L20.7363,19.3223C22.149,17.5974 23,15.3965 23,13C23,7.489 18.511,3 13,3zM13,5C17.4301,5 21,8.5699 21,13C21,17.4301 17.4301,21 13,21C8.5699,21 5,17.4301 5,13C5,8.5699 8.5699,5 13,5z" />
-    </group>
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@color/shortcut_icon_foreground"
+        android:pathData="M15.51562 14.01562H14.71875L14.4375 13.73438C15.60938 12.32812 16.26562 10.40625 15.89062 8.39062C15.42188 5.625 13.125 3.375 10.3125 3.04688C6.09375 2.53125 2.53125 6.09375 3.04688 10.3125C3.375 13.125 5.625 15.42188 8.39062 15.89062C10.40625 16.26562 12.32812 15.60938 13.73438 14.4375L14.01562 14.71875V15.51562L18.23438 19.73438C18.65625 20.15625 19.3125 20.15625 19.73438 19.73438C20.15625 19.35938 20.15625 18.65625 19.73438 18.28125L15.51562 14.01562ZM9.51562 14.01562C7.03125 14.01562 5.01562 12 5.01562 9.51562C5.01562 7.03125 7.03125 5.01562 9.51562 5.01562C12 5.01562 14.01562 7.03125 14.01562 9.51562C14.01562 12 12 14.01562 9.51562 14.01562Z" />
 </vector>
