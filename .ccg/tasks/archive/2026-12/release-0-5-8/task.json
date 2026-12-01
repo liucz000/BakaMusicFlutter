@@ -1,0 +1,12 @@
+{
+  "domain": "release",
+  "status": "completed",
+  "currentPhase": "completed",
+  "id": "release-0-5-8",
+  "risk": "low",
+  "createdAt": "2026-12-01T15:29:56.1349077Z",
+  "title": "Push version 0.5.8+5008 and trigger mobile release build",
+  "complexity": "S",
+  "branch": "main",
+  "nextAction": "Version validated; dispatch combined mobile release workflow on main"
+}
