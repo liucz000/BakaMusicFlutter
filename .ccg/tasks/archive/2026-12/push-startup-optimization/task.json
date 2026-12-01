@@ -1,0 +1,12 @@
+{
+  "branch": "main",
+  "domain": "git",
+  "currentPhase": "completed",
+  "title": "Push committed startup optimization and device evidence",
+  "nextAction": "Existing commits pushed and remote main verified at 8ba91f2; archive included in final push",
+  "createdAt": "2026-12-01T15:12:06.9630032Z",
+  "complexity": "S",
+  "id": "push-startup-optimization",
+  "status": "completed",
+  "risk": "low"
+}
