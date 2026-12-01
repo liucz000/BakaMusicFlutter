@@ -1,0 +1,12 @@
+{
+  "id": "optimize-startup-concurrency",
+  "title": "Reduce independent startup waits while retaining readiness and failure barriers",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "flutter",
+  "currentPhase": "completed",
+  "nextAction": "Archived; device cold-start measurement remains separate",
+  "createdAt": "2026-12-01T15:00:00Z",
+  "branch": "main"
+}

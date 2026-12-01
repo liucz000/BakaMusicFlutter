@@ -4,6 +4,77 @@ import 'package:baka_music/core/startup_tasks.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('independent startup overlaps waits instead of adding them', (
+    tester,
+  ) async {
+    Map<String, Future<void> Function()> stages() => {
+      'log': () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      'inbox': () => Future<void>.delayed(const Duration(milliseconds: 80)),
+      'preferences': () =>
+          Future<void>.delayed(const Duration(milliseconds: 160)),
+    };
+    Future<Duration> measure(Future<void> Function() start) async {
+      final began = tester.binding.clock.now();
+      var done = false;
+      final pending = start().then((_) => done = true);
+      await tester.pump();
+      for (var i = 0; i < 50 && !done; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(done, isTrue, reason: 'all startup work must settle');
+      await pending;
+      return tester.binding.clock.now().difference(began);
+    }
+
+    final serial = await measure(() async {
+      for (final stage in stages().values) {
+        await stage();
+      }
+    });
+    final concurrent = await measure(
+      () => StartupTasks.runIndependent(stages()),
+    );
+    expect(serial, const Duration(milliseconds: 360));
+    expect(concurrent, const Duration(milliseconds: 160));
+  });
+
+  for (final synchronous in [false, true]) {
+    test(
+      'independent failure settles peers and retains stack: sync=$synchronous',
+      () async {
+        final held = Completer<void>();
+        final error = StateError('startup failed');
+        final stack = StackTrace.current;
+        var peerStarted = false;
+        var finished = false;
+        final pending = StartupTasks.runIndependent({
+          'failed': () {
+            if (synchronous) Error.throwWithStackTrace(error, stack);
+            return Future<void>.error(error, stack);
+          },
+          'held': () {
+            peerStarted = true;
+            return held.future;
+          },
+        });
+        final observed = pending.then<void>(
+          (_) => fail('expected startup failure'),
+          onError: (Object caught, StackTrace caughtStack) {
+            expect(caught, same(error));
+            expect(caughtStack.toString(), stack.toString());
+            finished = true;
+          },
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(peerStarted, isTrue);
+        expect(finished, isFalse);
+        held.complete();
+        await observed;
+        expect(finished, isTrue);
+      },
+    );
+  }
+
   for (final online in [false, true]) {
     test(
       'shared lyrics await restored playback and optional downloads: online=$online',

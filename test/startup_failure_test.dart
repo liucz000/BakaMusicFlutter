@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:baka_music/core/app_log.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/main.dart' as app;
@@ -29,9 +31,16 @@ void main() {
       const MethodChannel('cc.baka.music/originalMusic'),
       (_) async => <Object>[],
     );
+    late Completer<void> logStarted;
+    late Completer<void> releaseLog;
+    late Completer<void> preferencesStarted;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/path_provider'),
-      (_) async => throw PlatformException(code: 'storage_unavailable'),
+      (_) async {
+        if (!logStarted.isCompleted) logStarted.complete();
+        await releaseLog.future;
+        throw PlatformException(code: 'storage_unavailable');
+      },
     );
     PackageInfo.setMockInitialValues(
       appName: 'BakaMusic',
@@ -42,13 +51,33 @@ void main() {
     );
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/shared_preferences'),
-      (_) async => throw PlatformException(
-        code: 'PlatformException',
-        message: 'NoSuchMethodError: SharedPreferencesApiRegistrar.getAll',
-      ),
+      (_) async {
+        if (!preferencesStarted.isCompleted) preferencesStarted.complete();
+        throw PlatformException(
+          code: 'PlatformException',
+          message: 'NoSuchMethodError: SharedPreferencesApiRegistrar.getAll',
+        );
+      },
     );
 
-    await tester.runAsync(app.main);
+    await tester.runAsync(() async {
+      logStarted = Completer<void>();
+      releaseLog = Completer<void>();
+      preferencesStarted = Completer<void>();
+      var finished = false;
+      final startup = app.main().then((_) => finished = true);
+      try {
+        await logStarted.future.timeout(const Duration(seconds: 5));
+        // Preference reads must start while log initialization is held. Even
+        // after they fail, bootstrap must settle logging before showing error UI.
+        await preferencesStarted.future.timeout(const Duration(seconds: 5));
+        await Future<void>.delayed(Duration.zero);
+        expect(finished, isFalse);
+      } finally {
+        releaseLog.complete();
+        await startup;
+      }
+    });
     await tester.pumpAndSettle();
     expect(find.byType(app.BootstrapErrorApp), findsOneWidget);
     expect(find.byType(SelectableText), findsOneWidget);

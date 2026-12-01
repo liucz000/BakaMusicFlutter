@@ -5,6 +5,19 @@ import 'app_log.dart';
 /// await every guarded task before publishing services or rethrowing the first
 /// observed failure (which may differ from sequential startup order).
 class StartupTasks {
+  /// Launch only mutually independent stages. Stage wraps synchronous throws,
+  /// so one failure cannot prevent peers from starting. Wait for every peer
+  /// before propagating failure, keeping bootstrap cleanup behind a full barrier.
+  /// Unlike guard, this does not write logs: logging itself may be a stage.
+  static Future<void> runIndependent(
+    Map<String, Future<void> Function()> stages,
+  ) async {
+    await Future.wait([
+      for (final stage in stages.entries)
+        StartupTrace.stage(stage.key, stage.value),
+    ]);
+  }
+
   Object? _error;
   StackTrace? _stackTrace;
 

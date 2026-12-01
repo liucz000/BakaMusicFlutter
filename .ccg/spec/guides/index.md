@@ -211,6 +211,12 @@ Selectable comment bodies inside an ExpansionTile need their own PageStorageKey,
 
 ## Last-resort startup diagnostics
 
+Independent pre-frame work may overlap logging initialization. Keep native log
+appends and reads behind the store initialization barrier, including debugPrint
+trace hooks and immediate error flushes. Settle every started bootstrap task
+before reporting failure; restore branding before the first frame and attach
+shared lyric services after playback restore, before workspace activation.
+
 Failure UI resolves the in-memory effective locale without restoring preferences. Use a passive system-bar annotation, never retry platform startup calls while presenting their failure. Keep the caught stack in memory and export it even when native diagnostics are unavailable or time out; distinguish fallback exports from complete logs and cancelled saves from failures.
 
 ## Legacy SQL ownership admission

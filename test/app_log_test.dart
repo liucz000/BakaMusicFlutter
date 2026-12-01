@@ -7,6 +7,174 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test(
+    'startup timer writes and exports wait for native initialization',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('baka-log-init-');
+      addTearDown(() => directory.delete(recursive: true));
+      final initStarted = Completer<void>();
+      final initHeld = Completer<void>();
+      final appendStarted = Completer<void>();
+      final appendHeld = Completer<void>();
+      final requests = <Map<String, Object?>>[];
+      final log = AppLog(
+        command: (request) async {
+          requests.add(request);
+          if (request['op'] == 'init') {
+            initStarted.complete();
+            await initHeld.future;
+          } else if (request['op'] == 'append' && !appendStarted.isCompleted) {
+            appendStarted.complete();
+            await appendHeld.future;
+          }
+          return {};
+        },
+      );
+      addTearDown(() async {
+        if (!initHeld.isCompleted) initHeld.complete();
+        if (!appendHeld.isCompleted) appendHeld.complete();
+        await log.dispose();
+      });
+      final initializing = log.initialize(
+        databasePath: '${directory.path}/logs.sqlite',
+      );
+      expect(log.initialize(), same(initializing));
+      await initStarted.future;
+      var emptyFlushed = false;
+      final emptyFlush = log.flush().then((_) => emptyFlushed = true);
+      log.record('startup trace', level: 'DEBUG', tag: 'Flutter');
+      // Exercise the actual timer path before issuing an explicit flush/read.
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      var exported = false;
+      final exporting = log
+          .command({'op': 'export'})
+          .then((_) => exported = true);
+      var read = false;
+      final reading = log.command({'op': 'read'}).then((_) => read = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(requests.map((r) => r['op']), ['init']);
+      expect(emptyFlushed, false);
+      expect(exported, false);
+      expect(read, false);
+      initHeld.complete();
+      await appendStarted.future;
+      expect(exported, false);
+      expect(read, false);
+      expect(
+        (requests[1]['entries'] as List).first['message'],
+        'startup trace',
+      );
+      appendHeld.complete();
+      await Future.wait([initializing, emptyFlush, exporting, reading]);
+      expect(emptyFlushed, true);
+      expect(exported, true);
+      expect(read, true);
+      expect(requests.first['op'], 'init');
+      expect(
+        requests.map((r) => r['op']),
+        containsAllInOrder(['append', 'export', 'read']),
+      );
+    },
+  );
+
+  test(
+    'startup error storms stay bounded behind held initialization',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'baka-log-storm-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final initStarted = Completer<void>();
+      final initHeld = Completer<void>();
+      final entries = <Map<String, Object?>>[];
+      final operations = <Object?>[];
+      final log = AppLog(
+        command: (request) async {
+          operations.add(request['op']);
+          if (request['op'] == 'init') {
+            initStarted.complete();
+            await initHeld.future;
+          } else if (request['op'] == 'append') {
+            entries.addAll(
+              (request['entries'] as List).cast<Map<String, Object?>>(),
+            );
+          }
+          return {};
+        },
+      );
+      addTearDown(() async {
+        if (!initHeld.isCompleted) initHeld.complete();
+        await log.dispose();
+      });
+      final initializing = log.initialize(
+        databasePath: '${directory.path}/logs.sqlite',
+      );
+      await initStarted.future;
+      for (var i = 0; i < 1000; i++) {
+        log.record('error $i', level: 'ERROR');
+      }
+      final flushing = log.flush();
+      await Future<void>.delayed(Duration.zero);
+      expect(operations, ['init']);
+      expect(log.dropped, 744);
+      initHeld.complete();
+      await Future.wait([initializing, flushing]);
+      final errors = entries
+          .where((entry) => entry['level'] == 'ERROR')
+          .toList();
+      expect(errors.length, 256);
+      expect(errors.first['message'], 'error 744');
+      expect(errors.last['message'], 'error 999');
+      expect(log.dropped, 744);
+    },
+  );
+
+  test(
+    'failed startup initialization releases queued writes and reads',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('baka-log-fail-');
+      addTearDown(() => directory.delete(recursive: true));
+      final initStarted = Completer<void>();
+      final initHeld = Completer<void>();
+      final operations = <Object?>[];
+      final log = AppLog(
+        command: (request) async {
+          operations.add(request['op']);
+          if (request['op'] == 'init') {
+            initStarted.complete();
+            await initHeld.future;
+            throw StateError('storage unavailable');
+          }
+          if (request['op'] == 'append') {
+            throw StateError('storage unavailable');
+          }
+          return {'total': 0};
+        },
+      );
+      addTearDown(() async {
+        if (!initHeld.isCompleted) initHeld.complete();
+        await log.dispose();
+      });
+      final initializing = log.initialize(
+        databasePath: '${directory.path}/logs.sqlite',
+      );
+      await initStarted.future;
+      log.record('startup error', level: 'ERROR');
+      final reading = log.command({'op': 'read'});
+      await Future<void>.delayed(Duration.zero);
+      expect(operations, ['init']);
+      initHeld.complete();
+      expect((await reading)['total'], 0);
+      await initializing;
+      expect(log.failure, isNotNull);
+      expect(
+        log.dropped,
+        2,
+      ); // Startup error and the initializer's startup record.
+      expect(operations, containsAllInOrder(['init', 'append', 'read']));
+    },
+  );
+
   test('platform noise cannot evict playback and fatal diagnostics', () async {
     final entries = <Map<String, Object?>>[];
     final log = AppLog(

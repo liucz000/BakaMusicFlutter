@@ -63,24 +63,17 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   installAppLogHooks();
   try {
-    await StartupTrace.stage('appLog', AppLog.instance.initialize);
-    await StartupTrace.stage(
-      'externalDocumentInbox',
-      ExternalDocumentInbox.instance.initialize,
-    );
-    await StartupTrace.stage(
-      'originalMusicInbox',
-      AndroidOriginalMusicInbox.instance.initialize,
-    );
     // Restore branding before the first Flutter frame, avoiding a flash of the
-    // bundled logo followed by the custom image. No plugin engine is needed.
-    await Future.wait([
-      StartupTrace.stage('localeRestore', AppLocale.instance.restore),
-      StartupTrace.stage(
-        'startupLogoRestore',
-        AppIconSettings.instance.restore,
-      ),
-    ]);
+    // bundled logo followed by the custom image. These reads and inbox setup
+    // do not depend on the log store or plugin engine. Settle all of them before
+    // starting services that write startup logs or attaching the bootstrap UI.
+    await StartupTasks.runIndependent({
+      'appLog': AppLog.instance.initialize,
+      'externalDocumentInbox': ExternalDocumentInbox.instance.initialize,
+      'originalMusicInbox': AndroidOriginalMusicInbox.instance.initialize,
+      'localeRestore': AppLocale.instance.restore,
+      'startupLogoRestore': AppIconSettings.instance.restore,
+    });
     // Configure system bars before attaching the bootstrap UI.
     await StartupTrace.stage('edgeToEdge', enableBakaEdgeToEdge);
     startFrameDiagnostics();
@@ -232,17 +225,21 @@ Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
   );
   // Global playback controls and persisted overlay settings must be ready
   // before either workspace becomes interactive.
-  await StartupTrace.stage(
-    'lyricon',
-    LyriconService.instance.initialize,
-  ).catchError((Object error) {
-    LyriconService.instance.error.value = error.toString();
-  });
-  await StartupTrace.stage(
-    'desktopLyrics',
-    DesktopLyricService.instance.initialize,
-  ).catchError((Object error) {
-    DesktopLyricService.instance.error.value = error.toString();
+  await StartupTasks.runIndependent({
+    'lyricon': () async {
+      try {
+        await LyriconService.instance.initialize();
+      } catch (error) {
+        LyriconService.instance.error.value = error.toString();
+      }
+    },
+    'desktopLyrics': () async {
+      try {
+        await DesktopLyricService.instance.initialize();
+      } catch (error) {
+        DesktopLyricService.instance.error.value = error.toString();
+      }
+    },
   });
   if (_localStartup) {
     await application!.activateStartup();

@@ -76,10 +76,16 @@ class AppLog {
     );
   }
 
-  Future<void> initialize({String? databasePath}) =>
-      _initializing ??= _initialize(databasePath);
+  Future<void> initialize({String? databasePath}) {
+    if (_initializing != null) return _initializing!;
+    final storageReady = Completer<void>();
+    // Install before any asynchronous setup: startup debug/error hooks can flush
+    // while native initialization is still running. Keep using the bounded tail.
+    _tail = _tail.then((_) => storageReady.future);
+    return _initializing = _initialize(databasePath, storageReady);
+  }
 
-  Future<void> _initialize(String? path) async {
+  Future<void> _initialize(String? path, Completer<void> storageReady) async {
     _accepting = true;
     try {
       final database =
@@ -94,6 +100,9 @@ class AppLog {
     } catch (_) {
       // Logging cannot prevent playback/bootstrap, even with unavailable storage.
       failure = '日志存储不可用，当前记录可能无法保留';
+    } finally {
+      // Release on failure too, and before our own flush to avoid waiting on self.
+      storageReady.complete();
     }
     environment =
         '${Platform.operatingSystem} ${Platform.operatingSystemVersion}\n'
