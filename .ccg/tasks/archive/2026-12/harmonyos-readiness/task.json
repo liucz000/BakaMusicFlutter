@@ -1,0 +1,12 @@
+{
+  "id": "harmonyos-readiness",
+  "title": "Assess HarmonyOS HAP development prerequisites",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "mobile",
+  "currentPhase": "completed",
+  "nextAction": "Preparation advice delivered; implementation awaits a separate request",
+  "createdAt": "2026-12-01T15:19:07.5142594Z",
+  "branch": "main"
+}
