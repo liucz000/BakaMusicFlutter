@@ -304,3 +304,7 @@ libraries needed by host tests when tidying the workspace.
 ## Android launcher shortcut icon validation
 
 Static shortcut drawables must use explicit day/night color resources and shared app glyph shapes on a transparent canvas. MIUI can retain old shortcut glyph bitmaps across an APK upgrade: verify the installed APK identity and restart the launcher before judging an icon update; do not clear launcher data. Then toggle system light/dark with the launcher running and inspect actual menu colors in each mode. APK resource compilation or a standalone preview alone does not establish launcher rendering.
+
+## Native lyric provider exports
+
+Receiver normalization can rebuild an entire lyric line from its nonempty word list. Export word timing only when concatenated word text preserves the full original line; otherwise retain full text with line timing rather than lose untimed prefixes/tails or invent clocks. Background secondary channels need compatible containment/alignment and must not discard independent timing or auxiliary text. Preserve signed native lyric-clock offsets through the app boundary while observing receiver nonnegative-clock limits explicitly.
