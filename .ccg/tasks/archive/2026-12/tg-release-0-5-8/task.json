@@ -1,0 +1,12 @@
+{
+  "id": "tg-release-0-5-8",
+  "title": "Review commits since 0.5.7 and draft Telegram 0.5.8 announcement",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "documentation",
+  "currentPhase": "completed",
+  "nextAction": "Deliver Telegram announcement in chat",
+  "createdAt": "2026-12-01T15:52:59.334421Z",
+  "branch": "main"
+}
