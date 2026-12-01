@@ -56,6 +56,61 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn legacy_saved_lyrics_publish_rich_lines_offline_and_reuse_the_upgraded_cache() {
+    let root = tempfile::tempdir().unwrap();
+    let fixture = Fixture::new();
+    let engine = fixture.engine();
+    let mut source = fixture.slot().task_source();
+    source.storage_root = Some(root.path().to_str().unwrap().into());
+    let loaded = crate::load_pending(&engine.rt, &source, false).unwrap();
+    engine
+        .hosts
+        .lock()
+        .unwrap()
+        .insert("test.fixture".into(), loaded.host);
+    let slot = fixture.slot();
+    // The upstream handler would fail for this exact request. A saved document
+    // must remain usable offline, without refreshing or clearing the cache.
+    let track = json!({"id":"saved", "mode":"error"});
+    let (saved_root, key) = saved_location(&slot, &track).unwrap();
+    let lines = baka_plugin_host::lyric_native::parse(
+        "[00:01.00]<00:01.00>hello<00:02.00>",
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let legacy = json!({"rawLrc":"saved opaque source", "parsedLines":lines});
+    store::write(&saved_root, &key, &legacy).unwrap();
+    engine.rt.block_on(async {
+        let guard = fixture.guard();
+        let first = shared(&slot, engine.rt.clone(), &[track.clone()], &guard)
+            .await
+            .unwrap();
+        assert_eq!(first["lyriconLines"][0]["text"], "hello");
+        assert_eq!(first["lyriconLines"][0]["words"][0]["begin"], 1000);
+        assert_eq!(first["parsedLines"], legacy["parsedLines"]);
+        assert_eq!(first["rawLrc"], legacy["rawLrc"]);
+        let second = shared(&slot, engine.rt.clone(), &[track], &guard)
+            .await
+            .unwrap();
+        assert_eq!(second, first);
+        let host = slot.get(engine.rt.clone()).await.unwrap();
+        assert_eq!(
+            host.call_entry("auth.status", &[json!({})]).await.unwrap(),
+            0
+        );
+        let db = rusqlite::Connection::open(saved_root.join("saved-lyrics.sqlite3")).unwrap();
+        let body: String = db
+            .query_row("SELECT body FROM lyrics WHERE key=?1", [&key], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), first);
+    });
+}
+
+#[test]
 fn shared_lyrics_keep_independent_consumer_and_reject_old_tokens_even_on_cache_hits() {
     let fixture = Fixture::new();
     let engine = fixture.engine();
