@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="lyricon_module_description">A place for the words the melody leaves behind.</string>
     <string-array name="lyricon_module_tags">
         <item>$syllable</item>
         <item>$translation</item>

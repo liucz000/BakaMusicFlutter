@@ -27,7 +27,7 @@
         android:usesCleartextTraffic="true">
         <meta-data android:name="lyricon_module" android:value="true" />
         <meta-data android:name="lyricon_module_author" android:value="Zencok" />
-        <meta-data android:name="lyricon_module_description" android:value="BakaMusic lyrics" />
+        <meta-data android:name="lyricon_module_description" android:value="@string/lyricon_module_description" />
         <meta-data android:name="lyricon_module_tags" android:resource="@array/lyricon_module_tags" />
         <!-- Pin the presentation path independently of the build host's Flutter
              feature flags. HCPP's SurfaceControl swapchain reproduces missing
