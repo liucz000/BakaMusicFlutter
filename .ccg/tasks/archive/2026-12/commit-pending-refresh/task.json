@@ -1,0 +1,12 @@
+{
+  "status": "completed",
+  "branch": "main",
+  "risk": "medium",
+  "createdAt": "2026-12-01T12:21:03.6159781Z",
+  "currentPhase": "completed",
+  "id": "commit-pending-refresh",
+  "nextAction": "Push implementation and archive commits to origin/main",
+  "complexity": "L",
+  "domain": "playback",
+  "title": "Review, validate, commit and push all existing refresh and metadata changes"
+}
