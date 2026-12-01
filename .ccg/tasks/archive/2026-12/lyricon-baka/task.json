@@ -1,0 +1,13 @@
+{
+  "id": "lyricon-baka",
+  "domain": "playback",
+  "title": "Native Lyricon integration with baka identifier",
+  "createdAt": "2026-12-01T12:27:52.0533095Z",
+  "branch": "main",
+  "complexity": "L",
+  "status": "awaiting_manual_validation",
+  "nextAction": "User verifies arm64 APK, then explicitly confirms functionality before upstream PR or issue",
+  "risk": "medium",
+  "currentPhase": "review",
+  "implementationCommit": "38c0a13"
+}
