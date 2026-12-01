@@ -1,0 +1,12 @@
+{
+  "id": "verify-startup-device",
+  "title": "Measure before/after startup on connected Android device",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "android",
+  "currentPhase": "completed",
+  "nextAction": "Archive measured device evidence; ordinary optimized release installed",
+  "createdAt": "2026-12-01T15:00:00Z",
+  "branch": "main"
+}
