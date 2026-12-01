@@ -1,0 +1,12 @@
+{
+  "complexity": "M",
+  "currentPhase": "completed",
+  "domain": "android",
+  "title": "Individually authored poetic Lyricon descriptions for simplified Chinese, traditional Chinese and English",
+  "nextAction": "User verifies updated APK in Lyricon; original integration remains awaiting manual confirmation before upstream publication",
+  "risk": "low",
+  "status": "completed",
+  "id": "lyricon-poetic-descriptions",
+  "branch": "main",
+  "createdAt": "2026-12-01T13:14:02.2670831Z"
+}
