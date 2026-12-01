@@ -60,7 +60,8 @@ class _Audio extends AudioPlayer {
 }
 
 class _Request {
-  _Request(this.track, this.preferred, this.softwareFlac);
+  _Request(this.track, this.preferred, this.softwareFlac, this.fresh);
+  final bool fresh;
   final bool softwareFlac;
   final String preferred;
   final Track track;
@@ -92,6 +93,7 @@ class _Resolver extends QualityResolver {
       track,
       preferred ?? preferredQuality,
       softwareFlac,
+      fresh,
     );
     requests.add(request);
     return request.result.future;
@@ -154,10 +156,28 @@ void main() {
       expect(first.softwareFlac, isTrue);
       first.succeed();
       await initial;
-      final switching = service.switchQuality('320k');
+      final originalToken = service.lyricPlaybackToken;
+      final refreshed = Track(
+        providerId: 'test',
+        id: 1,
+        title: 'Refreshed first',
+        raw: {
+          'qualities': {'master': {}, '320k': {}},
+        },
+      );
+      final switching = service.switchQuality(
+        '320k',
+        track: refreshed,
+        expectedPlaybackToken: originalToken,
+      );
       final selected = await resolver.request(1);
       expect(selected.preferred, '320k');
       expect(selected.softwareFlac, isTrue);
+      expect(selected.fresh, isTrue);
+      expect(
+        (selected.track.raw['qualities'] as Map).containsKey('master'),
+        isTrue,
+      );
       selected.succeed();
       await switching;
       expect(service.preferredQuality, 'master');
@@ -170,6 +190,12 @@ void main() {
       expect(nextRequest.softwareFlac, isTrue);
       nextRequest.succeed();
       await next;
+      await service.switchQuality(
+        'master',
+        track: refreshed,
+        expectedPlaybackToken: originalToken,
+      );
+      expect(resolver.requests, hasLength(3));
     },
   );
 }

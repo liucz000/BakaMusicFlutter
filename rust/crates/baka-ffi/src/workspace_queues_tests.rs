@@ -970,3 +970,44 @@ fn current_queue_rejects_legacy_roots_and_mixed_identity_before_mutation() {
             .is_empty()
     );
 }
+
+#[test]
+fn selecting_existing_track_adopts_fresh_metadata_and_preserves_order_and_artwork() {
+    for managed in [false, true] {
+        let mut q = Queues::default();
+        if managed {
+            q.command(&json!({"command":"workspaceRestore","version":1}))
+                .unwrap();
+        }
+        let first = json!({"providerId":"plugin","kind":"music","id":1,"title":"old","artwork":"old-cover","qualities":{"flac":{"hash":"keep"}}});
+        q.command(&json!({"command":"replace","tracks":[first,remote(json!("1")),remote(json!(2))],"index":1})).unwrap();
+        q.command(&json!({"command":"shuffle","enabled":true}))
+            .unwrap();
+        q.command(&json!({"command":"artwork","providerId":"plugin","kind":"music","id":1,"artwork":"file:///custom.png"})).unwrap();
+        let next = q.active.next_track().map(|track| track["id"].clone());
+        let updated = json!({"providerId":"plugin","kind":"music","id":1,"title":"new","artwork":"new-cover","qualities":{"master":{"size":200}}});
+        let metadata = q
+            .command(&json!({"command":"updateTrack","track":updated}))
+            .unwrap();
+        assert_eq!(metadata["action"], "none");
+        assert_eq!(metadata["index"], 1);
+        assert_eq!(metadata["tracks"][0]["qualities"]["flac"]["hash"], "keep");
+        assert_eq!(q.active.next_track().map(|track| track["id"].clone()), next);
+        let mut updated = updated;
+        updated["title"] = json!("latest");
+        let selected = q
+            .command(&json!({"command":"selectTrack","track":updated}))
+            .unwrap();
+        assert_eq!(selected["action"], "play");
+        assert_eq!(selected["index"], 0);
+        assert_eq!(selected["tracks"][0]["title"], "latest");
+        assert_eq!(selected["tracks"][0]["artwork"], "file:///custom.png");
+        assert_eq!(selected["tracks"][0]["_bakaOriginalArtwork"], "new-cover");
+        assert_eq!(selected["tracks"][1]["id"], "1");
+        assert_eq!(selected["tracks"][2]["id"], 2);
+        let reset = q
+            .command(&json!({"command":"artworkReset","providerId":"plugin","kind":"music","id":1}))
+            .unwrap();
+        assert_eq!(reset["tracks"][0]["artwork"], "new-cover");
+    }
+}

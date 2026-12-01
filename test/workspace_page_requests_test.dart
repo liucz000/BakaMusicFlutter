@@ -10,6 +10,21 @@ import 'package:baka_music/services/workspace_runtime.dart';
 import 'package:baka_music/services/workspace_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+
+class _RejectingRegistryStore extends InMemorySharedPreferencesStore {
+  _RejectingRegistryStore(super.data) : super.withData();
+  bool rejectNext = false;
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    if (rejectNext && key == 'flutter.plugins.registry.v2') {
+      rejectNext = false;
+      return false;
+    }
+    return super.setValue(valueType, key, value);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -119,6 +134,72 @@ void main() {
       release.complete();
       await expectLater(pending.permit(), throwsStateError);
       bridge.pluginPermitProvider = provider;
+
+      // Catalog presentation does not revoke a live request, but a same-ID
+      // execution update does so immediately, before native/prefs work settles.
+      final beforeContext = requests.capture()!;
+      final beforePresentation = requests.capture(needsPlugin: false)!;
+      final beforeEvents = events.length;
+      bridge.catalogRevision.value++;
+      expect(beforeContext.current, isTrue);
+      expect(beforePresentation.current, isTrue);
+      expect(events.length, beforeEvents);
+      final update = bridge.setPluginVariables('fixture.page', {
+        'account': 'second',
+      });
+      expect(beforeContext.current, isFalse);
+      expect(beforePresentation.current, isFalse);
+      expect(requests.capture(), isNull);
+      await update;
+      expect(events.length, beforeEvents + 1);
+      await expectLater(beforeContext.permit(), throwsStateError);
+      final afterContext = requests.capture()!;
+      bridge.catalogRevision.value++;
+      expect(afterContext.current, isTrue);
+      expect(events.length, beforeEvents + 1);
+
+      final originalStore = SharedPreferencesStorePlatform.instance;
+      final rejectedStore = _RejectingRegistryStore(
+        await originalStore.getAll(),
+      );
+      SharedPreferencesStorePlatform.instance = rejectedStore;
+      try {
+        final beforeRollback = requests.capture()!;
+        final rollbackEvents = events.length;
+        rejectedStore.rejectNext = true;
+        await expectLater(
+          bridge.setPluginVariables('fixture.page', {'account': 'rejected'}),
+          throwsStateError,
+        );
+        expect(rejectedStore.rejectNext, isFalse);
+        expect(beforeRollback.current, isFalse);
+        expect(requests.active, isTrue);
+        expect(requests.capture()!.current, isTrue);
+        expect(events.length, rollbackEvents + 1);
+      } finally {
+        SharedPreferencesStorePlatform.instance = originalStore;
+        await (await SharedPreferences.getInstance()).reload();
+      }
+
+      // Removing a stopped entry must publish only after the mutation guard
+      // clears, so open pages do not get stranded in their inactive branch.
+      final beforeRemoval = events.length;
+      await bridge.removeLegacyPlugin('missing-stopped-entry');
+      expect(bridge.pluginMutationInProgress, isFalse);
+      expect(requests.active, isTrue);
+      expect(requests.capture()!.current, isTrue);
+      expect(events.skip(beforeRemoval), isNot(contains(false)));
+
+      final discovery = PluginDiscovery(bridge);
+      final firstEpoch = await discovery.recommendationTags(
+        'fixture.recommendation',
+      );
+      await runtime.switchMode(WorkspaceMode.local);
+      await runtime.switchMode(WorkspaceMode.online);
+      final nextEpoch = await discovery.recommendationTags(
+        'fixture.recommendation',
+      );
+      expect(nextEpoch, isNot(same(firstEpoch)));
 
       requests.dispose();
       expect(fresh.current, false);

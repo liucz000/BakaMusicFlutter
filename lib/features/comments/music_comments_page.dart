@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/model/models.dart';
 import '../../data/model/music_comment.dart';
 import '../../rust/bridge.dart';
+import '../../services/workspace_application.dart';
+import '../../services/workspace_page_requests.dart';
 import '../../widgets/track_artwork.dart';
 import 'comment_images.dart';
 
@@ -16,8 +20,9 @@ typedef CommentLoader = Future<MusicCommentPage> Function(
 
 typedef _ReplyLoader = Future<MusicCommentPage> Function(
   String? cursor,
-  Map<String, dynamic> context,
-);
+  Map<String, dynamic> context, {
+  bool refresh,
+});
 
 class MusicCommentsPage extends StatefulWidget {
   const MusicCommentsPage({super.key, required this.track, this.loader});
@@ -41,8 +46,51 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
   int _generation = 0;
   final _scrollController = ScrollController();
 
-  CommentLoader get _loader =>
-      widget.loader ?? RustBridge.instance.getMusicComments;
+  WorkspacePageRequests? _requests;
+  final _visitedCursors = <String>{};
+
+  Future<MusicCommentPage> _readComments(
+    String? cursor,
+    MusicCommentSort sort, {
+    Map<String, dynamic>? replyContext,
+    CachePolicy cachePolicy = CachePolicy.preferCache,
+    int? generation,
+  }) async {
+    if (!mounted || (generation != null && generation != _generation)) {
+      throw StateError('comment_page_request_expired');
+    }
+    final request = _requests?.capture();
+    if (_requests != null && request == null) {
+      throw StateError('comment_page_request_expired');
+    }
+    final permit = await request?.permit();
+    if (!mounted ||
+        request?.current == false ||
+        (generation != null && generation != _generation)) {
+      throw StateError('comment_page_request_expired');
+    }
+    final result = widget.loader != null
+        ? await widget.loader!(
+            widget.track,
+            cursor,
+            sort,
+            replyContext: replyContext,
+          )
+        : await RustBridge.instance.getMusicComments(
+            widget.track,
+            cursor,
+            sort,
+            replyContext: replyContext,
+            workspacePermit: permit,
+            cachePolicy: cachePolicy,
+          );
+    if (!mounted ||
+        request?.current == false ||
+        (generation != null && generation != _generation)) {
+      throw StateError('comment_page_request_expired');
+    }
+    return result;
+  }
 
   @override
   void initState() {
@@ -51,22 +99,49 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
         widget.loader != null ||
         (RustBridge.isReady &&
             RustBridge.instance.canGetMusicComments(widget.track));
-    if (_supported) _load();
+    if (widget.loader == null && RustBridge.isReady) {
+      _requests = WorkspacePageRequests(
+        bridge: RustBridge.instance,
+        runtime: WorkspaceApplication.current?.runtime,
+        onChanged: _contextChanged,
+      );
+    }
+    if (_supported) unawaited(_load());
   }
 
-  Future<void> _load({bool refresh = false}) async {
+  void _contextChanged(bool active) {
+    _generation++;
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _cursor = null;
+      _end = false;
+      _error = null;
+      _retryRefresh = true;
+      _visitedCursors.clear();
+      _supported = RustBridge.instance.canGetMusicComments(widget.track);
+    });
+    if (active && _supported) unawaited(_load(refresh: true));
+  }
+
+  Future<void> _load({
+    bool refresh = false,
+    CachePolicy cachePolicy = CachePolicy.preferCache,
+  }) async {
     if (_loading || !_supported || (_end && !refresh)) return;
-    final generation = _generation;
+    final generation = refresh ? ++_generation : _generation;
     final sort = _sort;
+    final cursor = refresh ? null : _cursor;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final result = await _loader(
-        widget.track,
-        refresh ? null : _cursor,
+      final result = await _readComments(
+        cursor,
         sort,
+        cachePolicy: cachePolicy,
+        generation: generation,
       );
       if (!mounted || generation != _generation) return;
       setState(() {
@@ -74,12 +149,16 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
           _items.clear();
           _ids.clear();
           _cursor = null;
+          _visitedCursors.clear();
         }
+        if (cursor != null) _visitedCursors.add(cursor);
         for (final item in result.items) {
           if (item.id.isEmpty || _ids.add(item.id)) _items.add(item);
         }
         _cursor = result.nextCursor;
-        _end = result.isEnd;
+        _end =
+            result.isEnd ||
+            (_cursor != null && _visitedCursors.contains(_cursor));
       });
     } catch (error, stackTrace) {
       debugPrintStack(
@@ -112,6 +191,7 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
       _end = false;
       _error = null;
       _retryRefresh = false;
+      _visitedCursors.clear();
     });
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
     _load();
@@ -119,6 +199,8 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
 
   @override
   void dispose() {
+    _generation++;
+    _requests?.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -138,7 +220,7 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
             tooltip: tr("刷新评论"),
             onPressed: !_supported || _loading
                 ? null
-                : () => _load(refresh: true),
+                : () => _load(refresh: true, cachePolicy: CachePolicy.refresh),
             icon: const Icon(Icons.refresh_rounded),
           ),
         ],
@@ -152,7 +234,8 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 760),
                 child: RefreshIndicator(
-                  onRefresh: () => _load(refresh: true),
+                  onRefresh: () =>
+                      _load(refresh: true, cachePolicy: CachePolicy.refresh),
                   child: ListView.builder(
                     key: const PageStorageKey('music-comments-scroll'),
                     controller: _scrollController,
@@ -274,6 +357,7 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
                       }
                       if (index <= _items.length) {
                         final sort = _sort;
+                        final generation = _generation;
                         return _CommentTile(
                           key: PageStorageKey((
                             _generation,
@@ -281,12 +365,17 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
                             _items[index - 1].id,
                           )),
                           comment: _items[index - 1],
-                          replyLoader: (cursor, context) => _loader(
-                            widget.track,
-                            cursor,
-                            sort,
-                            replyContext: context,
-                          ),
+                          replyLoader:
+                              (cursor, context, {bool refresh = false}) =>
+                                  _readComments(
+                                    cursor,
+                                    sort,
+                                    replyContext: context,
+                                    generation: generation,
+                                    cachePolicy: refresh
+                                        ? CachePolicy.refresh
+                                        : CachePolicy.preferCache,
+                                  ),
                         );
                       }
                       return Padding(
@@ -321,8 +410,10 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
                                           .bodySmall,
                                     ),
                                     TextButton.icon(
-                                      onPressed: () =>
-                                          _load(refresh: _retryRefresh),
+                                      onPressed: () => _load(
+                                        refresh: _retryRefresh,
+                                        cachePolicy: CachePolicy.refresh,
+                                      ),
                                       icon: const Icon(Icons.refresh_rounded),
                                       label: Text(tr("重试")),
                                     ),
@@ -528,11 +619,12 @@ class _CommentRepliesState extends State<_CommentReplies>
   bool _loading = false;
   bool _end = false;
   bool _failed = false;
+  final _visitedCursors = <String>{};
 
   @override
   bool get wantKeepAlive => _loaded || _loading || _failed;
 
-  Future<void> _load() async {
+  Future<void> _load({bool refresh = false}) async {
     final context = widget.comment.replyContext;
     if (context == null || _loading || (_loaded && _end)) return;
     setState(() {
@@ -540,20 +632,25 @@ class _CommentRepliesState extends State<_CommentReplies>
       _failed = false;
     });
     updateKeepAlive();
+    final cursor = _loaded ? _cursor : null;
     try {
-      final page = await widget.loader(_loaded ? _cursor : null, context);
+      final page = await widget.loader(cursor, context, refresh: refresh);
       if (!mounted) return;
       setState(() {
         if (!_loaded) {
           _items.clear();
           _ids.clear();
+          _visitedCursors.clear();
         }
+        if (cursor != null) _visitedCursors.add(cursor);
         for (final reply in page.items) {
           if (reply.id.isEmpty || _ids.add(reply.id)) _items.add(reply);
         }
         _loaded = true;
         _cursor = page.nextCursor;
-        _end = page.isEnd;
+        _end =
+            page.isEnd ||
+            (_cursor != null && _visitedCursors.contains(_cursor));
       });
     } catch (error, stackTrace) {
       debugPrintStack(
@@ -627,7 +724,7 @@ class _CommentRepliesState extends State<_CommentReplies>
               const SizedBox(height: 12),
               Text(tr('回复加载失败'), style: text.bodySmall),
               TextButton.icon(
-                onPressed: _load,
+                onPressed: () => _load(refresh: true),
                 icon: const Icon(Icons.refresh_rounded),
                 label: Text(tr('重试')),
               ),

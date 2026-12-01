@@ -17,11 +17,11 @@ void main() {
         'metadata-lifetime.js',
         v2Fixture(
           id: 'test.metadata-lifetime',
-          capabilities: ['entities.get', 'auth.status', 'auth.logout'],
+          capabilities: ['entities.get', 'auth.status'],
           prelude: 'let calls=0,releases=[];',
           handlers: r"""
         entities:{get:async({entity:t})=>{calls++;await new Promise(r=>releases.push(r));return {...t,title:'Updated'}}},
-        auth:{status:()=>calls,logout:()=>{releases.splice(0).forEach(r=>r());return true}}
+        auth:{status:({release}={})=>{if(release)releases.splice(0).forEach(r=>r());return calls}}
       """,
         ),
       );
@@ -70,18 +70,25 @@ void main() {
       await waitForCalls(2);
       await bridge.callProviderCapability(
         'test.metadata-lifetime',
-        'auth.logout',
-        {},
+        'auth.status',
+        {'release': true},
       );
       expect((await current).title, 'Updated');
 
-      final detail = bridge.getMusicInfo(track);
+      // Ordinary consumers reuse a successful read; explicit refresh remains
+      // independently owned when playback moves to another selection.
+      expect((await bridge.getMusicInfo(track)).title, 'Updated');
+      await waitForCalls(2);
+      final detail = bridge.getMusicInfo(
+        track,
+        cachePolicy: CachePolicy.refresh,
+      );
       await waitForCalls(3);
       bridge.beginPlaybackRequest();
       await bridge.callProviderCapability(
         'test.metadata-lifetime',
-        'auth.logout',
-        {},
+        'auth.status',
+        {'release': true},
       );
       expect((await detail).title, 'Updated');
     },

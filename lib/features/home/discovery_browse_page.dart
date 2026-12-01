@@ -99,11 +99,13 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
   }
 
   void _catalogChanged() {
-    _session = null;
-    unawaited(_load(reset: true));
+    if (mounted) setState(() {});
   }
 
-  Future<void> _load({bool reset = false}) async {
+  Future<void> _load({
+    bool reset = false,
+    CachePolicy cachePolicy = CachePolicy.preferCache,
+  }) async {
     if (_busy && !reset) return;
     final request = _requests.capture();
     if (request == null) return;
@@ -126,7 +128,12 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
       }
       if (widget.charts) {
         final page = await _discovery
-            .chartPage(widget.providerId, cursor, workspacePermit: permit)
+            .chartPage(
+              widget.providerId,
+              cursor,
+              workspacePermit: permit,
+              cachePolicy: cachePolicy,
+            )
             .timeout(const Duration(seconds: 25));
         if (!mounted || !request.current || generation != _generation) return;
         setState(() {
@@ -151,10 +158,11 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
         });
       } else {
         final session =
-            _session ??
+            (reset ? null : _session) ??
             await _discovery.recommendationTags(
               widget.providerId,
               workspacePermit: permit,
+              cachePolicy: cachePolicy,
             );
         if (!mounted || !request.current || generation != _generation) return;
         final result = await _discovery
@@ -163,6 +171,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
               session.selected,
               cursor,
               workspacePermit: permit,
+              cachePolicy: cachePolicy,
             )
             .timeout(const Duration(seconds: 25));
         if (!mounted || !request.current || generation != _generation) return;
@@ -249,7 +258,8 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
           body: Stack(
             children: [
               RefreshIndicator(
-                onRefresh: () => _load(reset: true),
+                onRefresh: () =>
+                    _load(reset: true, cachePolicy: CachePolicy.refresh),
                 child: CustomScrollView(
                   key: const PageStorageKey('discovery-browser'),
                   controller: _scroll,
@@ -407,7 +417,10 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
                             if (_error != null) ...[
                               Text(_error!, textAlign: TextAlign.center),
                               TextButton(
-                                onPressed: () => _load(reset: _retryReset),
+                                onPressed: () => _load(
+                                  reset: _retryReset,
+                                  cachePolicy: CachePolicy.refresh,
+                                ),
                                 child: Text(tr('重试')),
                               ),
                             ] else if (!_busy &&

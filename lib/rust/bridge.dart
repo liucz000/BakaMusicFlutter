@@ -38,6 +38,9 @@ import '../plugins/phone_plugin_import.dart';
 
 part 'phone_plugin_import_bridge.dart';
 
+/// Read intent only. Rust owns expiry, sharing and publication across contexts.
+enum CachePolicy { preferCache, refresh }
+
 Future<String?> _pluginStorageRoot() async {
   try {
     return p.join(
@@ -887,9 +890,9 @@ class RustBridge {
         oldId,
         checkCurrent: () => _requirePluginPermit(permit),
       );
-      catalogRevision.value++;
     } finally {
       _mutating = false;
+      catalogRevision.value++;
     }
   }
 
@@ -1149,7 +1152,6 @@ class RustBridge {
       savedPreferences = prefs;
       checkCurrent?.call();
       _installed = persisted;
-      catalogRevision.value++;
     } catch (error) {
       try {
         if (checkCurrent != null && savedPreferences != null) {
@@ -1180,6 +1182,9 @@ class RustBridge {
       rethrow;
     } finally {
       _mutating = false;
+      // Both successful activation and rollback retire the old read context.
+      // Notify only after readers can use the settled registry again.
+      catalogRevision.value++;
     }
   }
 
@@ -1451,6 +1456,7 @@ class RustBridge {
       rethrow;
     } finally {
       _mutating = false;
+      catalogRevision.value++;
     }
   }
 
@@ -1605,6 +1611,8 @@ class RustBridge {
     String? cursor,
     MusicCommentSort sort, {
     Map<String, dynamic>? replyContext,
+    CachePolicy cachePolicy = CachePolicy.preferCache,
+    Map<String, dynamic>? workspacePermit,
   }) async {
     final result = await callProviderCapability(
       track.providerId,
@@ -1616,6 +1624,8 @@ class RustBridge {
         'sort': sort.name,
         if (replyContext != null) 'replyContext': replyContext,
       },
+      cachePolicy: cachePolicy,
+      workspacePermit: workspacePermit,
     ).timeout(const Duration(seconds: 30));
     final json = result as Map;
     return MusicCommentPage(
@@ -1687,13 +1697,15 @@ class RustBridge {
   }
 
   Future<(Track, List<TrackQualityChoice>)> qualityChoicesFor(
-    Track track,
-  ) async {
+    Track track, {
+    CachePolicy cachePolicy = CachePolicy.preferCache,
+  }) async {
     final allowed = supportedQualitiesFor(track);
     final result = await callEntry(track.providerId, '__qualityChoices', [
       track.toPluginJson(),
       allowed,
       resolverFor(track.providerId) != null,
+      {'cachePolicy': cachePolicy.name},
     ]).timeout(const Duration(seconds: 15));
     final json = result as Map<String, dynamic>;
     return (
@@ -1867,13 +1879,15 @@ class RustBridge {
     String query,
     String? cursor, {
     Map<String, dynamic>? workspacePermit,
+    CachePolicy cachePolicy = CachePolicy.preferCache,
   }) async {
-    final value = await callProviderCapability(providerId, 'search', {
-      'query': query,
-      'kind': 'music',
-      'cursor': cursor,
-      'limit': 30,
-    }, workspacePermit: workspacePermit);
+    final value = await callProviderCapability(
+      providerId,
+      'search',
+      {'query': query, 'kind': 'music', 'cursor': cursor, 'limit': 30},
+      workspacePermit: workspacePermit,
+      cachePolicy: cachePolicy,
+    );
     final result = Map<String, dynamic>.from(value as Map);
     return (
       (result['items'] as List)
@@ -1888,7 +1902,11 @@ class RustBridge {
     );
   }
 
-  Future<Track> getMusicInfo(Track track, {int? playbackToken}) async {
+  Future<Track> getMusicInfo(
+    Track track, {
+    int? playbackToken,
+    CachePolicy cachePolicy = CachePolicy.preferCache,
+  }) async {
     if (track.isLocal) return track;
     final plugin = pluginFor(track.providerId);
     if (plugin == null || !plugin.capabilities.contains('entities.get')) {
@@ -1899,9 +1917,16 @@ class RustBridge {
         plugin.id,
         playbackToken == null ? '__musicInfo' : '__playbackMusicInfo',
         playbackToken == null
-            ? [track.toPluginJson()]
+            ? [
+                track.toPluginJson(),
+                {'cachePolicy': cachePolicy.name},
+              ]
             : [
-                {'token': playbackToken, 'track': track.toPluginJson()},
+                {
+                  'token': playbackToken,
+                  'track': track.toPluginJson(),
+                  'cachePolicy': cachePolicy.name,
+                },
               ],
       );
       if (info is Map<String, dynamic>) {
@@ -2136,11 +2161,14 @@ class RustBridge {
     Track track, {
     bool useAssociatedSource = true,
     int? playbackToken,
+    CachePolicy cachePolicy = CachePolicy.preferCache,
   }) async {
     // Read afresh: sidecars can change without a media rescan or queue mutation.
     if (track.isLocal) return _getLocalLyric(track);
+    final contextRevision = _pluginContextRevision;
     final permit = await _capturePluginPermit();
     _requirePluginPermit(permit);
+    _requirePluginContext(contextRevision);
     if (useAssociatedSource) track = _associatedLyricTrack(track);
     final engine = _engineAddress;
     final platform = track.providerId;
@@ -2151,8 +2179,10 @@ class RustBridge {
       trackJson,
       permit,
       playbackToken,
+      cachePolicy.name,
     );
     _requirePluginPermit(permit);
+    _requirePluginContext(contextRevision);
     return result;
   }
 
@@ -2164,6 +2194,7 @@ class RustBridge {
     Map<String, dynamic> trackJson,
     Map<String, dynamic>? permit,
     int? playbackToken,
+    String cachePolicy,
   ) {
     return Isolate.run(() {
       final raw = _BakaFfi.instance.call(
@@ -2171,9 +2202,16 @@ class RustBridge {
         platform,
         playbackToken == null ? '__lyric' : '__playbackLyric',
         playbackToken == null
-            ? [trackJson]
+            ? [
+                trackJson,
+                {'cachePolicy': cachePolicy},
+              ]
             : [
-                {'token': playbackToken, 'track': trackJson},
+                {
+                  'token': playbackToken,
+                  'track': trackJson,
+                  'cachePolicy': cachePolicy,
+                },
               ],
         workspacePermit: permit,
       );
@@ -2209,6 +2247,7 @@ class RustBridge {
     String capability,
     Map<String, Object?> request, {
     Map<String, dynamic>? workspacePermit,
+    CachePolicy cachePolicy = CachePolicy.preferCache,
   }) {
     if (_mutating || _identityMigrating)
       throw StateError('provider_context_changed');
@@ -2221,9 +2260,36 @@ class RustBridge {
     if (provider == null ||
         (!provider.capabilities.contains(capability) && !boundMedia))
       throw UnsupportedError('Provider does not declare $capability');
+    if (_cachedReadCapabilities.contains(capability)) {
+      return callEntry(platform, '__remoteRead', [
+        {
+          'entry': capability,
+          'args': [request],
+          'cachePolicy': cachePolicy.name,
+        },
+      ], workspacePermit: workspacePermit);
+    }
     return callEntry(platform, capability, [
       request,
     ], workspacePermit: workspacePermit);
+  }
+
+  static const _cachedReadCapabilities = {
+    'search',
+    'entities.get',
+    'collections.members',
+    'discovery.daily',
+    'discovery.playlistTags',
+    'discovery.playlists',
+    'discovery.charts',
+    'discovery.hotSearch',
+    'comments.list',
+  };
+
+  void _requirePluginContext(int revision) {
+    if (revision != _pluginContextRevision) {
+      throw StateError('provider_context_changed');
+    }
   }
 
   /// Application operations and canonical capability envelopes share transport.
@@ -2233,12 +2299,14 @@ class RustBridge {
     List<Object?> args, {
     Map<String, dynamic>? workspacePermit,
   }) async {
+    final contextRevision = _pluginContextRevision;
     final permit = platform.isEmpty || entry == '__musicIdentity'
         ? null
         : workspacePermit == null
         ? await _capturePluginPermit()
         : Map<String, dynamic>.unmodifiable(workspacePermit);
     _requirePluginPermit(permit);
+    if (platform.isNotEmpty) _requirePluginContext(contextRevision);
     if (platform.isNotEmpty &&
         pluginFor(platform) == null &&
         !const {'__musicShare', '__musicIdentity'}.contains(entry))
@@ -2252,6 +2320,7 @@ class RustBridge {
       permit,
     );
     _requirePluginPermit(permit);
+    if (platform.isNotEmpty) _requirePluginContext(contextRevision);
     if (const {'auth.login', 'auth.callback', 'auth.logout'}.contains(entry)) {
       final state = result is Map ? result : const <String, Object?>{};
       final accepted =

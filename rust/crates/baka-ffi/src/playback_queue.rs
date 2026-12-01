@@ -158,6 +158,47 @@ impl Queue {
             .iter()
             .position(|candidate| same_identity(candidate, track))
     }
+    /// Adopt a fresh snapshot without changing order, selection or user overrides.
+    pub fn update_track(&mut self, incoming: &Value) -> Result<bool, String> {
+        let incoming = canonical_track(incoming)?;
+        let Some(index) = self.find_track(&incoming) else {
+            return Ok(false);
+        };
+        let previous = &self.tracks[index];
+        if *previous == incoming {
+            return Ok(false);
+        }
+        let mut updated = previous.clone();
+        super::quality_request::merge_metadata(&mut updated, incoming.clone());
+        for field in ["qualities", "source"] {
+            if previous.get(field).is_none() && incoming.get(field).is_none() {
+                updated.as_object_mut().unwrap().remove(field);
+            }
+        }
+        if let Some(cover) = self
+            .artwork_overrides
+            .iter()
+            .find(|v| same_identity(v, &updated))
+        {
+            let original = incoming
+                .get("_bakaOriginalArtwork")
+                .or_else(|| {
+                    incoming
+                        .get("artwork")
+                        .filter(|value| **value != cover["artwork"])
+                })
+                .cloned()
+                .or_else(|| previous.get("_bakaOriginalArtwork").cloned())
+                .unwrap_or(Value::Null);
+            updated["_bakaOriginalArtwork"] = original;
+            updated["artwork"] = cover["artwork"].clone();
+        }
+        if updated == *previous {
+            return Ok(false);
+        }
+        Arc::make_mut(&mut self.tracks)[index] = updated;
+        Ok(true)
+    }
     fn lyric_offset(&self, provider_id: &Value, id: &Value) -> i64 {
         self.lyric_offsets
             .iter()
@@ -261,6 +302,12 @@ impl Queue {
             .ok_or("missing queue command name")?
         {
             "snapshot" => {}
+            "updateTrack" => {
+                let changed = self.update_track(&input["track"])?;
+                let mut state = self.snapshot("none", changed);
+                state["trackUpdated"] = json!(changed);
+                return Ok(state);
+            }
             "migrateProviderIdentities" => {
                 let aliases = provider_aliases(input)?;
                 let changed = self.migrate_provider_identities(aliases);

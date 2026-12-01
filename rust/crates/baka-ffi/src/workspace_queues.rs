@@ -423,11 +423,21 @@ impl Queues {
                 let track = &input["track"];
                 super::playback_queue::canonical_track(track)?;
                 let found = self.active.find_track(track);
-                let result = self.active.command(&if let Some(index) = found {
+                let changed = if found.is_some() {
+                    self.active.update_track(track)?
+                } else {
+                    false
+                };
+                let mut result = self.active.command(&if let Some(index) = found {
                     json!({"command":"play","index":index})
                 } else {
                     json!({"command":"appendPlay","track":track})
                 })?;
+                if changed {
+                    let action = result["action"].clone();
+                    result = self.active.command(&json!({"command":"snapshot"}))?;
+                    result["action"] = action;
+                }
                 self.legacy_checkpoint = Checkpoint::default();
                 return Ok(result);
             }
@@ -456,13 +466,14 @@ impl Queues {
                 }
                 lane
             }
-            "appendPlay" | "insert" | "selectTrack" => track_lane(&input["track"])?,
+            "appendPlay" | "insert" | "selectTrack" | "updateTrack" => track_lane(&input["track"])?,
             "move" | "remove" | "clear" if input.get("workspace").is_some() => {
                 Lane::parse(&input["workspace"])?
             }
             _ => owner,
         };
-        let inactive_edit = lane != owner && matches!(name, "insert" | "move" | "remove" | "clear");
+        let inactive_edit =
+            lane != owner && matches!(name, "insert" | "move" | "remove" | "clear" | "updateTrack");
         let read_only = matches!(name, "snapshot" | "lyricOffsetGet" | "lyricSourceGet");
         if read_only {
             if name == "snapshot" {
@@ -530,11 +541,22 @@ impl Queues {
         } else if name == "selectTrack" {
             let track = &input["track"];
             let found = queue.find_track(track);
-            queue.command(&if let Some(index) = found {
+            let changed = if found.is_some() {
+                queue.update_track(track)?
+            } else {
+                false
+            };
+            let mut state = queue.command(&if let Some(index) = found {
                 json!({"command":"play","index":index})
             } else {
                 json!({"command":"appendPlay","track":track})
-            })?
+            })?;
+            if changed {
+                let action = state["action"].clone();
+                state = queue.command(&json!({"command":"snapshot"}))?;
+                state["action"] = action;
+            }
+            state
         } else {
             queue.command(input)?
         };

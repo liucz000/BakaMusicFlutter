@@ -48,7 +48,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int _dailyGeneration = 0;
   DailyRecommendations? _daily;
   String? _dailyPlatform;
-  int? _dailyCatalogRevision;
+  int? _dailyContextRevision;
   bool _dailyLoading = false;
   Timer? _dailyTimer;
   bool _restored = false;
@@ -92,14 +92,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
     if (active) {
       if (_restored) {
-        _pluginsChanged();
+        _pluginsChanged(reload: true);
       } else {
         unawaited(_restorePlatform());
       }
     }
   }
 
-  void _pluginsChanged({WorkspacePageRequest? request}) {
+  void _pluginsChanged({WorkspacePageRequest? request, bool reload = false}) {
+    final previous = _platform;
     if (!_restored || !_requests.active) return;
     final preferred = _bridge.pluginFor(_preferredPluginId ?? '')?.id;
     if (preferred != null && _bridge.platforms.contains(preferred)) {
@@ -117,7 +118,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           _bridge.platforms.firstOrNull ??
           '';
     }
-    unawaited(_load(request: request));
+    if (reload || previous != _platform || request != null) {
+      unawaited(_load(request: request));
+    } else if (mounted) {
+      setState(() {});
+    }
   }
 
   Future<void> _restorePlatform() async {
@@ -151,7 +156,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _load({WorkspacePageRequest? request}) async {
+  Future<void> _load({
+    WorkspacePageRequest? request,
+    CachePolicy cachePolicy = CachePolicy.preferCache,
+  }) async {
     request ??= _requests.capture();
     if (request == null || !request.current) return;
     final operation = request;
@@ -160,25 +168,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final platform = _platform;
     setState(() {
       _loading = platform.isNotEmpty;
-      _sheets = [];
-      _charts = [];
-      _chartGroups = [];
-      _session = null;
-      _sheetEnd = false;
+      if (cachePolicy != CachePolicy.refresh) {
+        _sheets = [];
+        _charts = [];
+        _chartGroups = [];
+        _session = null;
+        _sheetEnd = false;
+      }
       _categoryLoading = false;
       _sheetError = null;
       _chartError = null;
     });
     if (platform.isEmpty) return;
-    unawaited(_loadDaily(request: operation));
+    unawaited(_loadDaily(request: operation, cachePolicy: cachePolicy));
     Future<void> section(bool charts) async {
       try {
         final permit = await operation.permit();
         if (!mounted || !operation.current || gen != _generation) return;
         List<MusicEntity> result;
+        RecommendationSession? resultSession;
         if (charts) {
           final groups = await _discovery
-              .chartGroups(platform, workspacePermit: permit)
+              .chartGroups(
+                platform,
+                workspacePermit: permit,
+                cachePolicy: cachePolicy,
+              )
               .timeout(const Duration(seconds: 25));
           if (!mounted || !operation.current || gen != _generation) return;
           _chartGroups = groups;
@@ -194,6 +209,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           final session = await _discovery.recommendationTags(
             platform,
             workspacePermit: permit,
+            cachePolicy: cachePolicy,
           );
           if (!mounted ||
               !operation.current ||
@@ -201,13 +217,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               sheetRevision != _sheetRevision) {
             return;
           }
-          setState(() => _session = session);
+          resultSession = session;
+          if (cachePolicy != CachePolicy.refresh || _session == null) {
+            setState(() => _session = session);
+          }
           final page = await _discovery
               .recommendationPage(
                 platform,
                 session.selected,
                 null,
                 workspacePermit: permit,
+                cachePolicy: cachePolicy,
               )
               .timeout(const Duration(seconds: 25));
           if (!mounted ||
@@ -231,6 +251,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             if (charts) {
               _charts = result;
             } else {
+              _session = resultSession;
               _sheets = result;
             }
           });
@@ -271,14 +292,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _loadDaily({WorkspacePageRequest? request}) async {
+  Future<void> _loadDaily({
+    WorkspacePageRequest? request,
+    CachePolicy cachePolicy = CachePolicy.preferCache,
+  }) async {
     request ??= _requests.capture();
     if (request == null || !request.current) return;
     final operation = request, platform = _platform;
     final generation = ++_dailyGeneration;
-    final catalogRevision = _bridge.catalogRevision.value;
+    final contextRevision = _bridge.pluginContextRevision;
     final sameAccount =
-        _dailyPlatform == platform && _dailyCatalogRevision == catalogRevision;
+        _dailyPlatform == platform && _dailyContextRevision == contextRevision;
     var retry = false;
     _dailyTimer?.cancel();
     if (!_discovery.supports(platform, 'discovery.daily')) {
@@ -293,7 +317,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     setState(() {
       if (!sameAccount) _daily = null;
       _dailyPlatform = platform;
-      _dailyCatalogRevision = catalogRevision;
+      _dailyContextRevision = contextRevision;
       _dailyLoading = true;
     });
     try {
@@ -302,7 +326,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         return;
       }
       final result = await _discovery
-          .dailyRecommendations(platform, workspacePermit: permit)
+          .dailyRecommendations(
+            platform,
+            workspacePermit: permit,
+            cachePolicy: cachePolicy,
+          )
           .timeout(const Duration(seconds: 45));
       if (!mounted || !operation.current || generation != _dailyGeneration) {
         return;
@@ -328,7 +356,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               ? remaining
               : const Duration(minutes: 1);
           _dailyTimer = Timer(delay + const Duration(seconds: 1), () {
-            if (mounted && _requests.active) unawaited(_loadDaily());
+            if (mounted && _requests.active) {
+              unawaited(_loadDaily(cachePolicy: CachePolicy.refresh));
+            }
           });
         }
       }
@@ -364,7 +394,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         return;
       }
       final result = await _discovery
-          .recommendationPage(platform, tag, null, workspacePermit: permit)
+          .recommendationPage(
+            platform,
+            tag,
+            null,
+            workspacePermit: permit,
+            cachePolicy: force ? CachePolicy.refresh : CachePolicy.preferCache,
+          )
           .timeout(const Duration(seconds: 25));
       if (!mounted ||
           !request.current ||
@@ -558,7 +594,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               : tr("这个插件尚未开放此栏目"),
         ),
         if (error != null)
-          TextButton(onPressed: _load, child: Text(tr("重新加载"))),
+          TextButton(
+            onPressed: () => _load(cachePolicy: CachePolicy.refresh),
+            child: Text(tr("重新加载")),
+          ),
       ],
     ),
   );
@@ -587,7 +626,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _resizeCarousel(artworkSize + 14);
     return MiuixPullToRefresh(
       isRefreshing: _loading,
-      onRefresh: () => unawaited(_load()),
+      onRefresh: () => unawaited(_load(cachePolicy: CachePolicy.refresh)),
       // The shell already owns app-bar scrolling; only share its content inset.
       contentPadding: widget.padding,
       refreshTexts: [tr('下拉刷新'), tr('松开刷新'), tr('正在刷新'), tr('刷新结束')],

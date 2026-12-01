@@ -182,6 +182,40 @@ void main() {
     probes.dispose();
   });
 
+  testWidgets('retry forwards fresh intent without releasing timed-out reads', (
+    tester,
+  ) async {
+    final held = <Completer<LyricText>>[];
+    var ordinary = 0, fresh = 0;
+    final probes = LyricSearchProbes(
+      (_) {
+        ordinary++;
+        final result = Completer<LyricText>();
+        held.add(result);
+        return result.future;
+      },
+      refresh: (_) async {
+        fresh++;
+        return lyrics();
+      },
+    );
+    addTearDown(probes.dispose);
+    final pending = List.generate(3, candidate).map(probes.load).toList();
+    await tester.pump(const Duration(seconds: 30));
+    expect(await Future.wait(pending), everyElement(isNull));
+    final retry = probes.load(candidate(0), retry: true);
+    await tester.pump();
+    expect(ordinary, 3);
+    expect(fresh, 0);
+    held.first.complete(lyrics(word: false));
+    await tester.pump();
+    expect(await retry, isA<LyricText>());
+    expect(fresh, 1);
+    held[1].complete(lyrics());
+    held[2].complete(lyrics());
+    await tester.pump();
+  });
+
   for (final brightness in Brightness.values) {
     for (final width in [320.0, 900.0]) {
       testWidgets('features wrap at $width in $brightness with large text', (

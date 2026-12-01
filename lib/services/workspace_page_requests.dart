@@ -13,6 +13,8 @@ class WorkspacePageRequests {
   }) {
     _active = active;
     _epoch = runtime?.policy.snapshot?.epoch;
+    _contextRevision = bridge.pluginContextRevision;
+    bridge.catalogRevision.addListener(_changed);
     runtime?.addListener(_changed);
     runtime?.policy.addListener(_changed);
   }
@@ -23,9 +25,11 @@ class WorkspacePageRequests {
   bool _disposed = false;
   late bool _active;
   String? _epoch;
+  late int _contextRevision;
 
   bool get active =>
       !_disposed &&
+      !bridge.pluginMutationInProgress &&
       (runtime == null ||
           (runtime!.operational &&
               runtime!.mode == WorkspaceMode.online &&
@@ -33,7 +37,13 @@ class WorkspacePageRequests {
 
   void _changed() {
     final next = active, epoch = runtime?.policy.snapshot?.epoch;
-    if (next == _active && epoch == _epoch) return;
+    final contextRevision = bridge.pluginContextRevision;
+    if (next == _active &&
+        epoch == _epoch &&
+        contextRevision == _contextRevision) {
+      return;
+    }
+    _contextRevision = contextRevision;
     _active = next;
     _epoch = epoch;
     _generation++;
@@ -41,7 +51,8 @@ class WorkspacePageRequests {
   }
 
   /// Local database reads/presentation use needsPlugin:false to retain only
-  /// the lifecycle boundary; actual plugin calls must retain the native permit.
+  /// the lifecycle/context boundary without native network admission; plugin
+  /// calls must also retain the native permit.
   WorkspacePageRequest? capture({bool needsPlugin = true}) {
     if (!active) return null;
     return WorkspacePageRequest._(
@@ -54,6 +65,7 @@ class WorkspacePageRequests {
   void dispose() {
     _disposed = true;
     _generation++;
+    bridge.catalogRevision.removeListener(_changed);
     runtime?.removeListener(_changed);
     runtime?.policy.removeListener(_changed);
   }
@@ -76,7 +88,10 @@ class WorkspacePageRequest {
     ({Map<String, dynamic>? token, Object? error, StackTrace? stack})
   >
   _result;
-  bool get current => _owner.active && _generation == _owner._generation;
+  bool get current =>
+      _owner.active &&
+      _generation == _owner._generation &&
+      _owner._contextRevision == _owner.bridge.pluginContextRevision;
 
   Future<Map<String, dynamic>?> permit() async {
     final result = await _result;

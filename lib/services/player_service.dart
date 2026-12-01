@@ -1572,16 +1572,7 @@ class PlayerService {
         (result['track'] as Map).cast<String, dynamic>(),
         providerId: pluginId,
       );
-      final existing = _queue.indexWhere(
-        (t) => t.providerId == pluginId && t.id == track.id,
-      );
-      if (workspaceQueues) {
-        _queueCommand('selectTrack', {'track': _nativeTrack(track)});
-      } else if (existing >= 0) {
-        _queueCommand('play', {'index': existing});
-      } else {
-        _queueCommand('selectTrack', {'track': _nativeTrack(track)});
-      }
+      _queueCommand('selectTrack', {'track': _nativeTrack(track)});
       // Carry pause/resume intent through the ID lookup into source resolution.
       final playback = _playCurrent(autoPlay: _desiredPlaying);
       token = _playToken;
@@ -1791,23 +1782,35 @@ class PlayerService {
     );
   }
 
-  Future<void> switchQuality(String quality) async {
+  Future<void> switchQuality(
+    String quality, {
+    Track? track,
+    int? expectedPlaybackToken,
+  }) async {
     if (!QualityResolver.qualityChoices.containsKey(quality)) {
       throw ArgumentError.value(quality, 'quality');
     }
-    final track = currentTrack.value;
+    final current = currentTrack.value;
     final position = this.position;
     final wasPlaying = isPlaying;
-    if (track == null ||
-        track.isLocal ||
-        currentTrack.value != track ||
+    if (current == null ||
+        current.isLocal ||
+        (track != null &&
+            (track.providerId != current.providerId ||
+                track.id != current.id)) ||
+        (expectedPlaybackToken != null &&
+            expectedPlaybackToken != lyricPlaybackToken) ||
         _queueIndex < 0) {
       return;
+    }
+    if (track != null) {
+      _queueCommand('updateTrack', {'track': _nativeTrack(track)});
     }
     await _playCurrent(
       seekTo: position,
       autoPlay: wasPlaying,
       preferredQuality: quality,
+      freshSource: true,
     );
   }
 
@@ -1870,6 +1873,7 @@ class PlayerService {
     bool autoPlay = true,
     String? preferredQuality,
     bool reconnectLive = false,
+    bool freshSource = false,
   }) async {
     if (SleepTimerService.instance.busy) return;
     _liveReconnectTimer?.cancel();
@@ -1919,7 +1923,7 @@ class PlayerService {
         track,
         preferred: preferredQuality,
         token: nativeToken,
-        fresh: fresh || reconnectLive,
+        fresh: fresh || freshSource || reconnectLive,
         fallback: !reconnectLive,
         softwareFlac:
             !kIsWeb &&
@@ -1954,16 +1958,35 @@ class PlayerService {
       handler.audioInfo.value = const {};
       var displayTrack = track;
       var sourceLoaded = false;
+      var presentationEnriched = false;
+      void applyMetadata(Track info) {
+        if (token != _playToken ||
+            info.providerId != track.providerId ||
+            info.id != track.id) {
+          return;
+        }
+        _queueCommand('updateTrack', {'track': _nativeTrack(info)});
+        displayTrack = _queue[_queueIndex];
+        currentTrack.value = displayTrack;
+        if (sourceLoaded) handler.updateTrackMetadata(displayTrack);
+        unawaited(_persist());
+      }
+
       // This updates presentation only; source resolution always uses `track`.
       if (!track.isLocal) {
         unawaited(
           RustBridge.instance
-              .getMusicInfo(track, playbackToken: nativeToken)
+              .getMusicInfo(
+                track,
+                playbackToken: nativeToken,
+                cachePolicy: freshSource || reconnectLive
+                    ? CachePolicy.refresh
+                    : CachePolicy.preferCache,
+              )
               .then((info) {
-                if (token != _playToken) return;
-                displayTrack = info;
-                currentTrack.value = info;
-                if (sourceLoaded) handler.updateTrackMetadata(info);
+                if (identical(info, track)) return;
+                presentationEnriched = true;
+                applyMetadata(info);
               })
               .catchError((Object _) {}),
         );
@@ -1974,6 +1997,8 @@ class PlayerService {
         displayTrack = resolved.resolvedTrack;
         currentTrack.value = displayTrack;
         localArtworkPending.value = false;
+      } else if (!presentationEnriched) {
+        applyMetadata(resolved.resolvedTrack);
       }
       playbackError.value = null;
       _finishListeningSession();
@@ -2049,12 +2074,8 @@ class PlayerService {
       // 历史是旁路能力：本地库写失败时，已经开始的音频不能被标成播放失败。
       try {
         await Future.wait([
-          LibraryService.instance.recordPlayed(
-            track.isLocal ? displayTrack : track,
-          ),
-          LibraryService.instance.recordPlayStarted(
-            track.isLocal ? displayTrack : track,
-          ),
+          LibraryService.instance.recordPlayed(displayTrack),
+          LibraryService.instance.recordPlayStarted(displayTrack),
         ]);
       } catch (_) {}
       await _persist();

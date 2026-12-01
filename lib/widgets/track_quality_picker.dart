@@ -22,6 +22,10 @@ Future<(Track, String)?> showTrackQualityPicker(
     selected: selected,
     playbackDetails: playbackDetails,
     load: () => RustBridge.instance.qualityChoicesFor(track),
+    refresh: () => RustBridge.instance.qualityChoicesFor(
+      track,
+      cachePolicy: CachePolicy.refresh,
+    ),
   ),
 );
 
@@ -86,6 +90,7 @@ class TrackQualityPicker extends StatefulWidget {
     super.key,
     required this.title,
     required this.load,
+    this.refresh,
     this.selected,
     this.playbackDetails,
   });
@@ -93,16 +98,36 @@ class TrackQualityPicker extends StatefulWidget {
   final String? selected;
   final Widget? playbackDetails;
   final Future<(Track, List<TrackQualityChoice>)> Function() load;
+  final Future<(Track, List<TrackQualityChoice>)> Function()? refresh;
   @override
   State<TrackQualityPicker> createState() => _TrackQualityPickerState();
 }
 
 class _TrackQualityPickerState extends State<TrackQualityPicker> {
   late Future<(Track, List<TrackQualityChoice>)> _future;
+  (Track, List<TrackQualityChoice>)? _lastResult;
+  int _generation = 0;
   @override
   void initState() {
     super.initState();
-    _future = widget.load();
+    _future = _load();
+  }
+
+  Future<(Track, List<TrackQualityChoice>)> _load({
+    bool refresh = false,
+  }) async {
+    final generation = ++_generation;
+    final result = await (refresh
+        ? widget.refresh ?? widget.load
+        : widget.load)();
+    if (mounted && generation == _generation) _lastResult = result;
+    return result;
+  }
+
+  void _refresh() {
+    setState(() {
+      _future = _load(refresh: true);
+    });
   }
 
   @override
@@ -124,6 +149,12 @@ class _TrackQualityPickerState extends State<TrackQualityPicker> {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
+                  if (widget.refresh != null)
+                    IconButton(
+                      tooltip: tr('刷新'),
+                      onPressed: _refresh,
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
                   if (widget.playbackDetails != null)
                     IconButton.filledTonal(
                       tooltip: tr('播放详情'),
@@ -139,30 +170,27 @@ class _TrackQualityPickerState extends State<TrackQualityPicker> {
             FutureBuilder<(Track, List<TrackQualityChoice>)>(
               future: _future,
               builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
+                final result = snapshot.data ?? _lastResult;
+                if (snapshot.connectionState != ConnectionState.done &&
+                    result == null) {
                   return Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(tr('正在获取音质与大小…')),
                   );
                 }
-                if (snapshot.hasError) {
+                if (snapshot.hasError && result == null) {
                   return Padding(
                     padding: const EdgeInsets.all(24),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(tr('音质信息获取失败')),
-                        TextButton(
-                          onPressed: () => setState(() {
-                            _future = widget.load();
-                          }),
-                          child: Text(tr('重试')),
-                        ),
+                        TextButton(onPressed: _refresh, child: Text(tr('重试'))),
                       ],
                     ),
                   );
                 }
-                final (track, choices) = snapshot.data!;
+                final (track, choices) = result!;
                 if (choices.isEmpty) {
                   return Padding(
                     padding: const EdgeInsets.all(24),
@@ -175,6 +203,10 @@ class _TrackQualityPickerState extends State<TrackQualityPicker> {
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
                   child: Column(
                     children: [
+                      if (snapshot.connectionState != ConnectionState.done)
+                        const LinearProgressIndicator(),
+                      if (snapshot.hasError)
+                        TextButton(onPressed: _refresh, child: Text(tr('重试'))),
                       for (final choice in choices) _choice(track, choice),
                     ],
                   ),

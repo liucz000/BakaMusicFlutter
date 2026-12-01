@@ -506,7 +506,10 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     if (track != null) unawaited(_loadLyric(track));
   }
 
-  Future<void> _loadLyric(Track track) async {
+  Future<void> _loadLyric(
+    Track track, {
+    CachePolicy cachePolicy = CachePolicy.preferCache,
+  }) async {
     final request = ++_lyricRequest;
     setState(() {
       _loadingLyric = true;
@@ -516,6 +519,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       final text = await RustBridge.instance.getLyric(
         track,
         playbackToken: _player.lyricPlaybackToken,
+        cachePolicy: cachePolicy,
       );
       if (!mounted || request != _lyricRequest) return;
       final lines =
@@ -632,7 +636,9 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                 openPlayerQueue(context, localWorkspace: widget.localWorkspace),
             onExit: () => Navigator.of(context).maybePop(),
             onRetryLyrics: () {
-              if (track != null) unawaited(_loadLyric(track));
+              if (track != null) {
+                unawaited(_loadLyric(track, cachePolicy: CachePolicy.refresh));
+              }
             },
           ),
         ),
@@ -1169,6 +1175,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             ? null
             : () async {
                 final track = _player.currentTrack.value!;
+                final playbackToken = _player.lyricPlaybackToken;
                 if (track.isLocal) {
                   await showLocalTrackQualityDetails(context, track);
                   return;
@@ -1185,11 +1192,15 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                 );
                 if (choice == null ||
                     !context.mounted ||
-                    _player.currentTrack.value != track) {
+                    _player.lyricPlaybackToken != playbackToken) {
                   return;
                 }
                 try {
-                  await _player.switchQuality(choice.$2);
+                  await _player.switchQuality(
+                    choice.$2,
+                    track: choice.$1,
+                    expectedPlaybackToken: playbackToken,
+                  );
                   if (!context.mounted) return;
                   final error = _player.playbackError.value;
                   if (error != null) {

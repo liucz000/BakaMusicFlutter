@@ -83,7 +83,7 @@ class _CollectionPageState extends State<CollectionPage> {
   int _alphabeticRequest = 0;
   final _keys = <(String, Object?)>{};
   bool _loading = false, _end = false, _search = false;
-  int _page = 0, _generation = 0;
+  int _generation = 0;
   String? _error;
   String _sort = 'default';
   bool _sortSelected = false;
@@ -113,8 +113,11 @@ class _CollectionPageState extends State<CollectionPage> {
   double _songOffset = 0, _albumOffset = 0;
   WorkspacePageRequests? _requests;
   ValueListenable<int>? _catalogRevision;
-  bool _initialized = false, _resumeTracks = false, _resumeAlbums = false;
+  bool _initialized = false;
   bool _artistDetailsLoaded = false, _artistDetailsLoading = false;
+  int _artistDetailsGeneration = 0;
+  bool _tracksResetPending = false, _albumsResetPending = false;
+  final _visitedCursors = <String>{}, _visitedAlbumCursors = <String>{};
 
   void _mergePageEntity(MusicEntity updated) {
     // Page adapters retain the original request fields. Merge only enrichment,
@@ -126,24 +129,38 @@ class _CollectionPageState extends State<CollectionPage> {
     });
   }
 
-  Future<void> _loadArtistDetails() async {
+  Future<void> _loadArtistDetails({
+    CachePolicy cachePolicy = CachePolicy.preferCache,
+  }) async {
     if (widget.localLoader != null ||
         _entity.kind != SearchKind.artist ||
         !PluginDiscovery(RustBridge.instance)
             .supports(_entity.providerId, 'entities.get') ||
-        _artistDetailsLoaded ||
-        _artistDetailsLoading) {
+        (cachePolicy != CachePolicy.refresh &&
+            (_artistDetailsLoaded || _artistDetailsLoading))) {
       return;
     }
     final request = _requests?.capture();
     if (_requests != null && request == null) return;
+    final generation = ++_artistDetailsGeneration;
     _artistDetailsLoading = true;
     try {
       final permit = await request?.permit();
-      if (!mounted || request?.current == false) return;
-      final updated = await PluginDiscovery(RustBridge.instance)
-          .artistDetails(_requestEntity, workspacePermit: permit);
-      if (!mounted || request?.current == false) return;
+      if (!mounted ||
+          request?.current == false ||
+          generation != _artistDetailsGeneration) {
+        return;
+      }
+      final updated = await PluginDiscovery(RustBridge.instance).artistDetails(
+        _requestEntity,
+        workspacePermit: permit,
+        cachePolicy: cachePolicy,
+      );
+      if (!mounted ||
+          request?.current == false ||
+          generation != _artistDetailsGeneration) {
+        return;
+      }
       setState(() {
         _mergePageEntity(updated);
         _artistDetailsLoaded = true;
@@ -151,56 +168,67 @@ class _CollectionPageState extends State<CollectionPage> {
     } catch (_) {
       // The seed and independently loaded collection remain usable offline.
     } finally {
-      _artistDetailsLoading = false;
-      if (mounted && request?.current == false && _requests?.active == true) {
-        unawaited(_loadArtistDetails());
-      }
+      if (generation == _artistDetailsGeneration) _artistDetailsLoading = false;
     }
   }
 
-  Future<void> _loadAlbums({bool reset = false}) async {
+  Future<void> _loadAlbums({
+    bool reset = false,
+    CachePolicy cachePolicy = CachePolicy.preferCache,
+  }) async {
     if (_albumsLoading && !reset) return;
     final request = _requests?.capture();
     if (_requests != null && request == null) return;
     final generation = reset ? ++_albumGeneration : _albumGeneration;
+    if (reset) _albumsResetPending = true;
+    final replace = _albumsResetPending;
+    final cursor = replace ? null : _albumCursor;
     setState(() {
       _albumsLoading = true;
       _albumError = null;
-      if (reset) {
-        _albumPage = 0;
-        _albumCursor = null;
-        _albumsEnd = false;
-        _albums.clear();
-        _albumKeys.clear();
-      }
     });
     try {
-      final entity = _requestEntity, cursor = _albumCursor;
       final permit = await request?.permit();
       if (!mounted ||
           request?.current == false ||
           generation != _albumGeneration) {
         return;
       }
-      final (items, end, updated, nextCursor) = await PluginDiscovery(
-        RustBridge.instance,
-      ).artistAlbums(entity, cursor, workspacePermit: permit);
+      final (
+        items,
+        end,
+        updated,
+        nextCursor,
+      ) = await PluginDiscovery(RustBridge.instance).artistAlbums(
+        _requestEntity,
+        cursor,
+        workspacePermit: permit,
+        cachePolicy: cachePolicy,
+      );
       if (!mounted ||
           request?.current == false ||
           generation != _albumGeneration) {
         return;
       }
+      if (replace) {
+        _albumPage = 0;
+        _albums.clear();
+        _albumKeys.clear();
+        _visitedAlbumCursors.clear();
+        _albumsResetPending = false;
+      }
+      if (cursor != null) _visitedAlbumCursors.add(cursor);
       for (final item in items) {
-        if (item.id == null || _albumKeys.add(item.id)) {
-          _albums.add(item);
-        }
+        if (item.id == null || _albumKeys.add(item.id)) _albums.add(item);
       }
       _albumPage++;
       _albumCursor = nextCursor;
       _mergePageEntity(updated);
       if (updated.albumCount != null) _albumCount = updated.albumCount;
       _songCount ??= updated.artistSongCount;
-      _albumsEnd = end;
+      _albumsEnd =
+          end ||
+          (nextCursor != null && _visitedAlbumCursors.contains(nextCursor));
     } catch (e) {
       if (mounted &&
           request?.current != false &&
@@ -214,6 +242,18 @@ class _CollectionPageState extends State<CollectionPage> {
         setState(() => _albumsLoading = false);
       }
     }
+  }
+
+  Future<void> _refresh() async {
+    if (widget.localLoader != null) return _load(reset: true);
+    _artistDetailsLoaded = false;
+    await Future.wait([
+      _load(reset: true, cachePolicy: CachePolicy.refresh),
+      if (_entity.kind == SearchKind.artist) ...[
+        _loadAlbums(reset: true, cachePolicy: CachePolicy.refresh),
+        _loadArtistDetails(cachePolicy: CachePolicy.refresh),
+      ],
+    ]);
   }
 
   void _selectAlbums(bool albums) {
@@ -305,15 +345,23 @@ class _CollectionPageState extends State<CollectionPage> {
   }
 
   void _workspaceChanged(bool active) {
-    if (_loading) _resumeTracks = true;
-    if (_albumsLoading) _resumeAlbums = true;
     _generation++;
     _albumGeneration++;
+    _artistDetailsGeneration++;
     _debounce?.cancel();
+    _artistDetailsLoaded = false;
+    _artistDetailsLoading = false;
+    _tracksResetPending = true;
+    _albumsResetPending = true;
     if (!mounted) return;
     setState(() {
       _loading = false;
       _albumsLoading = false;
+      _albumPage = 0;
+      _cursor = null;
+      _albumCursor = null;
+      _end = false;
+      _albumsEnd = false;
       _reindex();
     });
     if (!active) return;
@@ -321,13 +369,9 @@ class _CollectionPageState extends State<CollectionPage> {
     if (!_initialized) {
       unawaited(_initialize());
     } else {
-      if (_resumeTracks || _page == 0) unawaited(_load());
-      if (_resumeAlbums || (_showAlbums && _albumPage == 0)) {
-        unawaited(_loadAlbums());
-      }
+      unawaited(_load());
+      if (_showAlbums) unawaited(_loadAlbums());
     }
-    _resumeTracks = false;
-    _resumeAlbums = false;
   }
 
   Future<void> _initialize() async {
@@ -460,25 +504,22 @@ class _CollectionPageState extends State<CollectionPage> {
 
   Future<void> _load({
     bool reset = false,
+    CachePolicy cachePolicy = CachePolicy.preferCache,
     WorkspacePageRequest? request,
   }) async {
     if (_loading && !reset) return;
     request ??= _requests?.capture();
     if (_requests != null && (request == null || !request.current)) return;
     final generation = reset ? ++_generation : _generation;
+    if (reset) _tracksResetPending = true;
+    final replace = _tracksResetPending;
+    final cursor = replace ? null : _cursor;
     setState(() {
       _loading = true;
       _error = null;
-      if (reset) {
+      if (replace) {
         _alphabeticRequest++;
         _ordering = false;
-        _page = 0;
-        _cursor = null;
-        _end = false;
-        _tracks.clear();
-        _customTracks = null;
-        _keys.clear();
-        _visible = [];
       }
     });
     try {
@@ -488,15 +529,19 @@ class _CollectionPageState extends State<CollectionPage> {
         items = await widget.localLoader!();
         end = true;
       } else {
-        final entity = _requestEntity, cursor = _cursor;
+        final entity = _requestEntity;
         final permit = await request?.permit();
         if (!mounted ||
             request?.current == false ||
             generation != _generation) {
           return;
         }
-        final result = await PluginDiscovery(RustBridge.instance)
-            .collection(entity, cursor, workspacePermit: permit);
+        final result = await PluginDiscovery(RustBridge.instance).collection(
+          entity,
+          cursor,
+          workspacePermit: permit,
+          cachePolicy: cachePolicy,
+        );
         if (!mounted ||
             request?.current == false ||
             generation != _generation) {
@@ -514,6 +559,14 @@ class _CollectionPageState extends State<CollectionPage> {
       if (!mounted || request?.current == false || generation != _generation) {
         return;
       }
+      if (replace) {
+        _tracks.clear();
+        _customTracks = null;
+        _keys.clear();
+        _visitedCursors.clear();
+        _tracksResetPending = false;
+      }
+      if (cursor != null) _visitedCursors.add(cursor);
       var added = 0;
       for (final track in items) {
         if (_keys.add((track.providerId, track.id))) {
@@ -521,8 +574,7 @@ class _CollectionPageState extends State<CollectionPage> {
           added++;
         }
       }
-      _page++;
-      _end = end;
+      _end = end || (_cursor != null && _visitedCursors.contains(_cursor));
       if (added > 0) _customTracks = null;
       _reindex();
     } catch (e) {
@@ -613,6 +665,10 @@ class _CollectionPageState extends State<CollectionPage> {
     if (widget.localLoader != null) return widget.localLoader!();
     // Independent pagination: filtering, refresh and scrolling on the page do
     // not change the batch snapshot. Dismissal stops subsequent plugin calls.
+    final request = _requests?.capture();
+    if (_requests != null && request == null) return [];
+    final permit = await request?.permit();
+    if (!mounted || request?.current == false || cancelled()) return [];
     final entity = _requestEntity;
     final tracks = <Track>[];
     final keys = <(String, Object?)>{};
@@ -620,8 +676,8 @@ class _CollectionPageState extends State<CollectionPage> {
     String? cursor;
     for (var page = 0; page < 10000 && !cancelled(); page++) {
       final result = await PluginDiscovery(RustBridge.instance)
-          .collection(entity, cursor);
-      if (cancelled()) return [];
+          .collection(entity, cursor, workspacePermit: permit);
+      if (!mounted || request?.current == false || cancelled()) return [];
       for (final track in result.$2) {
         if (keys.add((track.providerId, track.id))) tracks.add(track);
       }
@@ -774,8 +830,7 @@ class _CollectionPageState extends State<CollectionPage> {
             : null,
         loadedCount: _tracks.length,
         onBack: () => Navigator.pop(context),
-        onRefresh: () =>
-            _showAlbums ? _loadAlbums(reset: true) : _load(reset: true),
+        onRefresh: _refresh,
         onSearch: _showAlbums ? null : () => setState(() => _search = !_search),
         onPlay: _visible.isEmpty ? null : () => _play(0, playAll: true),
         downloadLoader: _downloadTracks,
@@ -861,7 +916,8 @@ class _CollectionPageState extends State<CollectionPage> {
                             overflow: TextOverflow.ellipsis,
                           ),
                           TextButton(
-                            onPressed: () => _loadAlbums(),
+                            onPressed: () =>
+                                _loadAlbums(cachePolicy: CachePolicy.refresh),
                             child: Text(tr("重试")),
                           ),
                         ],
@@ -895,7 +951,8 @@ class _CollectionPageState extends State<CollectionPage> {
                             overflow: TextOverflow.ellipsis,
                           ),
                           TextButton(
-                            onPressed: () => _load(),
+                            onPressed: () =>
+                                _load(cachePolicy: CachePolicy.refresh),
                             child: Text(tr("重试")),
                           ),
                         ],

@@ -12,9 +12,10 @@ import '../../widgets/track_artwork.dart';
 
 /// Page-scoped reads. Parsing and result caching stay in Rust.
 class LyricSearchProbes {
-  LyricSearchProbes(this.read);
+  LyricSearchProbes(this.read, {this.refresh});
 
   final Future<LyricText> Function(Track) read;
+  final Future<LyricText> Function(Track)? refresh;
   static const _maxConcurrentReads = 3;
   static const _maxRetainedResults = 128;
 
@@ -40,7 +41,7 @@ class LyricSearchProbes {
       return cached;
     }
 
-    final task = _LyricProbeTask(key, track, _generation);
+    final task = _LyricProbeTask(key, track, _generation, retry);
     _pending[key] = task;
     _queue.add(task);
     _pump();
@@ -88,7 +89,9 @@ class LyricSearchProbes {
     // A visible timeout cannot cancel the provider read. Its slot is occupied
     // across retirements until the actual read finishes.
     unawaited(
-      Future<LyricText>.sync(() => read(task.track)).then<void>(
+      Future<LyricText>.sync(
+        () => (task.refresh ? refresh ?? read : read)(task.track),
+      ).then<void>(
         (lyric) => _finish(task, lyric),
         onError: (Object _) => _finish(task, null),
       ),
@@ -119,11 +122,12 @@ class LyricSearchProbes {
 }
 
 class _LyricProbeTask {
-  _LyricProbeTask(this.key, this.track, this.generation);
+  _LyricProbeTask(this.key, this.track, this.generation, this.refresh);
 
   final String key;
   final Track track;
   final int generation;
+  final bool refresh;
   final visible = Completer<LyricText?>();
   Timer? timer;
 

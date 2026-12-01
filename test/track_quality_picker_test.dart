@@ -12,6 +12,51 @@ import 'package:baka_music/download/download_service.dart';
 
 void main() {
   final track = Track(providerId: 'fixture', id: 42, title: 'Song');
+  testWidgets(
+    'explicit quality refresh retains rows on failure then retries fresh',
+    (tester) async {
+      var loads = 0;
+      var refreshes = 0;
+      final pending = Completer<(Track, List<TrackQualityChoice>)>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TrackQualityPicker(
+              title: 'Quality',
+              load: () async {
+                loads++;
+                return (track, const [TrackQualityChoice('flac', '24 MB')]);
+              },
+              refresh: () {
+                refreshes++;
+                return refreshes == 1
+                    ? pending.future
+                    : Future.value((
+                        track,
+                        const [TrackQualityChoice('master', '48 MB')],
+                      ));
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.refresh_rounded));
+      await tester.pump();
+      expect(find.text('24 MB'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      pending.completeError(StateError('transient failure'));
+      await tester.pumpAndSettle();
+      expect(find.text('24 MB'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.refresh_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('48 MB'), findsOneWidget);
+      expect(find.text('24 MB'), findsNothing);
+      expect(loads, 1);
+      expect(refreshes, 2);
+      expect(tester.takeException(), isNull);
+    },
+  );
   for (final brightness in Brightness.values) {
     testWidgets(
       'quality and nested details use app colors under dark player: $brightness',

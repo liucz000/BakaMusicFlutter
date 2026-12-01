@@ -154,6 +154,19 @@ playlists:async({tag,cursor},sdk)=>{
     await settle(tester);
   }
 
+  Future<void> resetProvider(WidgetTester tester) async {
+    // A new execution context keeps failure/race fixtures independent of the
+    // native successful-read cache populated by earlier widget scenarios.
+    await tester.runAsync(
+      () => bridge.setPluginVariables(platform, {
+        'delayUrl': 'http://127.0.0.1:${delayServer.port}/delay',
+      }),
+    );
+    session = (await tester.runAsync(
+      () => PluginDiscovery(bridge).recommendationTags(platform),
+    ))!;
+  }
+
   Future<void> snapshot(WidgetTester tester, String name) async {
     if (!const bool.fromEnvironment('HOME_PREVIEWS')) return;
     final boundary = tester.renderObject<RenderRepaintBoundary>(
@@ -182,7 +195,7 @@ playlists:async({tag,cursor},sdk)=>{
       'kind': 'music',
       'cursor': null,
       'limit': 100,
-    }) as Map;
+    }, cachePolicy: CachePolicy.refresh) as Map;
     expect(tagStats['tagCalls'], [null, 'more-tags']);
     final second = await PluginDiscovery(bridge).recommendationTags(platform);
     expect(second, same(session));
@@ -219,7 +232,7 @@ playlists:async({tag,cursor},sdk)=>{
               'kind': 'music',
               'cursor': null,
               'limit': 100,
-            }),
+            }, cachePolicy: CachePolicy.refresh),
           ) as Map;
           return (result['items'] as List).length;
         }
@@ -240,7 +253,7 @@ playlists:async({tag,cursor},sdk)=>{
             'kind': 'music',
             'cursor': null,
             'limit': 100,
-          }),
+          }, cachePolicy: CachePolicy.refresh),
         );
         await tester.dragFrom(
           tester.getTopLeft(feed) + Offset(10, tester.getSize(feed).height / 2),
@@ -442,6 +455,7 @@ playlists:async({tag,cursor},sdk)=>{
   testWidgets('failed next page retains loaded cards and retries same page', (
     tester,
   ) async {
+    await resetProvider(tester);
     final discovery = PluginDiscovery(bridge);
     final result = await tester.runAsync(
       () => discovery.recommendationPage(platform, session.selected, null),
@@ -463,7 +477,7 @@ playlists:async({tag,cursor},sdk)=>{
         'kind': 'music',
         'cursor': null,
         'limit': 100,
-      }),
+      }, cachePolicy: CachePolicy.refresh),
     );
     await tester.drag(browser, const Offset(0, -1200));
     await settle(tester);
@@ -489,6 +503,7 @@ playlists:async({tag,cursor},sdk)=>{
   testWidgets('failed refresh retries page one while retaining loaded cards', (
     tester,
   ) async {
+    await resetProvider(tester);
     final result = await tester.runAsync(
       () =>
           PluginDiscovery(bridge)
@@ -511,7 +526,7 @@ playlists:async({tag,cursor},sdk)=>{
         'kind': 'music',
         'cursor': null,
         'limit': 100,
-      }),
+      }, cachePolicy: CachePolicy.refresh),
     );
     final refreshed = tester
         .state<RefreshIndicatorState>(find.byType(RefreshIndicator))
@@ -538,7 +553,7 @@ playlists:async({tag,cursor},sdk)=>{
         'kind': 'music',
         'cursor': null,
         'limit': 100,
-      }),
+      }, cachePolicy: CachePolicy.refresh),
     );
     final requests = (calls as Map)['items'] as List;
     expect(
@@ -554,6 +569,7 @@ playlists:async({tag,cursor},sdk)=>{
   testWidgets('a late category response cannot replace the latest selection', (
     tester,
   ) async {
+    await resetProvider(tester);
     session.selected = {'id': '007', 'title': '静夜'};
     await mount(tester);
     await tester.runAsync(
@@ -562,7 +578,7 @@ playlists:async({tag,cursor},sdk)=>{
         'kind': 'music',
         'cursor': null,
         'limit': 100,
-      }),
+      }, cachePolicy: CachePolicy.refresh),
     );
     await tester.ensureVisible(find.widgetWithText(ChoiceChip, '流行'));
     await tester.tap(find.widgetWithText(ChoiceChip, '流行'));
@@ -761,7 +777,7 @@ discovery:{charts:({cursor})=>{calls++;return {items:[{id:'chart',title:'Retaine
           'kind': 'music',
           'cursor': null,
           'limit': 1,
-        }),
+        }, cachePolicy: CachePolicy.refresh),
       );
       expect(((stats as Map)['items'] as List).single['title'], '2');
       expect(find.byType(CircularProgressIndicator), findsNothing);

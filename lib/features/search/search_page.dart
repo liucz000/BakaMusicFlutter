@@ -75,6 +75,7 @@ class _SearchPageState extends State<SearchPage> {
   bool _loading = false, _searched = false, _end = false, _hotLoading = false;
   int _generation = 0, _hotGeneration = 0;
   String? _cursor;
+  final _visitedCursors = <String>{};
   String? _error, _hotError;
   bool _restored = false;
   bool _explicitPlatform = false;
@@ -198,7 +199,11 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   void _workspaceChanged(bool active) {
-    if (_loading) _resumeSearch = true;
+    if (_loading || _searched) _resumeSearch = true;
+    _lyricProbes.retire();
+    _cursor = null;
+    _visitedCursors.clear();
+    _end = false;
     _generation++;
     _hotGeneration++;
     if (!mounted) return;
@@ -209,11 +214,9 @@ class _SearchPageState extends State<SearchPage> {
     if (active) {
       if (_restored) {
         final previous = _platform;
-        _pluginsChanged();
+        _pluginsChanged(reload: true);
         if (_resumeSearch && previous == _platform && _platform.isNotEmpty) {
-          unawaited(
-            _search(more: _pendingMore, word: _pendingMore ? null : _submitted),
-          );
+          unawaited(_search(word: _submitted, updateQuery: false));
         }
         _resumeSearch = false;
       } else {
@@ -222,11 +225,10 @@ class _SearchPageState extends State<SearchPage> {
     }
   }
 
-  void _pluginsChanged({WorkspacePageRequest? request}) {
+  void _pluginsChanged({WorkspacePageRequest? request, bool reload = false}) {
     if (!_restored || !_requests.active) return;
-    _generation++;
-    _hotGeneration++;
-    _loading = false;
+    // WorkspacePageRequests retires execution changes before this listener.
+    // Presentation-only catalog notifications must retain live reads/cursors.
     final platforms = _searchablePlatforms;
     final previous = _platform;
     if (_explicitPlatform) {
@@ -247,9 +249,13 @@ class _SearchPageState extends State<SearchPage> {
       _end = false;
     }
     if (mounted) setState(() {});
-    unawaited(_loadHot(request: request));
+    if (request != null || previous != _platform || reload) {
+      unawaited(_loadHot(request: request));
+    }
     if (previous != _platform && _searched && _platform.isNotEmpty) {
-      unawaited(_search(word: _submitted, request: request));
+      unawaited(
+        _search(word: _submitted, updateQuery: false, request: request),
+      );
     }
   }
 
@@ -278,13 +284,16 @@ class _SearchPageState extends State<SearchPage> {
     if (_searched && _platform.isNotEmpty) unawaited(_search(word: _submitted));
   }
 
-  Future<void> _loadHot({WorkspacePageRequest? request}) async {
+  Future<void> _loadHot({
+    WorkspacePageRequest? request,
+    CachePolicy cachePolicy = CachePolicy.preferCache,
+  }) async {
     request ??= _requests.capture();
     if (request == null || !request.current) return;
     final gen = ++_hotGeneration;
     if (mounted) {
       setState(() {
-        _hot = [];
+        if (cachePolicy != CachePolicy.refresh) _hot = [];
         _hotError = null;
         _hotLoading = _platform.isNotEmpty;
       });
@@ -296,6 +305,7 @@ class _SearchPageState extends State<SearchPage> {
       final words = await _discovery.hotSearch(
         platform,
         workspacePermit: permit,
+        cachePolicy: cachePolicy,
       );
       if (mounted && request.current && gen == _hotGeneration) {
         setState(() => _hot = words);
@@ -346,13 +356,15 @@ class _SearchPageState extends State<SearchPage> {
   Future<void> _search({
     String? word,
     bool more = false,
+    bool updateQuery = true,
+    CachePolicy cachePolicy = CachePolicy.preferCache,
     WorkspacePageRequest? request,
   }) async {
     request ??= _requests.capture();
     if (request == null || !request.current) return;
     if (!_searchActive) setState(() => _searchActive = true);
-    if (word != null) _query.text = word;
-    final query = more ? _submitted : _query.text.trim();
+    if (word != null && updateQuery) _query.text = word;
+    final query = more ? _submitted : (word ?? _query.text).trim();
     if (query.isEmpty || _platform.isEmpty || (more && (_loading || _end))) {
       return;
     }
@@ -360,11 +372,14 @@ class _SearchPageState extends State<SearchPage> {
       _focus.unfocus();
       _generation++;
       _lyricProbes.retire();
-      _cursor = null;
-      _end = false;
-      _items.clear();
-      _tracks.clear();
-      _seen.clear();
+      if (cachePolicy != CachePolicy.refresh || query != _submitted) {
+        _cursor = null;
+        _end = false;
+        _items.clear();
+        _tracks.clear();
+        _seen.clear();
+        _visitedCursors.clear();
+      }
       _submitted = query;
       _history.remove(query);
       _history.insert(0, query);
@@ -387,10 +402,11 @@ class _SearchPageState extends State<SearchPage> {
         platform,
         query,
         kind,
-        _cursor,
+        more ? _cursor : null,
         forLyrics: widget.selectLyric,
         lyricTarget: widget.lyricTarget,
         workspacePermit: permit,
+        cachePolicy: cachePolicy,
       );
       if (!mounted || !request.current || gen != _generation) return;
       final items = <Map<String, dynamic>>[];
@@ -398,7 +414,7 @@ class _SearchPageState extends State<SearchPage> {
       final seen = <Object>{};
       for (final raw in result.items) {
         final key = (raw['id'] ?? raw['title'] ?? raw['name'], platform, kind);
-        if (!_seen.contains(key) && seen.add(key)) {
+        if ((!more || !_seen.contains(key)) && seen.add(key)) {
           if (kind == SearchKind.music) {
             tracks.add(Track.fromJson(raw, providerId: platform));
           }
@@ -407,11 +423,20 @@ class _SearchPageState extends State<SearchPage> {
       }
       // Validate the full page before publishing its rows, track indexes or
       // deduplication keys so a failed page stays retryable and renderable.
+      if (!more) {
+        _items.clear();
+        _tracks.clear();
+        _seen.clear();
+        _visitedCursors.clear();
+      }
+      if (more && _cursor != null) _visitedCursors.add(_cursor!);
       _items.addAll(items);
       _tracks.addAll(tracks);
       _seen.addAll(seen);
       _cursor = result.nextCursor;
-      _end = result.isEnd;
+      _end =
+          result.isEnd ||
+          (_cursor != null && _visitedCursors.contains(_cursor));
     } catch (e) {
       if (mounted && request.current && gen == _generation) {
         _error = e.toString();
@@ -534,7 +559,9 @@ class _SearchPageState extends State<SearchPage> {
                     )
                   : IconButton(
                       tooltip: tr("刷新热搜"),
-                      onPressed: _platform.isEmpty ? null : _loadHot,
+                      onPressed: _platform.isEmpty
+                          ? null
+                          : () => _loadHot(cachePolicy: CachePolicy.refresh),
                       icon: const Icon(Icons.refresh_rounded, size: 19),
                     ),
             ),
@@ -550,8 +577,11 @@ class _SearchPageState extends State<SearchPage> {
                 ),
               ),
             if (_hotError != null)
-              TextButton(onPressed: _loadHot, child: Text(tr("热搜加载失败，点击重试")))
-            else if (!_hotLoading && _hot.isEmpty)
+              TextButton(
+                onPressed: () => _loadHot(cachePolicy: CachePolicy.refresh),
+                child: Text(tr("热搜加载失败，点击重试")),
+              ),
+            if (!_hotLoading && _hot.isEmpty && _hotError == null)
               Padding(
                 padding: const EdgeInsets.symmetric(
                   vertical: 18,
@@ -636,6 +666,11 @@ class _SearchPageState extends State<SearchPage> {
 
   late final _lyricProbes = LyricSearchProbes(
     (track) => _bridge.getLyric(track, useAssociatedSource: false),
+    refresh: (track) => _bridge.getLyric(
+      track,
+      useAssociatedSource: false,
+      cachePolicy: CachePolicy.refresh,
+    ),
   );
 
   Widget _result(int index) {
@@ -812,7 +847,12 @@ class _SearchPageState extends State<SearchPage> {
             children: [
               Text(_error!, maxLines: 3, overflow: TextOverflow.ellipsis),
               TextButton(
-                onPressed: () => _search(more: _items.isNotEmpty),
+                onPressed: () => _search(
+                  more: _pendingMore,
+                  word: _submitted,
+                  updateQuery: false,
+                  cachePolicy: CachePolicy.refresh,
+                ),
                 child: Text(tr('重试')),
               ),
             ],
@@ -998,7 +1038,9 @@ class _SearchPageState extends State<SearchPage> {
                                 TextButton(
                                   onPressed: () {
                                     _pluginsChanged();
-                                    unawaited(_search());
+                                    unawaited(
+                                      _search(cachePolicy: CachePolicy.refresh),
+                                    );
                                   },
                                   child: Text(tr('重试')),
                                 ),
@@ -1048,7 +1090,11 @@ class _SearchPageState extends State<SearchPage> {
                                   tooltip: tr('刷新结果'),
                                   onPressed: _loading || _platform.isEmpty
                                       ? null
-                                      : () => _search(word: _submitted),
+                                      : () => _search(
+                                          word: _submitted,
+                                          updateQuery: false,
+                                          cachePolicy: CachePolicy.refresh,
+                                        ),
                                   icon: const Icon(
                                     Icons.refresh_rounded,
                                     size: 20,
