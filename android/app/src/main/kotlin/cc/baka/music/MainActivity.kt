@@ -196,12 +196,6 @@ class MainActivity : AudioServiceActivity() {
             return
         }
         when (call.method) {
-            "downloadStorageInfo" -> result.success(mapOf(
-                "music" to android.os.Environment.getExternalStoragePublicDirectory(
-                    android.os.Environment.DIRECTORY_MUSIC
-                ).absolutePath,
-                "sdk" to android.os.Build.VERSION.SDK_INT,
-            ))
             "verifyLocalMusicDirectory" -> {
                 val access = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
                     else checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) ==

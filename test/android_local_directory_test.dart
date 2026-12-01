@@ -144,6 +144,7 @@ class MultipleSession extends Session {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('cc.baka.music/documents');
+  const downloadStorage = MethodChannel('cc.baka.music/downloadStorage');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
@@ -151,12 +152,15 @@ void main() {
     final session = Session();
     final calls = <String>[];
     var authorized = false;
+    messenger.setMockMethodCallHandler(downloadStorage, (call) async {
+      expect(authorized, isTrue);
+      calls.add(call.method);
+      expect(call.method, 'downloadStorageInfo');
+      return {'music': '/storage/Music', 'sdk': 37};
+    });
     messenger.setMockMethodCallHandler(channel, (call) async {
       expect(authorized, isTrue);
       calls.add(call.method);
-      if (call.method == 'downloadStorageInfo') {
-        return {'music': '/storage/Music', 'sdk': 37};
-      }
       expect(call.method, 'verifyLocalMusicDirectory');
       expect((call.arguments as Map)['directory'], '/storage');
       return {'availability': 'available', 'directory': '/storage'};
@@ -169,7 +173,10 @@ void main() {
     expect(calls, ['downloadStorageInfo', 'verifyLocalMusicDirectory']);
     expect(session.imports, ['/storage']);
   });
-  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  tearDown(() {
+    messenger.setMockMethodCallHandler(channel, null);
+    messenger.setMockMethodCallHandler(downloadStorage, null);
+  });
   test('root disappearing between probe and bind stays offline while later roots restore', () async {
     final session = MultipleSession();
     session.library.bindingFailure = 'local_library_invalid_directory';

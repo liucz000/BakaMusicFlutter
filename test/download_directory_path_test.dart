@@ -11,6 +11,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
   const documents = MethodChannel('cc.baka.music/documents');
+  const downloadStorage = MethodChannel('cc.baka.music/downloadStorage');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   final calls = <String>[];
@@ -31,8 +32,8 @@ void main() {
         _ => throw StateError('Unexpected path provider call: ${call.method}'),
       };
     });
-    messenger.setMockMethodCallHandler(documents, (call) async {
-      calls.add('documents:${call.method}');
+    messenger.setMockMethodCallHandler(downloadStorage, (call) async {
+      calls.add('downloadStorage:${call.method}');
       expect(call.method, 'downloadStorageInfo');
       return {'music': androidMusicPath, 'sdk': 35};
     });
@@ -41,6 +42,7 @@ void main() {
   tearDown(() {
     messenger.setMockMethodCallHandler(pathProvider, null);
     messenger.setMockMethodCallHandler(documents, null);
+    messenger.setMockMethodCallHandler(downloadStorage, null);
   });
 
   for (final root in [
@@ -119,13 +121,36 @@ void main() {
       await DownloadDirectory.defaultPathForPlatform('android'),
       '/storage/emulated/10/音乐 Music/BakaMusic',
     );
-    expect(calls, ['documents:downloadStorageInfo']);
+    expect(calls, ['downloadStorage:downloadStorageInfo']);
   });
+
+  for (final missingHandler in [false, true]) {
+    test(
+      'Android default path works when documents channel ${missingHandler ? 'is absent' : 'throws MissingPluginException'}',
+      () async {
+        messenger.setMockMethodCallHandler(
+          documents,
+          missingHandler
+              ? null
+              : (call) async {
+                  calls.add('documents:${call.method}');
+                  throw MissingPluginException();
+                },
+        );
+
+        expect(
+          await DownloadDirectory.defaultPathForPlatform('android'),
+          '/storage/emulated/0/Music/BakaMusic',
+        );
+        expect(calls, ['downloadStorage:downloadStorageInfo']);
+      },
+    );
+  }
 
   test(
     'Android storage errors propagate without desktop path lookup',
     () async {
-      messenger.setMockMethodCallHandler(documents, (call) async {
+      messenger.setMockMethodCallHandler(downloadStorage, (call) async {
         calls.add(call.method);
         throw PlatformException(code: 'storage_info');
       });
@@ -196,7 +221,7 @@ void main() {
     );
     expect(calls, [
       if (Platform.isAndroid)
-        'documents:downloadStorageInfo'
+        'downloadStorage:downloadStorageInfo'
       else if (Platform.isIOS)
         'path_provider:getApplicationSupportDirectory'
       else

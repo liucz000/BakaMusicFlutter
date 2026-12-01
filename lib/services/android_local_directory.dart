@@ -69,9 +69,7 @@ class AndroidLocalDirectory {
   /// uses Rust File API enumeration after all-files access, without SAF.
   Future<void> scanStorage(LocalMusicSession session) async {
     await _requestAccess();
-    final info = await _channel.invokeMapMethod<String, dynamic>(
-      'downloadStorageInfo',
-    );
+    final info = await DownloadDirectory.storageInfo();
     final music = info?['music'];
     if (music is! String || !p.posix.isAbsolute(music)) {
       throw const FormatException('invalid_local_directory_response');

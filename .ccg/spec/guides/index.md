@@ -292,6 +292,14 @@ Keep explicit source selection and saved lyric bodies independent of memory-cach
 
 Hydrate a disk body and install it under one cache publication fence; a separately read seed can resurrect a predecessor after refresh retirement. Followup transport admission must precede Cache::join: its factory executes under the cache mutex and must not acquire transport/registry/account locks. Memory hits skip SQLite hydration and writes; persistence uses remaining freshness and tracks successful writes to avoid sliding TTL. Retention budgets and concurrent execution limits are independent; queued requests remain owned by their consumers.
 
+## Android bootstrap platform queries
+
+Android playback engines can execute Dart before any Activity attaches. Register
+platform queries used by bootstrap in the Application's engine initializer,
+before Dart execution, on engine-owned channels. Keep interactive document
+pickers on Activity-owned channels; a bounded retry cannot replace correct
+registration ordering. Cover bootstrap queries with the Activity channel absent.
+
 ## Local diagnostic output placement
 
 Write local test, analysis, build and crash diagnostic captures under

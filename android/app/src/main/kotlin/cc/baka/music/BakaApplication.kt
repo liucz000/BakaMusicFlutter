@@ -10,6 +10,7 @@ class BakaApplication : Application() {
         // Keep audio_service's lazy creation, cache and route selection. The
         // hook also runs if it destroys and recreates an engine in this process.
         AudioServicePlugin.setFlutterEngineInitializer { engine ->
+            engine.plugins.add(DownloadStoragePlugin())
             engine.plugins.add(AppIconPlugin())
             engine.plugins.add(DesktopLyricsPlugin())
             engine.plugins.add(OriginalMusicPlugin())

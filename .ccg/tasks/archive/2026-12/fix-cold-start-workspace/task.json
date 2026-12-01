@@ -1,0 +1,12 @@
+{
+  "branch": "main",
+  "id": "fix-cold-start-workspace",
+  "domain": "android",
+  "risk": "medium",
+  "title": "修复冷启动工作区通道注册竞态与本地内容空白",
+  "nextAction": "真机冷启动和覆盖安装验证待执行",
+  "complexity": "L",
+  "currentPhase": "completed",
+  "createdAt": "2026-12-01T14:20:34.4558085Z",
+  "status": "completed"
+}

@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../download/download_directory.dart';
 import '../../rust/bridge.dart';
 import '../../ui/wallpaper/theme_wallpaper.dart';
 import '../../ui/wallpaper/wallpaper_settings.dart';
@@ -231,9 +232,7 @@ class _PluginsPageState extends State<PluginsPage> {
       for (final item in _bridge.installedPlugins) item['id']: item['source'],
     };
     final channel = const MethodChannel('cc.baka.music/documents');
-    final info = await channel.invokeMapMethod<String, dynamic>(
-      'downloadStorageInfo',
-    );
+    final info = await DownloadDirectory.storageInfo();
     if ((info?['sdk'] as int? ?? 30) <= 29 &&
         !await Permission.storage.isGranted &&
         !await Permission.storage.request().isGranted) {

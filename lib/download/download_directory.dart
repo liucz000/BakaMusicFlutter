@@ -15,6 +15,8 @@ import '../rust/native_library.dart';
 
 class DownloadDirectory {
   static const _channel = MethodChannel('cc.baka.music/documents');
+  // The playback engine can start Dart before an Activity exists.
+  static const _storageChannel = MethodChannel('cc.baka.music/downloadStorage');
 
   static bool get supportsPicker => Platform.isAndroid;
 
@@ -31,9 +33,7 @@ class DownloadDirectory {
   static Future<String> defaultPathForPlatform(String operatingSystem) async {
     final paths = operatingSystem == 'windows' ? p.windows : p.posix;
     if (operatingSystem == 'android') {
-      final info = await _channel.invokeMapMethod<String, dynamic>(
-        'downloadStorageInfo',
-      );
+      final info = await storageInfo();
       return paths.join(info!['music'] as String, 'BakaMusic');
     }
     if (operatingSystem == 'ios') {
@@ -48,14 +48,16 @@ class DownloadDirectory {
 
   static Future<void>? _accessRequest;
 
+  /// Read-only metadata provided for the entire lifetime of the Android engine.
+  static Future<Map<String, dynamic>?> storageInfo() =>
+      _storageChannel.invokeMapMethod<String, dynamic>('downloadStorageInfo');
+
   static Future<void> requestAccess() => _accessRequest ??= _requestAccess()
       .whenComplete(() => _accessRequest = null);
 
   static Future<void> _requestAccess() async {
     if (!Platform.isAndroid) return;
-    final info = await _channel.invokeMapMethod<String, dynamic>(
-      'downloadStorageInfo',
-    );
+    final info = await storageInfo();
     final permission = (info!['sdk'] as int) >= 30
         ? Permission.manageExternalStorage
         : Permission.storage;
