@@ -1,0 +1,12 @@
+{
+  "id": "evaluate-provider-session-integration",
+  "title": "Evaluate encrypted provider integration boundaries",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "high",
+  "domain": "architecture",
+  "currentPhase": "completed",
+  "nextAction": "Assessment delivered; implementation not requested",
+  "createdAt": "2026-12-02T14:51:21.2486193Z",
+  "branch": "main"
+}
