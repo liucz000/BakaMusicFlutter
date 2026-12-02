@@ -1,0 +1,1 @@
+Replace per-tick integer-list string joins with Flutter listEquals. Both lists contain ordered integer line indices; equality is equivalent while avoiding two temporary strings and integer formatting. Preserve all native timeline, sorting, handoff, layout and clock behavior. External Claude disabled.

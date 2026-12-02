@@ -1,0 +1,12 @@
+{
+  "status": "completed",
+  "complexity": "S",
+  "createdAt": "2026-12-02T14:32:08.2359188Z",
+  "nextAction": "Archived",
+  "risk": "low",
+  "currentPhase": "completed",
+  "title": "Remove per-frame desktop lyric comparison strings",
+  "branch": "main",
+  "domain": "frontend",
+  "id": "compare-desktop-lyric-lines-directly"
+}
