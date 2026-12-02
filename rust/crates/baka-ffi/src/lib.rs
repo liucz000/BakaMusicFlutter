@@ -70,6 +70,7 @@ mod download_source_tests;
 mod download_state;
 mod download_store;
 mod download_tags;
+mod embedded_lyrics;
 mod entity_storage;
 mod hpx;
 mod lx_adapter_refresh;
@@ -1033,6 +1034,16 @@ unsafe fn call_impl(
     let args_json = unsafe { read_str(args_json, "args_json")? };
     let (args, plugin_permit) = plugin_call::decode(&platform, &args_json)?;
 
+    if entry == "__exportEmbeddedLyrics" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("embedded_lyrics_invalid_envelope".into());
+        }
+        return to_c_string(
+            serde_json::to_string(&embedded_lyrics::export(&args[0])?)
+                .map_err(|e| e.to_string())?,
+        );
+    }
+
     if entry == "__appLink" {
         if !platform.is_empty() || args.len() != 1 {
             return Err("app_link_invalid_envelope".into());
@@ -1584,6 +1595,42 @@ fn to_c_string(s: String) -> Result<*mut c_char, String> {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+    #[test]
+    fn embedded_lyrics_abi_is_pure_in_local_and_online_workspaces() {
+        let engine = engine();
+        let request = json!([{
+            "lines":[{"time":1.25,"lrc":"Repaired"}],"raw":"[00:50.00]Raw",
+            "options":{"order":["original"],"wordByWord":false,"romanizationWordByWord":false}
+        }]);
+        command(engine, json!({"op":"restore","preferences":null}));
+        assert!(unsafe { &*engine }.hosts.lock().unwrap().is_empty());
+        assert_eq!(
+            call(engine, "", "__exportEmbeddedLyrics", request.clone()),
+            json!("[00:01.250]Repaired")
+        );
+        transition(engine, json!({"type":"unlock","confirmed":true}));
+        transition(engine, json!({"type":"switch","mode":"online"}));
+        assert_eq!(
+            call(engine, "", "__exportEmbeddedLyrics", request),
+            json!("[00:01.250]Repaired")
+        );
+        for (platform, args) in [
+            ("", json!([])),
+            ("", json!([{}, {}])),
+            ("test.provider", json!([{}])),
+        ] {
+            let platform = CString::new(platform).unwrap();
+            let entry = CString::new("__exportEmbeddedLyrics").unwrap();
+            let args = CString::new(args.to_string()).unwrap();
+            assert!(
+                unsafe { baka_call(engine, platform.as_ptr(), entry.as_ptr(), args.as_ptr()) }
+                    .is_null()
+            );
+            assert_eq!(take_last_error(), "embedded_lyrics_invalid_envelope");
+        }
+        unsafe { baka_engine_free(engine) };
+    }
+
     #[test]
     fn app_link_existing_abi_validates_envelope_and_stays_registry_independent() {
         let engine = engine();

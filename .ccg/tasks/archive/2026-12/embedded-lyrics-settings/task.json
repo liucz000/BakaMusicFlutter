@@ -1,0 +1,12 @@
+{
+  "id": "embedded-lyrics-settings",
+  "title": "实现嵌入歌词内容排序与逐字时间设置",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "flutter-rust",
+  "currentPhase": "completed",
+  "nextAction": "已实现并验证，实机及第三方播放器逐字显示待验证",
+  "createdAt": "2026-12-02T00:00:00Z",
+  "branch": "main"
+}

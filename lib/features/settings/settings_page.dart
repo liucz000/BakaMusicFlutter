@@ -22,6 +22,8 @@ import '../../ui/adaptive/adaptive_dialog.dart';
 
 import '../../data/backup/backup_v3.dart';
 import '../../download/download_postprocess.dart';
+import '../../download/embedded_lyric_options.dart';
+import 'embedded_lyric_settings_page.dart';
 import '../../download/download_service.dart';
 import '../../rust/download_quality.dart';
 import '../../download/download_directory.dart';
@@ -82,6 +84,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _showFileTemplateDialog = false;
   bool _showDirectoryDialog = false;
   bool _directoryBusy = false;
+  bool _postprocessBusy = false;
   final _directoryController = TextEditingController();
   late final TextEditingController _fileTemplateController;
   final _webdavUrl = TextEditingController();
@@ -302,7 +305,24 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _setPostprocessOptions(
     DownloadPostprocessOptions options,
   ) async {
-    await DownloadService.instance.setPostprocessOptions(options);
+    if (_postprocessBusy) return;
+    try {
+      await _persistPostprocessOptions(options);
+    } catch (error) {
+      if (mounted) widget.snackbarHost.showSnackbar(tr('保存失败：{0}', [error]));
+    }
+  }
+
+  Future<void> _persistPostprocessOptions(
+    DownloadPostprocessOptions options,
+  ) async {
+    if (_postprocessBusy) throw StateError('Settings save in progress');
+    if (mounted) setState(() => _postprocessBusy = true);
+    try {
+      await DownloadService.instance.setPostprocessOptions(options);
+    } finally {
+      if (mounted) setState(() => _postprocessBusy = false);
+    }
   }
 
   Future<void> _loadWebdav() async {
@@ -718,6 +738,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     MiuixOverlayDropdownPreference(
                       title: tr('下载格式转换'),
+                      enabled: !_postprocessBusy,
                       summary: tr(
                         '自动将 MP4/M4A 音频转为常用格式：无损音频转 FLAC，有损音频转 MP3；杜比等环绕音频保留原格式。',
                       ),
@@ -733,6 +754,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         DownloadConversion.auto)
                       MiuixOverlayDropdownPreference(
                         title: tr('MP3 比特率'),
+                        enabled: !_postprocessBusy,
                         summary: tr('仅用于有损音频转 MP3，默认 V0 动态码率。'),
                         items: [
                           '192 kbps',
@@ -781,6 +803,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     MiuixSwitchPreference(
                       title: tr("写入音乐标签"),
+                      enabled: !_postprocessBusy,
                       summary: tr("保存标题、歌手和专辑信息"),
                       value: settings.postprocess.writeMetadata,
                       onChanged: (value) => _setPostprocessOptions(
@@ -791,22 +814,60 @@ class _SettingsPageState extends State<SettingsPage> {
                       title: tr("嵌入封面"),
                       summary: tr("将专辑封面保存到音频文件"),
                       value: settings.postprocess.writeCover,
-                      enabled: settings.postprocess.writeMetadata,
+                      enabled:
+                          !_postprocessBusy &&
+                          settings.postprocess.writeMetadata,
                       onChanged: (value) => _setPostprocessOptions(
                         settings.postprocess.copyWith(writeCover: value),
                       ),
                     ),
                     MiuixSwitchPreference(
                       title: tr("嵌入歌词"),
-                      summary: tr("将歌词保存到音频文件"),
+                      summary: settings.postprocess.writeMetadata
+                          ? tr("将歌词保存到音频文件")
+                          : tr('开启「写入音乐标签」后可用'),
                       value: settings.postprocess.writeLyrics,
-                      enabled: settings.postprocess.writeMetadata,
+                      enabled:
+                          !_postprocessBusy &&
+                          settings.postprocess.writeMetadata,
                       onChanged: (value) => _setPostprocessOptions(
                         settings.postprocess.copyWith(writeLyrics: value),
                       ),
                     ),
+                    if (settings.postprocess.writeLyrics)
+                      MiuixArrowPreference(
+                        key: const ValueKey('embedded-lyric-settings-entry'),
+                        title: tr('歌词内容与顺序'),
+                        summary: settings.postprocess.writeMetadata
+                            ? embeddedLyricSummary(
+                                settings.postprocess.embeddedLyrics ??
+                                    EmbeddedLyricOptions.legacy,
+                              )
+                            : tr('开启「写入音乐标签」后可用'),
+                        enabled:
+                            !_postprocessBusy &&
+                            settings.postprocess.writeMetadata,
+                        onClick: () => Navigator.of(context).push(
+                          AdaptivePageRoute<void>(
+                            builder: (_) => EmbeddedLyricSettingsPage(
+                              initialOptions:
+                                  settings.postprocess.embeddedLyrics ??
+                                  EmbeddedLyricOptions.legacy,
+                              onSave: (options) => _persistPostprocessOptions(
+                                DownloadService
+                                    .instance
+                                    .settingsNotifier
+                                    .value
+                                    .postprocess
+                                    .copyWith(embeddedLyrics: options),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     MiuixSwitchPreference(
                       title: tr("保存 LRC 歌词文件"),
+                      enabled: !_postprocessBusy,
                       summary: tr("同时保存为独立歌词文件"),
                       value: settings.postprocess.writeLyricFile,
                       onChanged: (value) => _setPostprocessOptions(

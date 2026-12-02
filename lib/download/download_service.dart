@@ -31,6 +31,7 @@ import 'workspace_download_session.dart';
 export 'download_cancellation.dart';
 import 'download_directory.dart';
 import 'download_postprocess.dart';
+import 'embedded_lyric_options.dart';
 import 'download_state_ffi.dart';
 import 'file_naming.dart';
 import 'ios_background_download.dart';
@@ -431,6 +432,7 @@ class DownloadService {
   static const _lyricFilePrefsKey = 'download.writeLyricFile';
   static const _conversionPrefsKey = 'download.conversion';
   static const _mp3BitratePrefsKey = 'download.mp3Bitrate';
+  static const _embeddedLyricsPrefsKey = 'download.embeddedLyrics.v1';
 
   final QualityResolver _resolver;
   final RustBridge _bridge;
@@ -449,6 +451,7 @@ class DownloadService {
   final Map<String, Map<String, dynamic>> _nativeJobs = {};
   final Map<String, Track> _liveTracks = {};
   bool _pumping = false;
+  bool _hadDownloadLedger = false;
   bool _identityMigrationInProgress = false;
   late final Future<void> Function(Map<String, String>)
   _identityMigrationCallback;
@@ -668,9 +671,9 @@ class DownloadService {
         iosStorage?.coordinatorDirectory ??
         (await getApplicationSupportDirectory()).path;
     await Directory(ledgerRoot).create(recursive: true);
-    service._ledger = NativeDownloadCoordinator(
-      p.join(ledgerRoot, 'download-v2.sqlite'),
-    );
+    final ledgerPath = p.join(ledgerRoot, 'download-v2.sqlite');
+    service._hadDownloadLedger = await File(ledgerPath).exists();
+    service._ledger = NativeDownloadCoordinator(ledgerPath);
     await service._ledger.send('open');
     await service._ledger.send('beginRestore');
     await service._restore();
@@ -895,6 +898,7 @@ class DownloadService {
     bool video = false,
     String? qualityLabel,
     String? filePath,
+    bool legacyEmbeddedLyrics = false,
   }) {
     final options = settingsNotifier.value.postprocess;
     return {
@@ -922,6 +926,9 @@ class DownloadService {
         'writeCover': options.writeCover,
         'writeLyrics': options.writeLyrics,
         'writeLyricFile': options.writeLyricFile,
+        'embeddedLyrics': legacyEmbeddedLyrics
+            ? null
+            : options.embeddedLyrics?.toJson(),
         'conversion': options.conversion.name,
         'mp3Bitrate': options.mp3Bitrate.value,
       },
@@ -1293,18 +1300,49 @@ class DownloadService {
   }
 
   Future<void> setPostprocessOptions(DownloadPostprocessOptions options) async {
+    final prefs = await SharedPreferences.getInstance();
+    final values = <String, Object>{
+      _metadataPrefsKey: options.writeMetadata,
+      _coverPrefsKey: options.writeCover,
+      _lyricsPrefsKey: options.writeLyrics,
+      _lyricFilePrefsKey: options.writeLyricFile,
+      _conversionPrefsKey: options.conversion.name,
+      _mp3BitratePrefsKey: options.mp3Bitrate.value,
+      _embeddedLyricsPrefsKey: jsonEncode(options.embeddedLyrics?.toJson()),
+    };
+    final previous = {for (final key in values.keys) key: prefs.get(key)};
+    Future<bool> write(String key, Object? value) => switch (value) {
+      null => prefs.remove(key),
+      bool() => prefs.setBool(key, value),
+      String() => prefs.setString(key, value),
+      int() => prefs.setInt(key, value),
+      double() => prefs.setDouble(key, value),
+      List<String>() => prefs.setStringList(key, value),
+      _ => throw StateError('invalid_download_preference'),
+    };
+    try {
+      final results = await Future.wait([
+        for (final entry in values.entries) write(entry.key, entry.value),
+      ]);
+      if (results.any((saved) => !saved)) {
+        throw StateError('download_preferences_not_saved');
+      }
+    } catch (_) {
+      // Keep a partially rejected group on its previous values. In particular,
+      // SharedPreferences' optimistic cache must not expose a failed save.
+      for (final entry in previous.entries) {
+        try {
+          await write(entry.key, entry.value);
+        } catch (_) {}
+      }
+      try {
+        await prefs.reload();
+      } catch (_) {}
+      rethrow;
+    }
     settingsNotifier.value = settingsNotifier.value.copyWith(
       postprocess: options,
     );
-    final prefs = await SharedPreferences.getInstance();
-    await Future.wait([
-      prefs.setBool(_metadataPrefsKey, options.writeMetadata),
-      prefs.setBool(_coverPrefsKey, options.writeCover),
-      prefs.setBool(_lyricsPrefsKey, options.writeLyrics),
-      prefs.setBool(_lyricFilePrefsKey, options.writeLyricFile),
-      prefs.setString(_conversionPrefsKey, options.conversion.name),
-      prefs.setString(_mp3BitratePrefsKey, options.mp3Bitrate.value),
-    ]);
   }
 
   void _notify() {
@@ -1510,6 +1548,7 @@ class DownloadService {
               video: old.isVideo,
               qualityLabel: old.qualityLabel,
               filePath: old.filePath,
+              legacyEmbeddedLyrics: true,
             ),
             'phase': old.state.name,
             'filePath': old.filePath,
@@ -2149,6 +2188,39 @@ class DownloadService {
 
   Future<void> _restore() async {
     final prefs = await SharedPreferences.getInstance();
+    EmbeddedLyricOptions? embeddedLyrics;
+    if (prefs.containsKey(_embeddedLyricsPrefsKey)) {
+      try {
+        final saved = prefs.get(_embeddedLyricsPrefsKey);
+        embeddedLyrics = EmbeddedLyricOptions.fromJson(
+          saved is String ? jsonDecode(saved) : null,
+        );
+      } on FormatException {
+        // A corrupt current preference never resets existing output behavior.
+      }
+    } else {
+      // The ledger is created even when users keep every download default.
+      // Check its pre-open existence as well as older preference storage.
+      final existing =
+          _hadDownloadLedger ||
+          (_iosStorage?.restoredTasks.isNotEmpty ?? false) ||
+          prefs.getKeys().any((key) => key.startsWith('download.'));
+      embeddedLyrics = existing ? null : const EmbeddedLyricOptions();
+      // JSON null is a durable legacy sentinel, distinct from no migration.
+      try {
+        if (!await prefs.setString(
+          _embeddedLyricsPrefsKey,
+          jsonEncode(embeddedLyrics?.toJson()),
+        )) {
+          throw StateError('download_preferences_not_saved');
+        }
+      } catch (_) {
+        try {
+          await prefs.reload();
+        } catch (_) {}
+        rethrow;
+      }
+    }
     final template = prefs.getString(_templatePrefsKey);
     final preferredQuality = prefs.get(_preferredQualityPrefsKey);
     settingsNotifier.value = DownloadSettings(
@@ -2166,6 +2238,7 @@ class DownloadService {
           ? template
           : defaultDownloadFileTemplate,
       postprocess: DownloadPostprocessOptions(
+        embeddedLyrics: embeddedLyrics,
         writeMetadata: prefs.getBool(_metadataPrefsKey) ?? true,
         writeCover: prefs.getBool(_coverPrefsKey) ?? true,
         writeLyrics: prefs.getBool(_lyricsPrefsKey) ?? true,
@@ -2205,6 +2278,7 @@ class DownloadService {
               video: task.isVideo,
               qualityLabel: task.qualityLabel,
               filePath: task.filePath,
+              legacyEmbeddedLyrics: true,
             ),
             'phase': task.state.name,
             'filePath': task.filePath,
@@ -2280,6 +2354,7 @@ class DownloadService {
   DownloadPostprocessOptions _postprocessOptions(DownloadTask task) {
     final req = task.request;
     return DownloadPostprocessOptions(
+      embeddedLyrics: EmbeddedLyricOptions.fromJson(req['embeddedLyrics']),
       writeMetadata: req['writeMetadata'] != false,
       writeCover: req['writeCover'] != false,
       writeLyrics: req['writeLyrics'] != false,

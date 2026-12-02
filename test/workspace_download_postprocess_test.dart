@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/download/download_postprocess.dart';
+import 'package:baka_music/download/embedded_lyric_options.dart';
 import 'package:baka_music/download/download_service.dart';
 import 'package:baka_music/download/ios_download_storage.dart';
 import 'package:baka_music/download/workspace_download_session.dart';
@@ -94,7 +95,10 @@ void main() {
               request.response.headers.contentType = ContentType.text;
               request.response.headers.contentType = ContentType.json;
               request.response.write(
-                jsonEncode({'rawLrc': '[00:01.00]Resumed lyric'}),
+                jsonEncode({
+                  'rawLrc': '[00:01.00]Resumed lyric',
+                  'translation': '[00:01.00]Translated lyric',
+                }),
               );
             } else if (request.uri.path == '/cover') {
               request.response.headers.contentType = ContentType(
@@ -146,6 +150,9 @@ void main() {
             writeCover: true,
             writeLyrics: true,
             writeLyricFile: true,
+            embeddedLyrics: EmbeddedLyricOptions(
+              order: [EmbeddedLyricPart.translation],
+            ),
           ),
         );
         expect(
@@ -225,6 +232,12 @@ void main() {
           contains('Resumed lyric'),
         );
         expect(completed.generation, '3');
+        final tagText = utf8.decode(
+          await File(completed.filePath).readAsBytes(),
+          allowMalformed: true,
+        );
+        expect(tagText, contains('[00:01.000]Translated lyric'));
+        expect(tagText, isNot(contains('Resumed lyric')));
       },
       createHttpClient: (_) =>
           throw StateError('Managed postprocessing must use native HTTP'),

@@ -38,6 +38,7 @@ pub enum Part {
 pub struct Options {
     pub order: Vec<Part>,
     pub word_by_word: bool,
+    pub romanization_word_by_word: bool,
     pub with_timestamp: bool,
 }
 impl Default for Options {
@@ -45,6 +46,7 @@ impl Default for Options {
         Self {
             order: vec![Part::Romanization, Part::Original, Part::Translation],
             word_by_word: true,
+            romanization_word_by_word: true,
             with_timestamp: true,
         }
     }
@@ -88,6 +90,16 @@ fn words_line(time: f64, words: &[Word], end: f64, text: &str) -> String {
 }
 
 pub fn format(lines: &[Line], raw: &str, options: &Options) -> String {
+    format_inner(lines, raw, options, true)
+}
+
+/// Explicit embedded selections omit unavailable content, including blank
+/// original lines. Metadata alone must never produce an embedded lyric tag.
+pub fn format_embedded(lines: &[Line], raw: &str, options: &Options) -> String {
+    format_inner(lines, raw, options, false)
+}
+
+fn format_inner(lines: &[Line], raw: &str, options: &Options, legacy: bool) -> String {
     if lines.is_empty() {
         return String::new();
     }
@@ -115,6 +127,7 @@ pub fn format(lines: &[Line], raw: &str, options: &Options) -> String {
             order.push(*part);
         }
     }
+    let content_start = output.len();
     for line in lines {
         for part in &order {
             let (text, words, timed) = match part {
@@ -131,12 +144,16 @@ pub fn format(lines: &[Line], raw: &str, options: &Options) -> String {
                 ),
             };
             if text.trim().is_empty() {
-                if *part == Part::Original && options.with_timestamp {
+                if legacy && *part == Part::Original && options.with_timestamp {
                     output.push(format!("[{}]", timestamp(line.time)));
                 }
                 continue;
             }
-            let enhanced = options.word_by_word && timed && !words.is_empty();
+            let word_by_word = match part {
+                Part::Romanization => options.romanization_word_by_word,
+                _ => options.word_by_word,
+            };
+            let enhanced = word_by_word && timed && !words.is_empty();
             output.push(if !options.with_timestamp {
                 text.to_owned()
             } else if enhanced {
@@ -146,13 +163,141 @@ pub fn format(lines: &[Line], raw: &str, options: &Options) -> String {
             });
         }
     }
-    output.join("\n").trim().to_owned()
+    if !legacy && output.len() == content_start {
+        String::new()
+    } else {
+        output.join("\n").trim().to_owned()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::lyric_native::{parse, parse_core};
+
+    fn rich_line() -> Line {
+        Line {
+            time: 1.,
+            end_time: 2.,
+            lrc: "Original".into(),
+            translation: Some("Translation".into()),
+            romanization: Some("Romanization".into()),
+            words: vec![Word {
+                text: "Original".into(),
+                start_time: 1.1,
+                end_time: 2.,
+                ..Default::default()
+            }],
+            romanization_words: vec![Word {
+                text: "Romanization".into(),
+                start_time: 1.2,
+                end_time: 2.,
+                ..Default::default()
+            }],
+            has_word_timeline: true,
+            has_romanization_word_timeline: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn every_content_subset_and_order_is_preserved() {
+        for permutation in [
+            [Part::Original, Part::Translation, Part::Romanization],
+            [Part::Original, Part::Romanization, Part::Translation],
+            [Part::Translation, Part::Original, Part::Romanization],
+            [Part::Translation, Part::Romanization, Part::Original],
+            [Part::Romanization, Part::Original, Part::Translation],
+            [Part::Romanization, Part::Translation, Part::Original],
+        ] {
+            for mask in 1..8 {
+                let order: Vec<_> = permutation
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| mask & (1 << i) != 0)
+                    .map(|(_, part)| *part)
+                    .collect();
+                let expected = order
+                    .iter()
+                    .map(|part| {
+                        format!(
+                            "[00:01.000]{}",
+                            match part {
+                                Part::Original => "Original",
+                                Part::Translation => "Translation",
+                                Part::Romanization => "Romanization",
+                            }
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let options = Options {
+                    order,
+                    word_by_word: false,
+                    romanization_word_by_word: false,
+                    ..Default::default()
+                };
+                assert_eq!(format_embedded(&[rich_line()], "", &options), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn original_and_romanization_timings_are_independent() {
+        for original in [false, true] {
+            for romanization in [false, true] {
+                let options = Options {
+                    order: vec![Part::Original, Part::Translation, Part::Romanization],
+                    word_by_word: original,
+                    romanization_word_by_word: romanization,
+                    ..Default::default()
+                };
+                let output = format_embedded(&[rich_line()], "", &options);
+                let rows: Vec<_> = output.lines().collect();
+                assert_eq!(rows[0].contains('<'), original);
+                assert!(!rows[1].contains('<'));
+                assert_eq!(rows[2].contains('<'), romanization);
+            }
+        }
+    }
+
+    #[test]
+    fn unavailable_selected_content_never_exports_headers_or_blank_lines() {
+        for part in [Part::Original, Part::Translation, Part::Romanization] {
+            let options = Options {
+                order: vec![part],
+                ..Default::default()
+            };
+            assert_eq!(
+                format_embedded(&[Line::default()], "[ti:Song]\n[ar:Singer]", &options),
+                ""
+            );
+        }
+        let mut line = rich_line();
+        line.has_word_timeline = false;
+        line.romanization_words.clear();
+        let output = format_embedded(&[line], "", &Options::default());
+        assert!(!output.contains('<'));
+        assert!(output.contains("Original"));
+        assert!(output.contains("Romanization"));
+    }
+
+    #[test]
+    fn legacy_default_retains_blank_original_and_metadata() {
+        let lines = [Line {
+            time: 1.,
+            ..Default::default()
+        }];
+        assert_eq!(
+            format(&lines, "[ti:Song]", &Options::default()),
+            "[ti:Song]\n\n[00:01.000]"
+        );
+        let rich = [rich_line()];
+        assert_eq!(
+            format(&rich, "", &Options::default()),
+            format_embedded(&rich, "", &Options::default())
+        );
+    }
 
     #[test]
     fn system_lrc_uses_hundredths_and_carries_to_next_minute() {

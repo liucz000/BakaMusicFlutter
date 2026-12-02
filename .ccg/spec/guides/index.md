@@ -1,5 +1,14 @@
 # Shared testing and performance conventions
 
+## Embedded lyric download preferences
+
+Treat absent per-job lyric options as the legacy export contract, never as a
+request to read current settings. Persist an explicit migration sentinel for
+legacy preferences and check a pre-existing download ledger before creating it:
+users may have used default downloads without saving any download preferences.
+Embedded selection/timing must serialize the repaired native model separately
+from the independent LRC sidecar; test actual audio tags and sidecar bytes.
+
 ## LX initialization and generated compatibility packages
 
 LX utility encodings are not interchangeable with the global Buffer or generic

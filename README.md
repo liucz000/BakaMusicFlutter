@@ -112,6 +112,11 @@ and browse plugin-provided playlists, charts and lyrics, or download tracks wher
 supported. MusicFree-style plugins and LX-compatible adapters run through the
 Rust plugin host; JavaScript is retained for plugin compatibility contracts.
 
+In download settings, choose which lyric tracks to embed, arrange original,
+translated and romanized lines, and optionally preserve word timing. These
+choices apply to newly created download tasks; separately saved LRC files keep
+their existing output. Word highlighting depends on the playback application.
+
 Explicit lyric searches preserve the entered keyword, including traditional
 Chinese characters, join multiple artists with `、`, and pass the selected track's
 duration in milliseconds.

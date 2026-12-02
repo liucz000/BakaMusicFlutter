@@ -2120,6 +2120,27 @@ class RustBridge {
     return track;
   }
 
+  /// Serialize the repaired native model without reparsing or plugin execution.
+  Future<String> exportEmbeddedLyrics(
+    LyricText lyric,
+    Map<String, Object> options,
+  ) async {
+    final lines = lyric.nativeLines;
+    if (lines == null) {
+      if (lyric.downloadLrc == '' ||
+          (lyric.rawLrc.isEmpty &&
+              (lyric.translation?.isEmpty ?? true) &&
+              (lyric.romanization?.isEmpty ?? true) &&
+              (lyric.parsedLines?.isEmpty ?? true))) {
+        return '';
+      }
+      throw StateError('missing_native_lyric_export_model');
+    }
+    return await callEntry('', '__exportEmbeddedLyrics', [
+      {'lines': lines, 'raw': lyric.rawLrc, 'options': options},
+    ]) as String;
+  }
+
   /// A download owns its lyric request, independently of playback/cache work.
   Future<LyricText> getDownloadLyric(
     Track track, {
@@ -2229,6 +2250,9 @@ class RustBridge {
         translation: json['translation']?.toString(),
         romanization: json['romanization']?.toString(),
         downloadLrc: json['downloadLrc'] as String?,
+        nativeLines: (json['parsedLines'] as List?)
+            ?.map((line) => Map<String, dynamic>.from(line as Map))
+            .toList(growable: false),
         systemLrc: json['systemLrc'] as String?,
         lyriconLines: (json['lyriconLines'] as List?)
             ?.map((line) => Map<String, dynamic>.from(line as Map))
@@ -2511,6 +2535,7 @@ class LyricText {
     this.romanization,
     this.parsedLines,
     this.downloadLrc,
+    this.nativeLines,
     this.systemLrc,
     this.lyriconLines,
   });
@@ -2518,6 +2543,9 @@ class LyricText {
   /// Rust-decoded, repaired and serialized enhanced LRC for sidecar and tags.
   /// Null means the native library predates the download serialization contract.
   final String? downloadLrc;
+
+  /// Lossless Rust wire model retained for configurable native serialization.
+  final List<Map<String, dynamic>>? nativeLines;
 
   /// Plain original-line LRC serialized from the repaired native model.
   final String? systemLrc;

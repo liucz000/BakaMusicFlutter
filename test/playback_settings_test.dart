@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:baka_music/data/db/library_db.dart';
@@ -20,9 +21,26 @@ import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'playback_loading_test.dart' show ControlledAudioPlayer;
+
+class _HeldDownloadPreferences extends InMemorySharedPreferencesStore {
+  _HeldDownloadPreferences(super.data) : super.withData();
+  final entered = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) async {
+    if (key == 'flutter.download.embeddedLyrics.v1') {
+      if (!entered.isCompleted) entered.complete();
+      await release.future;
+    }
+    return super.setValue(type, key, value);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -85,6 +103,81 @@ void main() {
         await service.initialize();
         expect(service.enabled.value, value);
       }
+    },
+  );
+
+  testWidgets(
+    'download controls wait for persisted settings before re-enabling',
+    (tester) async {
+      final previousLanguage = activeLanguage;
+      activeLanguage = 'zh-Hans';
+      addTearDown(() => activeLanguage = previousLanguage);
+      final previous = SharedPreferencesStorePlatform.instance;
+      final store = _HeldDownloadPreferences(await previous.getAll());
+      SharedPreferencesStorePlatform.instance = store;
+      addTearDown(() {
+        if (!store.release.isCompleted) store.release.complete();
+        SharedPreferencesStorePlatform.instance = previous;
+      });
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            home: MiuixScaffold(
+              content: (padding) => SettingsPage(
+                padding: padding,
+                snackbarHost: MiuixSnackbarHostState(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder row(String title) => find.byWidgetPredicate(
+        (widget) => widget is MiuixSwitchPreference && widget.title == title,
+      );
+      final lyrics = row('嵌入歌词');
+      await tester.scrollUntilVisible(
+        lyrics,
+        350,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      final committed = Completer<void>();
+      void changed() {
+        if (!DownloadService
+                .instance
+                .settingsNotifier
+                .value
+                .postprocess
+                .writeLyrics &&
+            !committed.isCompleted) {
+          committed.complete();
+        }
+      }
+
+      DownloadService.instance.settingsNotifier.addListener(changed);
+      addTearDown(
+        () => DownloadService.instance.settingsNotifier.removeListener(changed),
+      );
+      await tester.tap(lyrics);
+      await tester.pump();
+      await store.entered.future;
+      expect(
+        DownloadService.instance.settingsNotifier.value.postprocess.writeLyrics,
+        isTrue,
+      );
+      for (final title in ['写入音乐标签', '嵌入封面', '嵌入歌词', '保存 LRC 歌词文件']) {
+        expect(
+          tester.widget<MiuixSwitchPreference>(row(title)).enabled,
+          isFalse,
+        );
+      }
+      store.release.complete();
+      await committed.future;
+      await tester.pumpAndSettle();
+      expect(tester.widget<MiuixSwitchPreference>(lyrics).value, isFalse);
+      expect(tester.widget<MiuixSwitchPreference>(lyrics).enabled, isTrue);
+      expect(tester.takeException(), isNull);
     },
   );
 

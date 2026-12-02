@@ -16,6 +16,7 @@ import '../rust/download_tags.dart';
 import 'download_cancellation.dart';
 import 'audio_download.dart';
 import 'download_http.dart';
+import 'embedded_lyric_options.dart';
 
 class DownloadPostprocessOptions {
   const DownloadPostprocessOptions({
@@ -23,6 +24,7 @@ class DownloadPostprocessOptions {
     this.writeCover = true,
     this.writeLyrics = true,
     this.writeLyricFile = false,
+    this.embeddedLyrics,
     this.conversion = DownloadConversion.original,
     this.mp3Bitrate = DownloadMp3Bitrate.v0,
   });
@@ -31,6 +33,9 @@ class DownloadPostprocessOptions {
   final bool writeCover;
   final bool writeLyrics;
   final bool writeLyricFile;
+
+  /// Null retains the existing native export contract for upgraded settings/jobs.
+  final EmbeddedLyricOptions? embeddedLyrics;
   final DownloadConversion conversion;
   final DownloadMp3Bitrate mp3Bitrate;
 
@@ -39,6 +44,7 @@ class DownloadPostprocessOptions {
     bool? writeCover,
     bool? writeLyrics,
     bool? writeLyricFile,
+    EmbeddedLyricOptions? embeddedLyrics,
     DownloadConversion? conversion,
     DownloadMp3Bitrate? mp3Bitrate,
   }) => DownloadPostprocessOptions(
@@ -46,6 +52,7 @@ class DownloadPostprocessOptions {
     writeCover: writeCover ?? this.writeCover,
     writeLyrics: writeLyrics ?? this.writeLyrics,
     writeLyricFile: writeLyricFile ?? this.writeLyricFile,
+    embeddedLyrics: embeddedLyrics ?? this.embeddedLyrics,
     conversion: conversion ?? this.conversion,
     mp3Bitrate: mp3Bitrate ?? this.mp3Bitrate,
   );
@@ -252,6 +259,7 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
     cancellation?.throwIfCancelled();
   }
   var lyrics = '';
+  var embeddedLyrics = '';
   DownloadCover? cover;
 
   final futures = <Future<void>>[];
@@ -261,12 +269,23 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
       try {
         await checkAdmission?.call();
         cancellation?.throwIfCancelled();
-        lyrics = combineDownloadedLyrics(
-          await (taskLease == null
-                  ? bridge.getLyric(track)
-                  : bridge.getDownloadLyric(track, taskLease: taskLease))
-              .timeout(const Duration(seconds: 20)),
-        );
+        final text =
+            await (taskLease == null
+                    ? bridge.getLyric(track)
+                    : bridge.getDownloadLyric(track, taskLease: taskLease))
+                .timeout(const Duration(seconds: 20));
+        lyrics = combineDownloadedLyrics(text);
+        if (options.writeMetadata && options.writeLyrics) {
+          embeddedLyrics = options.embeddedLyrics == null
+              ? lyrics
+              : await bridge.exportEmbeddedLyrics(
+                  text,
+                  options.embeddedLyrics!.toJson(),
+                );
+          if (options.embeddedLyrics != null && embeddedLyrics.trim().isEmpty) {
+            warnings.add(tr('未写入歌词：没有所选类型的歌词'));
+          }
+        }
       } catch (error) {
         warnings.add(tr("歌词获取失败：{0}", [error]));
       }
@@ -329,7 +348,7 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
         track: track,
         bridge: bridge,
         taskLease: taskLease,
-        lyrics: options.writeLyrics ? lyrics : '',
+        lyrics: options.writeLyrics ? embeddedLyrics : '',
         cover: cover,
       );
     } catch (error) {
