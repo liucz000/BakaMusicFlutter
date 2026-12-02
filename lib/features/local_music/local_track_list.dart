@@ -1,6 +1,7 @@
 import '../../widgets/alphabetic_rail.dart';
 import '../../widgets/track_actions.dart';
 import '../collections/collection_page.dart';
+import '../collections/collection_track_filter.dart';
 import '../../services/player_service.dart';
 import '../../ui/adaptive/adaptive_detail_workspace.dart';
 import '../../ui/shell/workspace_content_body.dart';
@@ -259,6 +260,12 @@ class _LocalTrackListState extends State<LocalTrackList> {
   List<Map<String, dynamic>>? _index;
   Map<String, int> _sections = {};
   final Map<String, LocalMetadataEntry> _cache = {};
+  int _detailMetadataRevision = 0;
+  late final _detailTrackView = CollectionTrackView<Object>(
+    materialize: (entry) => entry is LocalMetadataEntry
+        ? _collectionTrack(entry)
+        : _indexedCollectionTrack(entry as Map<String, dynamic>),
+  );
   final Set<int> _pendingPages = {};
   final Set<int> _failedPages = {};
   bool _legacyEnd = false, _fetching = false;
@@ -284,6 +291,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         for (final row in rows) {
           _cache[row.asset.id] = row;
         }
+        _detailMetadataRevision++;
         if (rows.length != ids.length) _failedPages.add(page);
       });
     } catch (_) {
@@ -407,6 +415,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         for (final row in fresh) {
           _cache[row.asset.id] = row;
         }
+        _detailMetadataRevision++;
         _rows = first;
         _source = source;
         _sources = {for (final s in sources) s.id: s};
@@ -1278,7 +1287,15 @@ class _LocalTrackListState extends State<LocalTrackList> {
         ? tr('文件夹')
         : tr('歌单');
     final query = _detailQuery.trim().toLowerCase();
-    final rows = query.isEmpty
+    final detailView = _detailTrackView.update(
+      entries: _index ?? _rows,
+      revision: (_request, _detailMetadataRevision),
+      locale: activeLanguage,
+      query: _index == null ? query : '',
+    );
+    final rows = _index == null
+        ? detailView.visibleEntries.cast<LocalMetadataEntry>()
+        : query.isEmpty
         ? _rows
         : _rows
               .where(
@@ -1286,11 +1303,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                     collectionTrackMatches(_collectionTrack(entry), query),
               )
               .toList();
-    final tracks =
-        _selectionTracks ??
-        (_index == null
-            ? rows.map(_collectionTrack).toList()
-            : [for (final item in _index!) _indexedCollectionTrack(item)]);
+    final tracks = _selectionTracks ?? detailView.visibleTracks;
     final count =
         widget.album?.trackCount ??
         widget.folder?.trackCount ??
