@@ -1,0 +1,12 @@
+{
+  "domain": "frontend",
+  "title": "Compare download resource fields without JSON encoding",
+  "risk": "medium",
+  "nextAction": "Archived",
+  "status": "completed",
+  "branch": "main",
+  "id": "compare-download-resource-fields",
+  "currentPhase": "completed",
+  "complexity": "M",
+  "createdAt": "2026-12-02T14:27:31.9200883Z"
+}
