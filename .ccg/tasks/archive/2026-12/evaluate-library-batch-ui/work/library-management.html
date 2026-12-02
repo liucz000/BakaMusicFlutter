@@ -1,0 +1,118 @@
+<div id="library-batch-proposal">
+  <div class="viz-controls">
+    <label class="form-label">查看模式 <select class="form-select" id="lb-mode"><option value="local">本地音乐</option><option value="online">在线音乐</option></select></label>
+    <label class="form-label">查看页面 <select class="form-select" id="lb-page"><option value="library">音乐库</option><option value="playlist">我的歌单详情</option></select></label>
+  </div>
+  <div class="viz-dotted-background" aria-label="批量管理操作栏方案">
+    <div class="lb-stage"><div class="lb-phone" data-layout="top" aria-label="原位管理方案"></div></div>
+  </div>
+</div>
+<style>
+#library-batch-proposal .lb-stage{padding:20px 8px;min-height:660px;display:flex;justify-content:center;align-items:flex-start}
+#library-batch-proposal .lb-phone{--paper:light-dark(#f5f4f7,#19191d);--panel:light-dark(#fff,#25252b);--ink:light-dark(#24232b,#f3f1f7);--muted:light-dark(#686570,#b9b5c1);--line:light-dark(#e1dfe7,#44404b);--select:light-dark(#e8e0fa,#49365c);--accent:light-dark(#68518a,#cfb4ed);--danger:light-dark(#a62938,#ffb0b8);position:relative;width:100%;max-width:410px;min-height:590px;background:var(--paper);color:var(--ink);font:400 14px/1.5 system-ui,sans-serif;border-radius:26px;overflow:clip;padding:18px 14px;box-sizing:border-box}
+#library-batch-proposal .lb-phone *{box-sizing:border-box}
+#library-batch-proposal .lb-phone button{font:inherit;color:inherit;background:transparent;border:0;padding:9px;border-radius:12px;min-height:44px}
+#library-batch-proposal .lb-phone button:disabled{opacity:.4}
+#library-batch-proposal .lb-phone button:hover{background:var(--select)}
+#library-batch-proposal .lb-phone button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#library-batch-proposal .lb-phone .lb-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#library-batch-proposal .lb-phone .lb-fill{flex:1;min-width:0}
+#library-batch-proposal .lb-phone h3{font:500 22px/1.4 system-ui,sans-serif;margin:0}
+#library-batch-proposal .lb-phone p{margin:0;color:var(--muted)}
+#library-batch-proposal .lb-phone .lb-stats{display:flex;gap:10px;margin:16px 0}
+#library-batch-proposal .lb-phone .lb-stat{background:var(--panel);border-radius:18px;padding:15px;flex:1}
+#library-batch-proposal .lb-phone .lb-toolbar{min-height:58px;display:flex;align-items:center;gap:3px;flex-wrap:wrap;margin:10px 0}
+#library-batch-proposal .lb-phone .lb-toolbar.lb-context{background:var(--select);border-radius:16px;padding:3px}
+#library-batch-proposal .lb-phone .lb-toolbar strong{font-weight:500;flex:1;padding:0 4px}
+#library-batch-proposal .lb-phone .lb-danger{color:var(--danger)}
+#library-batch-proposal .lb-phone .lb-item{display:flex;align-items:center;gap:8px;background:var(--panel);border-radius:16px;margin:8px 0;padding:8px;min-height:68px}
+#library-batch-proposal .lb-phone .lb-item[data-selected="true"]{background:var(--select)}
+#library-batch-proposal .lb-phone .lb-art{width:43px;height:43px;border-radius:12px;display:grid;place-items:center;background:var(--paper);color:var(--accent);flex-shrink:0}
+#library-batch-proposal .lb-phone .lb-item button.lb-fill{text-align:left}
+#library-batch-proposal .lb-phone input[type="checkbox"]{width:22px;height:22px;accent-color:var(--accent);margin:8px}
+#library-batch-proposal .lb-phone .lb-meta{font-size:12px;color:var(--muted);display:block}
+#library-batch-proposal .lb-phone .lb-handle{cursor:grab}
+#library-batch-proposal .lb-phone .lb-menu{padding:8px;border-radius:16px;background:var(--panel);border:1px solid var(--line);display:flex;flex-wrap:wrap;gap:4px}
+#library-batch-proposal .lb-phone .lb-footer{margin-top:22px}
+#library-batch-proposal .lb-phone .lb-player{padding:10px 14px;border-radius:22px;background:var(--panel);display:flex;gap:10px;align-items:center}
+#library-batch-proposal .lb-phone .lb-nav{display:flex;justify-content:space-around;padding-top:14px;color:var(--muted)}
+#library-batch-proposal .lb-phone .lb-nav b{font-weight:500;color:var(--accent)}
+#library-batch-proposal .lb-phone .lb-toast{min-height:24px;margin-top:10px;color:var(--accent)}
+#library-batch-proposal .lb-phone .lb-overlay{position:absolute;inset:0;z-index:3;background:light-dark(#16121c66,#0009);display:flex;align-items:center;justify-content:center;padding:20px}
+#library-batch-proposal .lb-phone .lb-dialog{width:100%;padding:24px;background:var(--panel);border-radius:24px}
+#library-batch-proposal .lb-phone .lb-dialog p{margin:16px 0}
+@media(max-width:380px){#library-batch-proposal .lb-stage{padding:14px 0;min-height:720px}#library-batch-proposal .lb-phone{padding:14px 10px}}
+</style>
+<script>
+(() => {
+  const root = document.getElementById('library-batch-proposal');
+  const modeControl = root.querySelector('#lb-mode');
+  const pageControl = root.querySelector('#lb-page');
+  let mode = 'local', page = 'library';
+  const initial = () => ({kind:'select', selected:new Set(['a','c']), order:['a','b','c','d'], saved:['a','b','c','d'], menu:false, confirm:false, toast:'', drag:null});
+  const states = {top:initial()};
+  const names = {library:{a:'夜晚散步',b:'通勤路上',c:'旧日收藏',d:'周末慢慢听'},playlist:{a:'晚风',b:'沿途',c:'昨日来信',d:'慢慢走'}};
+  function render(phone) {
+    const layout = phone.dataset.layout, state = states[layout], library = page === 'library';
+    const selection = state.kind === 'select', sorting = state.kind === 'sort';
+    const action = library ? '删除歌单' : '从歌单移除';
+    const actionButton = `<button type="button" data-action="delete" class="lb-danger" ${state.selected.size ? '' : 'disabled'}>${action}</button>`;
+    const toolbar = selection
+      ? `<div class="lb-toolbar lb-context"><button type="button" data-action="cancel" aria-label="退出多选">取消</button><strong aria-live="polite">已选 ${state.selected.size} 项</strong><button type="button" data-action="all">${state.selected.size === state.order.length ? '取消全选' : '全选'}</button>${layout === 'top' ? actionButton : ''}</div>`
+      : sorting
+      ? `<div class="lb-toolbar lb-context"><button type="button" data-action="cancel">取消</button><strong>调整顺序</strong><button type="button" data-action="save">完成</button></div>`
+      : `<div class="lb-toolbar"><strong>${library ? '我的歌单' : '歌曲'}</strong><button type="button" data-action="select">管理</button>${library ? '<button type="button" data-action="create" aria-label="创建歌单">＋</button>' : ''}<button type="button" data-action="menu" aria-label="更多管理操作">更多</button></div>`;
+    phone.innerHTML = `<header><div class="lb-row"><h3 class="lb-fill">${library ? '音乐库' : '夜晚散步'}</h3><span class="lb-meta">${mode === 'local' ? '本地音乐' : '在线音乐'}</span></div>${library ? '' : '<p>我的歌单 · 4 首歌曲</p>'}</header>
+      ${library ? '<div class="lb-stats"><div class="lb-stat">我喜欢<p>128 首</p></div><div class="lb-stat">最近播放<p>50 首</p></div></div><p>听歌统计 · 累计听歌 32 小时</p>' : ''}
+      ${toolbar}
+      ${state.menu ? '<div class="lb-menu"><button type="button" data-action="sort">调整顺序</button><button type="button" data-action="select">批量管理</button></div>' : ''}
+      <div role="group" aria-label="${library ? '歌单列表' : '歌曲列表'}">${state.order.map((id,i) => `<div class="lb-item" data-id="${id}" data-selected="${selection && state.selected.has(id)}">
+        ${selection ? `<input type="checkbox" data-check="${id}" aria-label="选择${names[page][id]}" ${state.selected.has(id) ? 'checked' : ''}>` : ''}
+        <span class="lb-art" aria-hidden="true">${library ? '♫' : '♪'}</span><button type="button" class="lb-fill" data-item="${id}">${names[page][id]}<span class="lb-meta">${library ? `${[36,58,24,42][i]} 首歌曲` : '歌手 · 专辑'}</span></button>
+        ${sorting ? `<button type="button" data-drag="${id}" draggable="true" class="lb-handle" aria-label="拖动${names[page][id]}调整顺序">≡</button><button type="button" data-top="${id}" ${i === 0 ? 'disabled' : ''}>移到顶部</button>` : !selection ? `<button type="button" data-more="${id}" aria-label="${names[page][id]}的更多操作">更多</button>` : ''}
+      </div>`).join('')}</div>
+      <div class="lb-footer">${selection && layout === 'bottom' ? `<div class="lb-toolbar lb-context"><strong>${library ? '管理歌单' : '管理歌曲'}</strong>${actionButton}</div>` : ''}<div class="lb-player"><span aria-hidden="true">♪</span><div class="lb-fill">沿途<span class="lb-meta">正在播放</span></div><button type="button" data-action="play" aria-label="暂停播放">暂停</button></div>${library ? '<div class="lb-nav"><span>首页</span><span>音乐</span><b>音乐库</b><span>设置</span></div>' : ''}</div>
+      <div class="lb-toast" role="status">${state.toast}</div>
+      ${state.confirm ? `<div class="lb-overlay"><div class="lb-dialog" role="dialog" aria-modal="true" aria-label="${action}确认"><h3>${action} ${state.selected.size} ${library ? '个' : '首'}？</h3><p>${library ? '只删除所选歌单及其中的收录关系，歌曲文件和其他歌单保留。' : '仅从当前歌单移除，歌曲文件、我喜欢和其他歌单保留。'}</p><div class="lb-row"><button type="button" data-action="dismiss">取消</button><button type="button" data-action="confirm" class="lb-danger">${action}</button></div></div></div>` : ''}`;
+    if (state.confirm) phone.querySelector('[data-action="dismiss"]').focus();
+  }
+  const phones = [...root.querySelectorAll('.lb-phone')];
+  function renderAll(){ phones.forEach(render); }
+  function enter(state,kind){state.kind=kind;state.menu=false;state.confirm=false;state.toast='';state.selected.clear();if(kind==='sort')state.saved=[...state.order];}
+  phones.forEach(phone => {
+    let holdTimer;
+    phone.addEventListener('pointerdown',event => {
+      const item = event.target.closest('[data-item]');
+      if (!item || states[phone.dataset.layout].kind !== 'browse') return;
+      holdTimer=setTimeout(() => {const state=states[phone.dataset.layout];enter(state,'select');state.selected.add(item.dataset.item);render(phone);},550);
+    });
+    ['pointerup','pointercancel','pointermove'].forEach(type => phone.addEventListener(type,() => clearTimeout(holdTimer)));
+    phone.addEventListener('change',event => {const id=event.target.dataset.check;if(!id)return;const state=states[phone.dataset.layout];if(event.target.checked)state.selected.add(id);else state.selected.delete(id);render(phone);});
+    phone.addEventListener('click',event => {
+      const button=event.target.closest('button');if(!button)return;
+      const state=states[phone.dataset.layout], action=button.dataset.action;
+      if(state.confirm && !['dismiss','confirm'].includes(action))return;
+      if(action==='cancel'){if(state.kind==='sort')state.order=[...state.saved];enter(state,'browse');}
+      if(action==='select')enter(state,'select');
+      if(action==='sort')enter(state,'sort');
+      if(action==='menu')state.menu=!state.menu;
+      if(action==='save'){state.saved=[...state.order];enter(state,'browse');state.toast='顺序已保存';}
+      if(action==='all')state.selected=state.selected.size===state.order.length?new Set():new Set(state.order);
+      if(action==='delete')state.confirm=true;
+      if(action==='dismiss')state.confirm=false;
+      if(action==='confirm'){const count=state.selected.size;state.order=state.order.filter(id=>!state.selected.has(id));enter(state,'browse');state.toast=`已${page==='library'?'删除':'移除'} ${count} 项`;}
+      if(button.dataset.top){const id=button.dataset.top;state.order=[id,...state.order.filter(other=>other!==id)];}
+      if(button.dataset.item){const id=button.dataset.item;if(state.kind==='select'){if(state.selected.has(id))state.selected.delete(id);else state.selected.add(id);}else if(state.kind==='browse')state.toast=page==='library'?'歌单可正常打开；长按可进入多选':'轻点可正常播放；长按可进入多选';}
+      if(button.dataset.more)state.toast='单项操作保留在这里；长按直接进入多选';
+      if(action==='play')state.toast='管理列表时保留播放控制';
+      if(action==='create')state.toast='创建歌单保留独立入口';
+      render(phone);
+    });
+    phone.addEventListener('dragstart',event=>{const handle=event.target.closest('[data-drag]');if(handle){states[phone.dataset.layout].drag=handle.dataset.drag;event.dataTransfer.setData('text/plain',handle.dataset.drag);}});
+    phone.addEventListener('dragover',event=>{if(states[phone.dataset.layout].kind==='sort')event.preventDefault();});
+    phone.addEventListener('drop',event=>{event.preventDefault();const state=states[phone.dataset.layout],target=event.target.closest('[data-id]');if(state.kind!=='sort'||!target||!state.drag||target.dataset.id===state.drag)return;const id=state.drag;state.order=state.order.filter(other=>other!==id);state.order.splice(state.order.indexOf(target.dataset.id),0,id);state.drag=null;render(phone);});
+  });
+  function reset(){mode=modeControl.value;page=pageControl.value;states.top=initial();renderAll();}
+  modeControl.addEventListener('change',reset);pageControl.addEventListener('change',reset);renderAll();
+})();
+</script>

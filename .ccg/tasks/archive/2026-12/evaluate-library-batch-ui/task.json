@@ -1,0 +1,12 @@
+{
+  "id": "evaluate-library-batch-ui",
+  "title": "评估双模式音乐库歌单排序和批量管理UI",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "low",
+  "domain": "product",
+  "currentPhase": "completed",
+  "nextAction": "完整交互方案与示意交付，功能实施待用户决定",
+  "createdAt": "2026-12-02T06:56:37.613965Z",
+  "branch": "main"
+}
