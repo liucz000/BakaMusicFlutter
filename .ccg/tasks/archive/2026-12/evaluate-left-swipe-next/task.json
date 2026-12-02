@@ -1,0 +1,12 @@
+{
+  "id": "evaluate-left-swipe-next",
+  "title": "评估左滑下一首的用户价值",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "product",
+  "currentPhase": "completed",
+  "nextAction": "产品评估完成；实现待单独请求",
+  "createdAt": "2026-12-02T06:50:02.2713138Z",
+  "branch": "main"
+}
