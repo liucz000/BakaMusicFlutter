@@ -608,7 +608,11 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  Widget _playlistCard(BuildContext context, PlaylistSummary playlist) {
+  Widget _playlistCard(
+    BuildContext context,
+    PlaylistSummary playlist,
+    int index,
+  ) {
     final selected =
         DetailWorkspaceScope.maybeOf(context)?.selection ==
         ('playlist', playlist.id);
@@ -645,7 +649,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   LibraryPlaylistSortActions(
                     controller: _management,
                     id: playlist.id,
-                    index: _management.draftIds.indexOf(playlist.id),
+                    index: index,
                   )
                 else if (!selecting)
                   MiuixOverlayIconDropdownMenu.entries(
@@ -791,14 +795,14 @@ class _LibraryPageState extends State<LibraryPage> {
                   onReorderItem: _management.reorderItem,
                   itemBuilder: (context, i) => KeyedSubtree(
                     key: ValueKey(displayed[i].id),
-                    child: _playlistCard(context, displayed[i]),
+                    child: _playlistCard(context, displayed[i], i),
                   ),
                 )
               else
                 SliverList.builder(
                   itemCount: _playlists.length,
                   itemBuilder: (context, i) =>
-                      _playlistCard(context, _playlists[i]),
+                      _playlistCard(context, _playlists[i], i),
                 ),
             ],
           ),
