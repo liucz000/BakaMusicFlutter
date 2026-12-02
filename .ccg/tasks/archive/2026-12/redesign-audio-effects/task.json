@@ -1,0 +1,13 @@
+{
+  "id": "redesign-audio-effects",
+  "currentPhase": "completed",
+  "createdAt": "2026-12-02T00:21:36.1063333Z",
+  "status": "completed",
+  "branch": "main",
+  "title": "重设计播放器底栏与共享音频效果面板",
+  "domain": "audio-ui",
+  "nextAction": "功能提交64212dc；待按需打包及真机听感验证",
+  "risk": "medium",
+  "complexity": "L",
+  "commit": "64212dc"
+}
