@@ -425,6 +425,13 @@ separately: compact control width changes legitimately relayout compact text.
 Fence outgoing layers from pointer input, focus and semantics; retire them when
 all transition clocks finish, and snap every clock when reduced motion changes.
 
+Do not fade a live glass backdrop through an ancestor Opacity saveLayer. Keep
+the capture on the scene and fade tint, highlight and content independently;
+separate backdrop groups for overlapping transition layers. Verify actual pixels
+near opacity endpoints in both themes: settled geometry misses compositing
+brightness jumps. Stop subpixel spring tails without changing the visible curve.
+
+
 ## Playback visualization ownership
 
 Serialize EventChannel cancellation across changing artwork/control surfaces; per-widget cancellation alone cannot prevent an old owner from cancelling a successor. Stop capture on pause and retire display-only release motion when hidden, even when its capture key is already null. Native borrowed buffers mutate in place, so paint invalidation cannot rely on list identity. Preserve physical-pixel motion coefficients through explicit device-pixel-ratio conversion.

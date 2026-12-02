@@ -166,7 +166,7 @@ class _ScrollNavigationDockState extends State<ScrollNavigationDock>
             _size.value,
             target,
             _size.velocity,
-            tolerance: const Tolerance(distance: .001, velocity: .001),
+            tolerance: const Tolerance(distance: .001, velocity: .05),
           ),
         );
         _compact.animateWith(
@@ -179,7 +179,7 @@ class _ScrollNavigationDockState extends State<ScrollNavigationDock>
             _compact.value,
             target,
             _compact.velocity,
-            tolerance: const Tolerance(distance: .001, velocity: .001),
+            tolerance: const Tolerance(distance: .001, velocity: .05),
           ),
         );
       }
@@ -231,8 +231,8 @@ class _ScrollNavigationDockState extends State<ScrollNavigationDock>
               enabled: expanded == _expanded,
               child: AnimatedBuilder(
                 animation: _transition,
-                child: child,
-                builder: (context, child) => Opacity(
+                child: BackdropGroup(child: child),
+                builder: (context, child) => GlassDockLayer(
                   key: ValueKey(
                     expanded ? 'expanded-dock-opacity' : 'compact-dock-opacity',
                   ),

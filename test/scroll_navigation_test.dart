@@ -61,6 +61,135 @@ void main() {
   });
   for (final dark in [false, true]) {
     testWidgets(
+      'glass tint stays continuous across opacity endpoints dark=$dark',
+      (tester) async {
+        final controller = ScrollNavigationController();
+        addTearDown(controller.dispose);
+        final boundary = GlobalKey();
+        await tester.pumpWidget(
+          MiuixTheme(
+            data: dark ? MiuixThemeData.dark() : MiuixThemeData.light(),
+            child: MaterialApp(
+              home: Center(
+                child: RepaintBoundary(
+                  key: boundary,
+                  child: SizedBox(
+                    width: 400,
+                    height: 240,
+                    child: ColoredBox(
+                      color: const Color(0xff387ca8),
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: SizedBox(
+                          width: 360,
+                          child: BackdropGroup(
+                            child: ScrollNavigationDock(
+                              controller: controller,
+                              hasPlayer: true,
+                              icon: Icons.home_rounded,
+                              label: 'Home',
+                              navigation: GlassNavigationBar(
+                                index: 0,
+                                onSelected: (_) {},
+                              ),
+                              player: const GlassDockSurface(
+                                child: SizedBox(height: 64),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        Future<List<int>> sample([int y = 208]) async {
+          final render =
+              boundary.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          return (await tester.runAsync(() async {
+            final image = await render.toImage();
+            try {
+              final bytes = (await image.toByteData(
+                format: ui.ImageByteFormat.rawRgba,
+              ))!;
+              final offset = (y * image.width + 300) * 4;
+              return List.generate(3, (i) => bytes.getUint8(offset + i));
+            } finally {
+              image.dispose();
+            }
+          }))!;
+        }
+
+        controller.value = false;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 280));
+        final before = await sample();
+        await tester.pump(const Duration(milliseconds: 19));
+        final lastFade = await sample();
+        await tester.pump(const Duration(milliseconds: 1));
+        final opaque = await sample();
+        await tester.pumpAndSettle();
+        final settled = await sample();
+        for (var i = 0; i < 3; i++) {
+          expect((before[i] - lastFade[i]).abs(), lessThanOrEqualTo(3));
+          expect(
+            (lastFade[i] - opaque[i]).abs(),
+            lessThanOrEqualTo(3),
+            reason:
+                'glass color must not jump when opacity releases its saveLayer',
+          );
+          expect(
+            (opaque[i] - settled[i]).abs(),
+            lessThanOrEqualTo(3),
+            reason:
+                'retiring outgoing glass must not change the surviving tint',
+          );
+        }
+        controller.reveal();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 240));
+        final beforeExpanded = await sample(144);
+        await tester.pump(const Duration(milliseconds: 19));
+        final lastExpandedFade = await sample(144);
+        await tester.pump(const Duration(milliseconds: 1));
+        final expandedOpaque = await sample(144);
+        await tester.pumpAndSettle();
+        final expandedSettled = await sample(144);
+        for (var i = 0; i < 3; i++) {
+          expect(
+            (beforeExpanded[i] - lastExpandedFade[i]).abs(),
+            lessThanOrEqualTo(3),
+          );
+          expect(
+            (lastExpandedFade[i] - expandedOpaque[i]).abs(),
+            lessThanOrEqualTo(3),
+          );
+          expect(
+            (expandedOpaque[i] - expandedSettled[i]).abs(),
+            lessThanOrEqualTo(3),
+          );
+        }
+        // Do not keep scheduling frames for spring tails below a screen pixel.
+        controller.value = false;
+        await tester.pump();
+        var settlingFrames = 0;
+        while (tester.binding.transientCallbackCount > 0 &&
+            settlingFrames < 60) {
+          await tester.pump(const Duration(milliseconds: 16));
+          settlingFrames++;
+        }
+        expect(settlingFrames, lessThanOrEqualTo(30));
+        expect(tester.getSize(find.byType(ScrollNavigationDock)).height, 64);
+      },
+    );
+  }
+  for (final dark in [false, true]) {
+    testWidgets(
       'dock paints pressed and dragged indicator overflow dark=$dark',
       (tester) async {
         final controller = ScrollNavigationController();
@@ -251,7 +380,7 @@ void main() {
             final builds = playerBuilds;
             final layouts = playerLayouts;
             double alpha(bool expanded) => tester
-                .widget<Opacity>(
+                .widget<GlassDockLayer>(
                   find.byKey(
                     ValueKey(
                       expanded

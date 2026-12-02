@@ -11,6 +11,25 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 
+/// Fades glass chrome without placing its backdrop capture in an opacity layer.
+/// Each overlapping layer must also own a separate [BackdropGroup].
+class GlassDockLayer extends InheritedWidget {
+  const GlassDockLayer({
+    super.key,
+    required this.opacity,
+    required super.child,
+  });
+  final double opacity;
+
+  static double opacityOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<GlassDockLayer>()?.opacity ??
+      1;
+
+  @override
+  bool updateShouldNotify(GlassDockLayer oldWidget) =>
+      opacity != oldWidget.opacity;
+}
+
 class GlassDockSurface extends StatelessWidget {
   const GlassDockSurface({
     super.key,
@@ -18,15 +37,18 @@ class GlassDockSurface extends StatelessWidget {
     this.surfaceColor,
     this.highlightBrightness,
     this.castShadow = true,
+    this.fadeContent = true,
   });
   final Widget child;
   // Optional presentation overrides; home navigation keeps its existing tint.
   final Color? surfaceColor;
   final Brightness? highlightBrightness;
   final bool castShadow;
+  final bool fadeContent;
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
+    final opacity = GlassDockLayer.opacityOf(context);
     final theme = MiuixTheme.of(context);
     final dark = theme.brightness == Brightness.dark;
     const shape = RoundedRectangleBorder(
@@ -38,7 +60,9 @@ class GlassDockSurface extends StatelessWidget {
         shadows: [
           if (castShadow)
             BoxShadow(
-              color: Colors.black.withValues(alpha: dark ? .16 : .055),
+              color: Colors.black.withValues(
+                alpha: (dark ? .16 : .055) * opacity,
+              ),
               blurRadius: 16,
               offset: const Offset(0, 4),
             ),
@@ -47,11 +71,14 @@ class GlassDockSurface extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(32),
         child: BackdropFilter.grouped(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          // Capture the live scene outside the fading chrome's saveLayer.
+          // A zero-strength filter makes entrance/retirement continuous too.
+          enabled: opacity > 0,
+          filter: ImageFilter.blur(sigmaX: 16 * opacity, sigmaY: 16 * opacity),
           child: MiuixHighlight(
             shape: shape,
             highlight: Highlight(
-              alpha: .32,
+              alpha: .32 * opacity,
               width: .65,
               style:
                   (highlightBrightness ?? theme.brightness) == Brightness.dark
@@ -60,11 +87,19 @@ class GlassDockSurface extends StatelessWidget {
             ),
             child: ColoredBox(
               color:
-                  surfaceColor ??
-                  theme.colors.surfaceContainer.withValues(
-                    alpha: dark ? .62 : .66,
-                  ),
-              child: RepaintBoundary(child: child),
+                  (surfaceColor ??
+                          theme.colors.surfaceContainer.withValues(
+                            alpha: dark ? .62 : .66,
+                          ))
+                      .withValues(
+                        alpha:
+                            (surfaceColor?.a ?? (dark ? .62 : .66)) * opacity,
+                      ),
+              child: RepaintBoundary(
+                child: fadeContent
+                    ? Opacity(opacity: opacity, child: child)
+                    : child,
+              ),
             ),
           ),
         ),
@@ -257,6 +292,7 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
         builder: (context, constraints) {
           _width = constraints.maxWidth;
           final tabWidth = ((widget.expandedWidth ?? _width) - 8) / 4;
+          final opacity = GlassDockLayer.opacityOf(context);
           final collapse = widget.collapseProgress;
           final otherOpacity = 1 - (collapse / .45).clamp(0.0, 1.0);
           return Listener(
@@ -275,7 +311,10 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
                   children: [
                     const Positioned.fill(
                       child: RepaintBoundary(
-                        child: GlassDockSurface(child: SizedBox.expand()),
+                        child: GlassDockSurface(
+                          fadeContent: false,
+                          child: SizedBox.expand(),
+                        ),
                       ),
                     ),
                     Positioned(
@@ -296,9 +335,11 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(40),
                               color: (dark ? Colors.white : Colors.black)
-                                  .withValues(alpha: .07),
+                                  .withValues(alpha: .07 * opacity),
                               border: Border.all(
-                                color: Colors.white.withValues(alpha: .24),
+                                color: Colors.white.withValues(
+                                  alpha: .24 * opacity,
+                                ),
                                 width: .7,
                               ),
                               boxShadow: [
@@ -306,7 +347,8 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
                                   color: Colors.black.withValues(
                                     alpha:
                                         ((_scaleY.value - 1).clamp(0, .4)) *
-                                        .12,
+                                        .12 *
+                                        opacity,
                                   ),
                                   blurRadius: 9,
                                 ),
@@ -379,10 +421,13 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
                                             child: Icon(
                                               widget.itemIcons[i],
                                               size: 26,
-                                              color: logical.round() == i
-                                                  ? colors.primary
-                                                  : colors
-                                                        .onSurfaceVariantSummary,
+                                              color: _fadeDockColor(
+                                                logical.round() == i
+                                                    ? colors.primary
+                                                    : colors
+                                                          .onSurfaceVariantSummary,
+                                                opacity,
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -406,3 +451,6 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
     );
   }
 }
+
+Color _fadeDockColor(Color color, double opacity) =>
+    color.withValues(alpha: color.a * opacity);
