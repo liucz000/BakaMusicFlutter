@@ -3,6 +3,7 @@ import 'package:baka_music/l10n/app_locale.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
@@ -167,7 +168,7 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
         : state.anchor >= 0
         ? [state.anchor]
         : <int>[];
-    if (_visible.join(',') != next.join(',') || _interlude != interlude) {
+    if (!listEquals(_visible, next) || _interlude != interlude) {
       setState(() {
         _visible = next;
         _interlude = interlude;
