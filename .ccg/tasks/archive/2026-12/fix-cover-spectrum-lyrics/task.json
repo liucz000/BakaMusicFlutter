@@ -1,0 +1,11 @@
+{
+  "id": "fix-cover-spectrum-lyrics",
+  "title": "Keep cover spectrum off lyrics page bottom",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived; device visual verification remains separate",
+  "validation": "69 affected host tests passed; targeted analyzer no errors/warnings; whitespace check passed"
+}
