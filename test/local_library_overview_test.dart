@@ -12,6 +12,7 @@ import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/services/library_service.dart';
 import 'package:baka_music/widgets/track_artwork.dart';
+import 'package:baka_music/widgets/alphabetic_rail.dart';
 
 import 'support/local_collection_setup.dart';
 
@@ -25,12 +26,23 @@ class Covers extends Fake implements LocalLibraryService {
 }
 
 class OverviewLibrary extends Covers {
+  OverviewLibrary({this.items = const []});
+
+  final List<LocalPlaylist> items;
+
   @override
   Future<int> favoriteCount() async => 0;
 
   @override
   Future<List<LocalPlaylist>> playlists({
     String? afterId,
+    int limit = 50,
+  }) async => items;
+
+  @override
+  Future<List<LocalPlaylistEntry>> playlistPage(
+    String id, {
+    String afterPosition = '0',
     int limit = 50,
   }) async => [];
 }
@@ -51,6 +63,49 @@ LocalMetadataEntry member(String id) => LocalMetadataEntry.fromJson({
 });
 void main() {
   setUpAll(initializeLocalCollectionPlayer);
+  for (final populated in [false, true]) {
+    testWidgets('library overview has no alphabetic rail: $populated', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            home: LocalPlaylistsPage(
+              root: true,
+              library: OverviewLibrary(
+                items: populated
+                    ? [
+                        LocalPlaylist.fromJson({
+                          'id': 'overview-playlist',
+                          'title': 'Weekend',
+                          'trackCount': 0,
+                        }),
+                      ]
+                    : [],
+              ),
+              onPlay: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AlphabeticRail), findsNothing);
+      expect(find.byIcon(Icons.sort_by_alpha), findsNothing);
+      expect(find.byType(LibraryStatCard), findsWidgets);
+      if (populated) {
+        await tester.scrollUntilVisible(
+          find.text('Weekend'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Weekend'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
   test('local overview history and totals exclude online records', () async {
     final library = await LibraryService.open();
     final local = Track.fromJson({

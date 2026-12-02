@@ -1,0 +1,12 @@
+{
+  "id": "remove-local-library-alphabetic-rail",
+  "title": "移除本地音乐库总览右侧字母索引",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "修复和本地回归验证完成",
+  "createdAt": "2026-12-02T07:00:03.6997016Z",
+  "branch": "main"
+}
