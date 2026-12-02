@@ -1,0 +1,12 @@
+{
+  "id": "cache-pv-morph-membership",
+  "createdAt": "2026-12-02T14:09:47.9763764Z",
+  "risk": "medium",
+  "currentPhase": "completed",
+  "complexity": "M",
+  "title": "Reuse immutable PV morph glyph membership",
+  "status": "completed",
+  "branch": "main",
+  "nextAction": "Archived",
+  "domain": "frontend"
+}
