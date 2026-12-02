@@ -1,0 +1,12 @@
+{
+  "risk": "medium",
+  "status": "completed",
+  "domain": "frontend",
+  "title": "Support file-manager style swipe range deselection",
+  "complexity": "L",
+  "nextAction": "Archived; implementation commit d81ecae",
+  "createdAt": "2026-12-02T09:17:35.0318314Z",
+  "id": "toggle-swipe-ranges",
+  "branch": "main",
+  "currentPhase": "completed"
+}

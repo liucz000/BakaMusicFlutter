@@ -1,0 +1,2 @@
+# Requirements
+Paired left-swipe range selection follows the initial row state: an unselected start selects the inclusive range; a selected start deselects the inclusive range. Toggle the first row immediately, freeze the operation until the endpoint, retain outside selections and support reverse direction/mixed ranges/same row. Taps remain independent; select-all, owner changes and session retirement clear anchors. Preserve busy guards and unrelated concurrent playback presentation work.
