@@ -28,6 +28,7 @@ extension _AudioEffectsPanel on _AudioEffectsSheetState {
     bool? enabled,
     VoidCallback? onOpen,
     Widget? leading,
+    bool? expanded,
   }) => InkWell(
     onTap: (enabled ?? _enabled) ? onOpen ?? () => onChanged(!value) : null,
     child: ConstrainedBox(
@@ -76,10 +77,14 @@ extension _AudioEffectsPanel on _AudioEffectsSheetState {
             SizedBox(
               width: 19,
               child: onOpen != null
-                  ? Icon(
-                      Icons.chevron_right_rounded,
-                      size: 19,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ? AnimatedRotation(
+                      duration: _motionDuration,
+                      turns: expanded == true ? .25 : 0,
+                      child: Icon(
+                        Icons.chevron_right_rounded,
+                        size: 19,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     )
                   : null,
             ),
@@ -162,7 +167,7 @@ extension _AudioEffectsPanel on _AudioEffectsSheetState {
           icon: Icons.tune_rounded,
           value: _prefs['equalizerEnabled'] == true,
           onChanged: (v) => _change('equalizerEnabled', v),
-          onOpen: () => _rebuild(() => _page = 'editor'),
+          onOpen: () => _openPage('editor'),
         ),
       ]),
       _headphones(),
@@ -174,26 +179,51 @@ extension _AudioEffectsPanel on _AudioEffectsSheetState {
           value: _prefs['hallEnabled'] == true,
           onChanged: (v) => _change('hallEnabled', v),
           onOpen: () => _rebuild(() => _hallExpanded = !_hallExpanded),
+          expanded: _hallExpanded,
         ),
-        if (_hallExpanded) ...[
-          const Divider(height: 1, indent: 20, endIndent: 20),
-          _slider('空间大小', 'roomSize', .1, .95, fallback: .9),
-          _slider('混合比例', 'wetMix', 0, 1, fallback: .75),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: _enabled
-                  ? () => _run(
-                      () => widget.settings.update({
-                        'roomSize': .9,
-                        'wetMix': .75,
-                      }),
-                    )
-                  : null,
-              child: Text(tr('恢复默认')),
+        ClipRect(
+          key: const ValueKey('hall-disclosure'),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: _hallExpanded ? 1 : 0),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : Duration(milliseconds: _hallExpanded ? 280 : 210),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, child) => Align(
+              alignment: Alignment.topCenter,
+              heightFactor: value,
+              child: Opacity(opacity: value, child: child),
+            ),
+            child: ExcludeSemantics(
+              excluding: !_hallExpanded,
+              child: IgnorePointer(
+                ignoring: !_hallExpanded,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Divider(height: 1, indent: 20, endIndent: 20),
+                    _slider('空间大小', 'roomSize', .1, .95, fallback: .9),
+                    _slider('混合比例', 'wetMix', 0, 1, fallback: .75),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: _enabled
+                            ? () => _run(
+                                () => widget.settings.update({
+                                  'roomSize': .9,
+                                  'wetMix': .75,
+                                }),
+                              )
+                            : null,
+                        child: Text(tr('恢复默认')),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
-        ],
+        ),
       ]),
       _card([_switch('立体声混响', 'reverbEnabled')]),
       _card([_switch('压缩器', 'compressorEnabled')]),

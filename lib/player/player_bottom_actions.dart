@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import '../features/audio_effects/audio_effects_icon.dart';
 import '../l10n/app_locale.dart';
 import '../services/player_service.dart';
+import '../services/audio_effects_settings.dart';
+import '../services/hpx_settings.dart';
 
 /// Five stable slots on both workspaces, including the landscape player.
 class PlayerBottomActions extends StatefulWidget {
@@ -92,12 +94,27 @@ class _PlayerBottomActionsState extends State<PlayerBottomActions> {
           ),
         ),
         Expanded(
-          child: IconButton(
-            key: const ValueKey('player-audio-effects'),
-            tooltip: tr('音频效果'),
-            onPressed: widget.onEffects,
-            color: muted,
-            icon: const AudioEffectsIcon(size: 23),
+          child: ListenableBuilder(
+            listenable: Listenable.merge([
+              AudioEffectsSettings.instance.preferences,
+              HpxSettings.instance.preferences,
+            ]),
+            builder: (context, _) {
+              final active =
+                  AudioEffectsSettings.instance.hasEnabledEffects ||
+                  HpxSettings.instance.preferences.value['enabled'] == true;
+              return IconButton(
+                key: const ValueKey('player-audio-effects'),
+                tooltip: tr('音频效果'),
+                onPressed: widget.onEffects,
+                color: active ? Colors.white : muted,
+                isSelected: active,
+                icon: AudioEffectsIcon(
+                  size: 23,
+                  color: active ? Colors.white : muted,
+                ),
+              );
+            },
           ),
         ),
         Expanded(

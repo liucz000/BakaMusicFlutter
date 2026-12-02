@@ -339,9 +339,11 @@ tests do not establish real-device speed support or audible behavior.
 ## Shared audio-effects controls
 
 Commit shuffle and repeat changes together in the native queue for the unified
-playback-mode control. Effects menus in the player and song actions use the same
-application-themed adaptive sheet and consume editor/preset back navigation before
-dismissal. Preserve a selected preset only while its gain/filter values match.
+playback-mode control. The player toolbar opens the shared
+application-themed adaptive effects sheet, which consumes editor/preset back
+navigation before dismissal. Preserve a selected preset only while its gain/filter values match.
+Internal sheet transitions exclude outgoing controls from interaction and
+semantics, and honor system reduced-motion settings for pages and disclosures.
 
 Persist validated effect settings before publishing them. Keep first activation
 retryable after a source-reload failure; raw PCM sinks must also admit enablement

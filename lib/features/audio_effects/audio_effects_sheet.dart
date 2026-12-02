@@ -83,6 +83,7 @@ class AudioEffectsSheet extends StatefulWidget {
 
 class _AudioEffectsSheetState extends State<AudioEffectsSheet> {
   String _page = 'main';
+  bool _forward = true;
   bool _busy = false;
   String? _error;
   String? _notice;
@@ -188,6 +189,40 @@ class _AudioEffectsSheetState extends State<AudioEffectsSheet> {
     }
   }
 
+  void _openPage(String page) {
+    if (_page == page) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      const order = ['main', 'editor', 'presets'];
+      _forward = order.indexOf(page) > order.indexOf(_page);
+      _page = page;
+    });
+  }
+
+  Duration get _motionDuration => MediaQuery.disableAnimationsOf(context)
+      ? Duration.zero
+      : const Duration(milliseconds: 280);
+
+  Widget _pageTransition(Widget child, Animation<double> animation) =>
+      AnimatedBuilder(
+        animation: animation,
+        child: child,
+        builder: (context, child) {
+          final incoming = child!.key == ValueKey(_page);
+          final direction =
+              (_forward ? 1.0 : -1.0) *
+              (Directionality.of(context) == TextDirection.rtl ? -1 : 1);
+          final progress = Curves.easeOutCubic.transform(animation.value);
+          return FractionalTranslation(
+            translation: Offset(
+              (1 - progress) * (incoming ? .12 : -.06) * direction,
+              0,
+            ),
+            child: Opacity(opacity: progress, child: child),
+          );
+        },
+      );
+
   void _rebuild(VoidCallback operation) => setState(operation);
 
   bool get _enabled => !_busy && widget.settings.available.value;
@@ -218,8 +253,8 @@ class _AudioEffectsSheetState extends State<AudioEffectsSheet> {
           for (final category in ['builtin', 'autoeq', 'imported'])
             ...presets.where((preset) => preset['category'] == category),
         ];
-        _page = 'presets';
       });
+      _openPage('presets');
     }
   });
   @override
@@ -232,7 +267,7 @@ class _AudioEffectsSheetState extends State<AudioEffectsSheet> {
       canPop: _page == 'main',
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && mounted) {
-          setState(() => _page = _page == 'presets' ? 'editor' : 'main');
+          _openPage(_page == 'presets' ? 'editor' : 'main');
         }
       },
       child: AdaptiveSheetBody(
@@ -259,9 +294,8 @@ class _AudioEffectsSheetState extends State<AudioEffectsSheet> {
                   if (_page != 'main')
                     IconButton(
                       tooltip: tr('返回'),
-                      onPressed: () => setState(
-                        () => _page = _page == 'presets' ? 'editor' : 'main',
-                      ),
+                      onPressed: () =>
+                          _openPage(_page == 'presets' ? 'editor' : 'main'),
                       icon: const Icon(Icons.arrow_back_rounded),
                     ),
                   Expanded(
@@ -321,16 +355,33 @@ class _AudioEffectsSheetState extends State<AudioEffectsSheet> {
                 ),
               ),
             Expanded(
-              child: SingleChildScrollView(
-                key: ValueKey(_page),
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: _page == 'main'
-                      ? _main()
-                      : _page == 'editor'
-                      ? _editor()
-                      : _picker(),
+              child: ClipRect(
+                child: AnimatedSwitcher(
+                  duration: _motionDuration,
+                  reverseDuration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 210),
+                  transitionBuilder: _pageTransition,
+                  layoutBuilder: (current, previous) => Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      for (final child in previous)
+                        ExcludeSemantics(child: IgnorePointer(child: child)),
+                      ?current,
+                    ],
+                  ),
+                  child: SingleChildScrollView(
+                    key: ValueKey(_page),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: _page == 'main'
+                          ? _main()
+                          : _page == 'editor'
+                          ? _editor()
+                          : _picker(),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -348,8 +399,8 @@ class _AudioEffectsSheetState extends State<AudioEffectsSheet> {
     if (mounted) {
       setState(() {
         _presets = presets;
-        _page = 'editor';
       });
+      _openPage('editor');
     }
   });
   Future<void> _export(String format) => _run(() async {

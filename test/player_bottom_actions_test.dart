@@ -1,11 +1,78 @@
 import 'dart:async';
 
+import 'package:baka_music/services/audio_effects_settings.dart';
+import 'package:baka_music/services/hpx_settings.dart';
+
 import 'package:baka_music/player/player_bottom_actions.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('effects reflect every committed effect and headphone toggle', (
+    tester,
+  ) async {
+    final effects = AudioEffectsSettings.instance.preferences;
+    final headphones = HpxSettings.instance.preferences;
+    final savedEffects = effects.value;
+    final savedHeadphones = headphones.value;
+    addTearDown(() {
+      effects.value = savedEffects;
+      headphones.value = savedHeadphones;
+    });
+    effects.value = {};
+    headphones.value = {'enabled': false};
+    final loop = ValueNotifier(BakaLoopMode.off);
+    final shuffle = ValueNotifier(false);
+    addTearDown(loop.dispose);
+    addTearDown(shuffle.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PlayerBottomActions(
+            quality: const Text('AUTO'),
+            loopMode: loop,
+            shuffle: shuffle,
+            onCycleMode: () async {},
+            onEffects: () {},
+            onSecondary: null,
+            onQueue: () {},
+          ),
+        ),
+      ),
+    );
+    IconButton button() => tester.widget<IconButton>(
+      find.byKey(const ValueKey('player-audio-effects')),
+    );
+    expect(button().isSelected, false);
+    expect(button().color, Colors.white60);
+    for (final key in [
+      'equalizerEnabled',
+      'hallEnabled',
+      'reverbEnabled',
+      'compressorEnabled',
+      'loudnessEnabled',
+    ]) {
+      effects.value = {key: true};
+      await tester.pump();
+      expect(button().isSelected, true, reason: key);
+      expect(button().color, Colors.white);
+      effects.value = {key: false};
+      await tester.pump();
+      expect(button().isSelected, false, reason: key);
+    }
+    headphones.value = {'enabled': true};
+    await tester.pump();
+    expect(button().isSelected, true);
+    effects.value = {'hallEnabled': true};
+    headphones.value = {'enabled': false};
+    await tester.pump();
+    expect(button().isSelected, true);
+    effects.value = {};
+    await tester.pump();
+    expect(button().isSelected, false);
+  });
+
   for (final local in [false, true]) {
     for (final width in [280.0, 720.0]) {
       testWidgets('five stable action positions local=$local width=$width', (

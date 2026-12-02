@@ -269,7 +269,7 @@ extension _AudioEffectsEditor on _AudioEffectsSheetState {
             onTap: _enabled
                 ? () => _run(() async {
                     await widget.settings.selectPreset('${preset['id']}');
-                    if (mounted) _rebuild(() => _page = 'editor');
+                    if (mounted) _openPage('editor');
                   })
                 : null,
           ),

@@ -17,6 +17,7 @@ import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/services/local_media_resolver.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/widgets/track_actions.dart';
+import 'package:baka_music/widgets/baka_menu.dart';
 import 'package:baka_music/player/player_page.dart';
 import 'package:baka_music/player/landscape_song_details.dart';
 import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
@@ -27,7 +28,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:baka_music/features/audio_effects/audio_effects_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -173,6 +173,7 @@ void main() {
                     context,
                     track ?? song,
                     fromPlayer: true,
+                    extraItems: const [BakaMenuItem('sleepTimer', '定时停止')],
                   );
                 },
                 child: const Text('Actions'),
@@ -220,26 +221,6 @@ void main() {
     );
   }
 
-  actionsTest('song audio effects returns to its owner when dismissed', (
-    tester,
-  ) async {
-    await openMenu(tester);
-    await tester.scrollUntilVisible(
-      find.text('音频效果'),
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
-    await tap(tester, '音频效果');
-    await waitFor(tester, find.byType(AudioEffectsSheet));
-    await tester.binding.handlePopRoute();
-    await tester.pump(const Duration(milliseconds: 600));
-    await finishAction(tester);
-    await tester.pumpAndSettle();
-    expect(find.byType(AudioEffectsSheet), findsNothing);
-    expect(find.text('Actions').hitTestable(), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
   actionsTest(
     'shared local song actions exclude remote operations and favorite in native library',
     (tester) async {
@@ -248,18 +229,17 @@ void main() {
       for (final label in ['下载', '搜索歌词', '搜索封面', '分享歌曲', '播放 MV']) {
         expect(find.text(label), findsNothing);
       }
+      expect(find.text('音频效果'), findsNothing);
       await tester.scrollUntilVisible(
-        find.text('音频效果'),
+        find.text('歌词偏移'),
         200,
         scrollable: find.byType(Scrollable).last,
       );
-      expect(find.text('音频效果'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('歌词偏移'),
-        -200,
-        scrollable: find.byType(Scrollable).last,
-      );
       expect(find.text('歌词偏移'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('歌词偏移')).dy,
+        greaterThan(tester.getTopLeft(find.text('定时停止')).dy),
+      );
       await tap(tester, '收藏');
       await finishAction(tester);
       await tester.pumpAndSettle();

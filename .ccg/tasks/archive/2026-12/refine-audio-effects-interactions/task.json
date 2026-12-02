@@ -1,0 +1,12 @@
+{
+  "id": "refine-audio-effects-interactions",
+  "title": "音效亮态、层级切页与音乐厅动画及更多菜单整理",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived; Android device motion feel remains unverified",
+  "createdAt": "2026-12-02T00:00:00Z",
+  "branch": "main"
+}

@@ -66,6 +66,8 @@ class AudioEffectsSettings {
     available.value = true;
   });
 
+  bool get hasEnabledEffects => _enabled(preferences.value);
+
   bool _enabled(Map<String, dynamic> prefs) => const [
     'equalizerEnabled',
     'hallEnabled',

@@ -13,8 +13,6 @@ import 'saved_track_artwork.dart';
 import 'track_download_icon.dart';
 import 'track_action_icon.dart';
 import 'lyric_offset_sheet.dart';
-import '../features/audio_effects/audio_effects_sheet.dart';
-import '../features/audio_effects/audio_effects_icon.dart';
 
 import 'baka_menu.dart';
 import 'track_quality_picker.dart';
@@ -144,6 +142,15 @@ Future<void> showTrackActions(
     items: [
       ...?identity?.items,
       ...extraItems,
+      if (fromPlayer)
+        BakaMenuItem(
+          'lyricOffset',
+          tr("歌词偏移"),
+          icon: Icons.sync_alt_rounded,
+          summary: lyricOffsetLabel(
+            PlayerService.instance.lyricOffsetFor(track),
+          ),
+        ),
       if (!track.isLocal && track.providerId != '本地')
         BakaMenuItem('share', tr("分享歌曲"), icon: Icons.share_rounded),
       if (!track.isLocal &&
@@ -172,20 +179,6 @@ Future<void> showTrackActions(
           'downloadCover',
           tr("下载封面"),
           iconWidget: const TrackDownloadIcon(TrackDownloadIconKind.cover),
-        ),
-        BakaMenuItem(
-          'lyricOffset',
-          tr("歌词偏移"),
-          icon: Icons.sync_alt_rounded,
-          summary: lyricOffsetLabel(
-            PlayerService.instance.lyricOffsetFor(track),
-          ),
-        ),
-        BakaMenuItem(
-          'audioEffects',
-          tr('音频效果'),
-          iconWidget: const AudioEffectsIcon(),
-          summary: '${PlayerService.instance.handler.player.speed}x',
         ),
       ],
       for (final e in {
@@ -222,9 +215,6 @@ Future<void> showTrackActions(
           initialOffsetMs: player.lyricOffsetFor(track),
         );
         if (offset != null) await player.setLyricOffset(track, offset);
-        return;
-      case 'audioEffects':
-        await showAudioEffectsSheet(context);
         return;
       case 'search':
       case 'cover':

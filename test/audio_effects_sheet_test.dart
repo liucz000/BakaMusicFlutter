@@ -159,6 +159,111 @@ void main() {
     expect(find.byType(AudioEffectsSheet), findsNothing);
   });
 
+  for (final reduceMotion in [false, true]) {
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'directional pages and hall disclosure $brightness reduced=$reduceMotion',
+        (tester) async {
+          final settings = AudioEffectsSettings(
+            command: (_) async => {
+              'preferences': defaults(),
+              'points': <List<double>>[],
+              'presets': <Map<String, dynamic>>[],
+            },
+          );
+          await settings.open('test');
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: ThemeData(brightness: brightness),
+              home: MediaQuery(
+                data: MediaQueryData(
+                  size: const Size(800, 600),
+                  disableAnimations: reduceMotion,
+                ),
+                child: Scaffold(
+                  body: AudioEffectsSheet(
+                    settings: settings,
+                    effectsSupported: true,
+                    speedStream: const Stream.empty(),
+                    initialSpeed: 1,
+                    setSpeed: (_) async {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final main = find.byKey(const ValueKey('main'));
+          final editor = find.byKey(const ValueKey('editor'));
+          final presets = find.byKey(const ValueKey('presets'));
+          final left = tester.getTopLeft(main).dx;
+          await tester.tap(find.text('参数均衡器'));
+          await tester.pump();
+          if (!reduceMotion) {
+            final start = tester.getTopLeft(editor).dx;
+            expect(start, greaterThan(left));
+            await tester.pump(const Duration(milliseconds: 90));
+            expect(tester.getTopLeft(editor).dx, inExclusiveRange(left, start));
+            // Returning while the entry is moving must preserve the sheet.
+            await tester.tap(find.byTooltip('返回'));
+            await tester.pump();
+            await tester.pumpAndSettle();
+            expect(main, findsOneWidget);
+            expect(editor, findsNothing);
+            await tester.tap(find.text('参数均衡器'));
+          }
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('均衡器预设').last);
+          await tester.pump();
+          if (!reduceMotion) {
+            await tester.pump(const Duration(milliseconds: 90));
+            expect(tester.getTopLeft(presets).dx, greaterThan(left));
+          }
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('返回'));
+          await tester.pump();
+          if (!reduceMotion) {
+            expect(tester.getTopLeft(editor).dx, lessThan(left));
+            await tester.pump(const Duration(milliseconds: 90));
+            expect(tester.getTopLeft(editor).dx, lessThan(left));
+          }
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('返回'));
+          await tester.pumpAndSettle();
+          final hall = find.text('音乐厅空间');
+          await tester.ensureVisible(hall);
+          await tester.pumpAndSettle();
+          final disclosure = find.byKey(const ValueKey('hall-disclosure'));
+          final closed = tester.getSize(disclosure).height;
+          await tester.tap(hall);
+          await tester.pump();
+          double? middle;
+          if (!reduceMotion) {
+            await tester.pump(const Duration(milliseconds: 90));
+            middle = tester.getSize(disclosure).height;
+            expect(middle, greaterThan(closed));
+          }
+          await tester.pumpAndSettle();
+          final opened = tester.getSize(disclosure).height;
+          expect(opened, greaterThan(middle ?? closed));
+          await tester.tap(hall);
+          await tester.pump();
+          if (!reduceMotion) {
+            await tester.pump(const Duration(milliseconds: 90));
+            expect(
+              tester.getSize(disclosure).height,
+              inExclusiveRange(closed, opened),
+            );
+          }
+          await tester.pumpAndSettle();
+          expect(tester.getSize(disclosure).height, closed);
+          expect(settings.preferences.value['hallEnabled'], isNot(true));
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
   testWidgets('failed speed operation clears busy and exposes retry feedback', (
     tester,
   ) async {
