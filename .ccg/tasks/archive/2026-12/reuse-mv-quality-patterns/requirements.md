@@ -1,0 +1,1 @@
+Reuse fixed regular expressions for MV quality presentation without caching results or changing matching order. Keep automatic, premium labels, HDR/HFR suffixes, resolutions and unknown fallback exactly equal to original. Compare original implementation and benchmark representative label/key combinations. External Claude disabled.

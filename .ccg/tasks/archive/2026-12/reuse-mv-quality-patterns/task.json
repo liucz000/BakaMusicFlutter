@@ -1,0 +1,12 @@
+{
+  "branch": "main",
+  "risk": "medium",
+  "domain": "frontend",
+  "title": "Reuse fixed MV quality-label patterns",
+  "id": "reuse-mv-quality-patterns",
+  "nextAction": "Archived",
+  "currentPhase": "completed",
+  "createdAt": "2026-12-02T14:34:09.2224931Z",
+  "complexity": "M",
+  "status": "completed"
+}
