@@ -1,0 +1,12 @@
+{
+  "id": "evaluate-playlist-background",
+  "title": "评估歌单背景使用保存顺序首曲封面的用户价值",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "product",
+  "currentPhase": "completed",
+  "nextAction": "产品评估完成；未授权实现",
+  "createdAt": "2026-12-02T06:12:55.5627123Z",
+  "branch": "main"
+}
