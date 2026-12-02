@@ -332,18 +332,11 @@ class _ScrollNavigationDockState extends State<ScrollNavigationDock>
                                     key: const ValueKey(
                                       'collapsed-navigation-inset',
                                     ),
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(28),
-                                      color:
-                                          (dark ? Colors.white : Colors.black)
-                                              .withValues(
-                                                alpha:
-                                                    (dark ? .13 : .08) *
-                                                    .72 *
-                                                    GlassDockLayer.opacityOf(
-                                                      context,
-                                                    ),
-                                              ),
+                                    decoration: glassDockSelectionDecoration(
+                                      dark: dark,
+                                      opacity: GlassDockLayer.opacityOf(
+                                        context,
+                                      ),
                                     ),
                                   ),
                                 ),

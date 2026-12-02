@@ -1,0 +1,12 @@
+{
+  "nextAction": "已完成本地验证并归档",
+  "risk": "medium",
+  "title": "折叠入口与展开底栏共用选中玻璃亮边",
+  "status": "completed",
+  "complexity": "M",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "id": "compact-dock-glass-edge",
+  "createdAt": "2026-12-02T23:02:07.8725257Z",
+  "branch": "main"
+}

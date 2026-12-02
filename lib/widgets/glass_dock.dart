@@ -332,27 +332,10 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
                             1,
                           ),
                           child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(40),
-                              color: (dark ? Colors.white : Colors.black)
-                                  .withValues(alpha: .07 * opacity),
-                              border: Border.all(
-                                color: Colors.white.withValues(
-                                  alpha: .24 * opacity,
-                                ),
-                                width: .7,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(
-                                    alpha:
-                                        ((_scaleY.value - 1).clamp(0, .4)) *
-                                        .12 *
-                                        opacity,
-                                  ),
-                                  blurRadius: 9,
-                                ),
-                              ],
+                            decoration: glassDockSelectionDecoration(
+                              dark: dark,
+                              opacity: opacity,
+                              pressStretch: (_scaleY.value - 1).clamp(0.0, .4),
                             ),
                           ),
                         ),
@@ -454,3 +437,24 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
 
 Color _fadeDockColor(Color color, double opacity) =>
     color.withValues(alpha: color.a * opacity);
+
+/// Shared selected capsule material for expanded and collapsed navigation.
+/// Fade the paint directly so the live backdrop stays outside opacity layers.
+BoxDecoration glassDockSelectionDecoration({
+  required bool dark,
+  required double opacity,
+  double pressStretch = 0,
+}) => BoxDecoration(
+  borderRadius: BorderRadius.circular(40),
+  color: (dark ? Colors.white : Colors.black).withValues(alpha: .07 * opacity),
+  border: Border.all(
+    color: Colors.white.withValues(alpha: .24 * opacity),
+    width: .7,
+  ),
+  boxShadow: [
+    BoxShadow(
+      color: Colors.black.withValues(alpha: pressStretch * .12 * opacity),
+      blurRadius: 9,
+    ),
+  ],
+);

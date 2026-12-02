@@ -11,6 +11,105 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final dark in [false, true]) {
+    testWidgets('selected glass edge remains painted after folding dark=$dark', (
+      tester,
+    ) async {
+      final controller = ScrollNavigationController();
+      addTearDown(controller.dispose);
+      final boundary = GlobalKey();
+      await tester.pumpWidget(
+        MiuixTheme(
+          data: dark ? MiuixThemeData.dark() : MiuixThemeData.light(),
+          child: MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: RepaintBoundary(
+                  key: boundary,
+                  child: ColoredBox(
+                    color: const Color(0xff387ca8),
+                    child: SizedBox(
+                      width: 400,
+                      height: 240,
+                      child: Center(
+                        child: SizedBox(
+                          width: 360,
+                          child: ScrollNavigationDock(
+                            controller: controller,
+                            hasPlayer: true,
+                            icon: Icons.home_rounded,
+                            label: 'Home',
+                            navigation: GlassNavigationBar(
+                              index: 0,
+                              onSelected: (_) {},
+                            ),
+                            player: const SizedBox(height: 64),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> expectBrightEdge(Finder capsule) async {
+        final render =
+            boundary.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final box = tester.renderObject<RenderBox>(capsule);
+        final top = box.localToGlobal(
+          Offset(box.size.width / 2, 0),
+          ancestor: render,
+        );
+        await tester.runAsync(() async {
+          final image = await render.toImage();
+          try {
+            final bytes = (await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            ))!;
+            double brightness(int y) {
+              final offset = (y * image.width + top.dx.floor()) * 4;
+              return (bytes.getUint8(offset) +
+                      bytes.getUint8(offset + 1) +
+                      bytes.getUint8(offset + 2)) /
+                  3;
+            }
+
+            expect(
+              brightness(top.dy.floor()),
+              greaterThan(brightness(top.dy.floor() + 3) + 3),
+              reason:
+                  'the white glass edge must be visible above the capsule fill',
+            );
+          } finally {
+            image.dispose();
+          }
+        });
+      }
+
+      await tester.pumpAndSettle();
+      final indicator = find.descendant(
+        of: find.byKey(const ValueKey('dock-indicator-transform')),
+        matching: find.byType(DecoratedBox),
+      );
+      final expandedDecoration = tester
+          .widget<DecoratedBox>(indicator)
+          .decoration;
+      await expectBrightEdge(indicator);
+      controller.value = false;
+      await tester.pumpAndSettle();
+      final compact = find.byKey(const ValueKey('collapsed-navigation-inset'));
+      expect(
+        tester.widget<DecoratedBox>(compact).decoration,
+        expandedDecoration,
+      );
+      await expectBrightEdge(compact);
+      expect(tester.takeException(), isNull);
+    });
+  }
   testWidgets('only a user pull past the top reveals the navigation dock', (
     tester,
   ) async {
@@ -512,9 +611,13 @@ void main() {
               final decoration =
                   tester.widget<DecoratedBox>(inset).decoration
                       as BoxDecoration;
+              expect(decoration.color!.a, closeTo(.07, .0001));
               expect(
-                decoration.color!.a,
-                closeTo((dark ? .13 : .08) * .72, .0001),
+                decoration.border,
+                Border.all(
+                  color: Colors.white.withValues(alpha: .24),
+                  width: .7,
+                ),
               );
               expect(
                 tester.getSize(
