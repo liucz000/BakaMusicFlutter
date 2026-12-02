@@ -1220,17 +1220,21 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     ),
   );
 
-  Widget _progress({Color? labelColor}) => StreamBuilder<Duration?>(
-    stream: _player.durationStream,
-    initialData: _player.duration,
-    builder: (context, snapshot) {
-      return PlayerProgress(
+  Widget _progress({Color? labelColor}) => ValueListenableBuilder(
+    valueListenable: _player.currentTrack,
+    builder: (context, track, _) => StreamBuilder<Duration?>(
+      stream: _player.durationStream,
+      initialData: _player.duration,
+      builder: (context, snapshot) => PlayerProgress(
+        identity: track == null
+            ? null
+            : (track.providerId, track.id, track.isLocal),
         position: _clock.position,
         duration: snapshot.data ?? Duration.zero,
         onSeek: _seekFromProgress,
         labelColor: labelColor,
-      );
-    },
+      ),
+    ),
   );
 
   void _seekFromProgress(Duration position) {

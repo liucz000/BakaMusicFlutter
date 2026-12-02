@@ -80,6 +80,8 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/player/seek_glow_head.png
+    - third_party/licenses/Player-seek-Apache-2.0.txt
     - assets/branding/logo.png
     - assets/player/player_wave_mask.png
     - assets/about/usdt-evm.png
@@ -88,5 +90,6 @@ flutter:
     - third_party/licenses/AutoEq-MIT.txt
     - third_party/licenses/Player-visualization-Apache-2.0.txt
   shaders:
+    - shaders/player_seek_glow.frag
     - shaders/about_os3.frag
     - shaders/player_flowing.frag

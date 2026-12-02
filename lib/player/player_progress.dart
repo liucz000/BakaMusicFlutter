@@ -12,12 +12,14 @@ class PlayerProgress extends StatefulWidget {
     required this.duration,
     required this.onSeek,
     this.labelColor,
+    this.identity,
   });
 
   final ValueListenable<Duration> position;
   final Duration duration;
   final ValueChanged<Duration> onSeek;
   final Color? labelColor;
+  final Object? identity;
 
   @override
   State<PlayerProgress> createState() => _PlayerProgressState();
@@ -27,8 +29,18 @@ class _PlayerProgressState extends State<PlayerProgress> {
   double? _previewPositionMs;
 
   @override
+  void didUpdateWidget(PlayerProgress oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.position != widget.position ||
+        oldWidget.duration != widget.duration ||
+        oldWidget.identity != widget.identity) {
+      _previewPositionMs = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final total = widget.duration.inMilliseconds;
+    final total = widget.duration.inMilliseconds.clamp(0, 0x7fffffffffffffff);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -39,7 +51,14 @@ class _PlayerProgressState extends State<PlayerProgress> {
                 (_previewPositionMs ?? position.inMilliseconds.toDouble())
                     .clamp(0.0, total.toDouble());
             return PlayerSeekSlider(
+              key: ValueKey((widget.position, total, widget.identity)),
               value: total == 0 ? 0 : shown / total,
+              color: widget.labelColor?.withValues(alpha: 1),
+              onChangeCancel: () {
+                if (mounted && _previewPositionMs != null) {
+                  setState(() => _previewPositionMs = null);
+                }
+              },
               onChanged: total == 0
                   ? null
                   : (value) =>

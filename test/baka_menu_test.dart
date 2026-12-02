@@ -131,7 +131,7 @@ void main() {
     expect(chosen, isNull);
   });
   for (final value in [0.0, 1.0]) {
-    testWidgets('seek slider reserves endpoint painting space at $value', (
+    testWidgets('seek slider uses the full track width at $value', (
       tester,
     ) async {
       double? ended;
@@ -153,12 +153,12 @@ void main() {
           ),
         ),
       );
-      final slider = tester.widget<Slider>(find.byType(Slider));
-      expect(slider.padding, const EdgeInsets.symmetric(horizontal: 12));
-      final box = tester.getRect(find.byType(Slider));
+      expect(find.byType(Slider), findsNothing);
+      final box = tester.getRect(find.byType(PlayerSeekSlider));
+      expect(box.height, 36);
       final gesture = await tester.startGesture(box.center);
       await gesture.moveTo(
-        Offset(value == 0 ? box.left + 12 : box.right - 12, box.center.dy),
+        Offset(value == 0 ? box.left : box.right - .001, box.center.dy),
       );
       await tester.pump(const Duration(milliseconds: 100));
       await gesture.up();

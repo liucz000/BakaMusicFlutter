@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-/// Keep the seek thumb at vsync while rebuilding text only when its displayed
-/// seconds change. Preview, duration and backwards seeks still update at once.
+/// Retain elapsed time beside the seek preview, as in the glow player.
+/// Position ticks rebuild text only when the displayed second changes.
 class PlayerTimeLabels extends StatefulWidget {
   const PlayerTimeLabels({
     super.key,
@@ -22,16 +22,19 @@ class PlayerTimeLabels extends StatefulWidget {
 }
 
 class _PlayerTimeLabelsState extends State<PlayerTimeLabels> {
-  late (int, int) _seconds;
+  late (int, int, int?) _seconds;
 
-  (int, int) _readSeconds() {
-    final total = widget.duration.inMilliseconds;
-    final shown =
-        (widget.previewPositionMs ??
-                widget.position.value.inMilliseconds.toDouble())
-            .clamp(0.0, total.toDouble())
-            .round();
-    return (shown ~/ 1000, (total - shown) ~/ 1000);
+  (int, int, int?) _readSeconds() {
+    final total = widget.duration.inMilliseconds.clamp(0, 0x7fffffffffffffff);
+    final elapsed = widget.position.value.inMilliseconds.clamp(0, total);
+    final preview = widget.previewPositionMs;
+    return (
+      elapsed ~/ 1000,
+      preview == null ? (total - elapsed) ~/ 1000 : total ~/ 1000,
+      preview == null
+          ? null
+          : (preview.isFinite ? preview : 0).clamp(0, total).toInt() ~/ 1000,
+    );
   }
 
   @override
@@ -71,17 +74,57 @@ class _PlayerTimeLabelsState extends State<PlayerTimeLabels> {
   }
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-    children: [
-      Text(
-        _format(_seconds.$1),
-        style: TextStyle(fontSize: 12, color: widget.color ?? Colors.white54),
-      ),
-      Text(
-        '-${_format(_seconds.$2)}',
-        style: TextStyle(fontSize: 12, color: widget.color ?? Colors.white54),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final foreground =
+        widget.color?.withValues(alpha: 1) ??
+        Theme.of(context).colorScheme.onSurface;
+    final preview = _seconds.$3;
+    return Row(
+      children: [
+        Expanded(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  _format(_seconds.$1),
+                  maxLines: 1,
+                  overflow: TextOverflow.fade,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: foreground.withValues(
+                      alpha: preview == null ? .72 : .48,
+                    ),
+                  ),
+                ),
+              ),
+              if (preview != null) ...[
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    _format(preview),
+                    maxLines: 1,
+                    overflow: TextOverflow.fade,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: foreground.withValues(alpha: .82),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          '${preview == null ? '-' : ''}${_format(_seconds.$2)}',
+          maxLines: 1,
+          style: TextStyle(
+            fontSize: 14,
+            color: foreground.withValues(alpha: .72),
+          ),
+        ),
+      ],
+    );
+  }
 }

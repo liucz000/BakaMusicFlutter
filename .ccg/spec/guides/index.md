@@ -428,3 +428,13 @@ all transition clocks finish, and snap every clock when reduced motion changes.
 ## Playback visualization ownership
 
 Serialize EventChannel cancellation across changing artwork/control surfaces; per-widget cancellation alone cannot prevent an old owner from cancelling a successor. Stop capture on pause and retire display-only release motion when hidden, even when its capture key is already null. Native borrowed buffers mutate in place, so paint invalidation cannot rely on list identity. Preserve physical-pixel motion coefficients through explicit device-pixel-ratio conversion.
+
+## Player seek interaction ownership
+
+Retire active seek previews by track identity as well as duration/notifier changes;
+a shared position clock can outlive equal-duration track changes. Cancel the
+whole seek on secondary pointer contact, route removal, or parent gesture wins.
+A retired pointer can still deliver up through its original hit-test path, so
+disposal must clear ownership before animation controllers are released.
+Shader tests must await actual program/image loading and inspect off-track glow
+pixels, accounting for physical-pixel head geometry and antialiasing at each DPR.

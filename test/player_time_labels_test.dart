@@ -81,19 +81,36 @@ void main() {
         ),
       );
       await show(first, preview: 30500);
+      expect(find.text('00:10'), findsOneWidget);
       expect(find.text('00:30'), findsOneWidget);
-      expect(find.text('-02:29'), findsOneWidget);
-      final previewLabel = tester.widget(find.text('00:30'));
+      expect(find.text('03:00'), findsOneWidget);
+      expect(find.text('-02:29'), findsNothing);
+      for (final label in tester.widgetList<Text>(find.byType(Text))) {
+        expect(label.style?.fontSize, 14);
+      }
+      final displayed = {
+        for (final text in ['00:10', '00:30', '03:00'])
+          text: tester.widget<Text>(find.text(text)),
+      };
+      for (var ms = 10016; ms < 11000; ms += 16) {
+        first.value = Duration(milliseconds: ms);
+        await tester.pump();
+        for (final entry in displayed.entries) {
+          expect(tester.widget(find.text(entry.key)), same(entry.value));
+        }
+      }
       first.value = const Duration(seconds: 20);
       await tester.pump();
-      expect(tester.widget(find.text('00:30')), same(previewLabel));
+      expect(find.text('00:30'), findsOneWidget);
+      expect(find.text('00:20'), findsOneWidget);
       await show(first);
       expect(find.text('00:20'), findsOneWidget);
       await show(first, duration: const Duration(seconds: 25));
       expect(find.text('-00:05'), findsOneWidget);
       await show(first, preview: 300000);
-      expect(find.text('03:00'), findsOneWidget);
-      expect(find.text('-00:00'), findsOneWidget);
+      expect(find.text('00:20'), findsOneWidget);
+      expect(find.text('03:00'), findsNWidgets(2));
+      expect(find.text('-00:00'), findsNothing);
       await show(second);
       expect(find.text('00:42'), findsOneWidget);
       first.value = const Duration(seconds: 60);
@@ -102,8 +119,9 @@ void main() {
       await show(second, duration: Duration.zero);
       expect(find.text('00:00'), findsOneWidget);
       expect(find.text('-00:00'), findsOneWidget);
-      await show(second, preview: -100);
-      expect(find.text('00:00'), findsOneWidget);
+      await show(second, preview: -100, duration: Duration.zero);
+      expect(find.text('00:00'), findsNWidgets(3));
+      expect(find.text('-00:00'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       first.value = const Duration(seconds: 1);
       second.value = const Duration(seconds: 1);
