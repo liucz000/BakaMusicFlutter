@@ -87,6 +87,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   final Set<(String, String)> _selectedTracks = {};
   bool _trackSelectionBusy = false;
   (String, String)? _trackRangeStart;
+  bool _trackRangeSelects = true;
   int _managementOwner = 0;
   bool _managementVisible = true;
   String? _managementError;
@@ -884,11 +885,21 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     setState(() {
       if (start < 0) {
         _trackRangeStart = key;
-        _selectedTracks.add(key);
+        _trackRangeSelects = !_selectedTracks.contains(key);
+        if (_trackRangeSelects) {
+          _selectedTracks.add(key);
+        } else {
+          _selectedTracks.remove(key);
+        }
       } else {
         final low = start < end ? start : end;
         final high = start > end ? start : end;
-        _selectedTracks.addAll(keys.sublist(low, high + 1));
+        final range = keys.sublist(low, high + 1);
+        if (_trackRangeSelects) {
+          _selectedTracks.addAll(range);
+        } else {
+          _selectedTracks.removeAll(range);
+        }
         _trackRangeStart = null;
       }
     });

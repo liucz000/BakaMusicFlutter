@@ -44,8 +44,8 @@ class SelectionToolbar extends StatelessWidget {
     final titleWidget = sorting
         ? titleText
         : Tooltip(
-            message: tr('左滑起点，再左滑终点，选中整段'),
-            child: Semantics(hint: tr('左滑起点，再左滑终点，选中整段'), child: titleText),
+            message: tr('左滑两端，批量选中或取消'),
+            child: Semantics(hint: tr('左滑两端，批量选中或取消'), child: titleText),
           );
     final actions = <Widget>[
       if (sorting)

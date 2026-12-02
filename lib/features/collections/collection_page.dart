@@ -78,6 +78,7 @@ class _CollectionPageState extends State<CollectionPage> {
   List<Track>? _selectionTracks;
   final _selectedIds = <String>{};
   String? _selectionAnchor;
+  bool _rangeSelecting = true;
   bool _selectionBusy = false;
   int _selectionEpoch = 0;
   bool Function()? _selectionIntentCurrent;
@@ -147,12 +148,22 @@ class _CollectionPageState extends State<CollectionPage> {
     );
     final start = anchor < 0 ? target : anchor;
     setState(() {
+      if (anchor < 0) {
+        _rangeSelecting = !_selectedIds.contains(
+          NativeCollectionOrder.identity(track),
+        );
+      }
       for (
         var i = start < target ? start : target;
         i <= (start > target ? start : target);
         i++
       ) {
-        _selectedIds.add(NativeCollectionOrder.identity(tracks[i]));
+        final id = NativeCollectionOrder.identity(tracks[i]);
+        if (_rangeSelecting) {
+          _selectedIds.add(id);
+        } else {
+          _selectedIds.remove(id);
+        }
       }
       _selectionAnchor = anchor < 0
           ? NativeCollectionOrder.identity(track)

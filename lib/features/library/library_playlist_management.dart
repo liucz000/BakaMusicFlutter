@@ -14,6 +14,7 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
   final List<String> _draft = [];
   bool _busy = false;
   String? _rangeStart;
+  bool _rangeSelecting = true;
   bool get active => mode != LibraryPlaylistManagementMode.normal;
   bool get selecting => mode == LibraryPlaylistManagementMode.selecting;
   bool get sorting => mode == LibraryPlaylistManagementMode.sorting;
@@ -51,7 +52,7 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Two left swipes mark the inclusive start/end in visible order.
+  /// The start row determines whether both endpoints select or clear the range.
   void selectRange(String id, Iterable<String> ids) {
     if (!selecting || busy) return;
     final ordered = ids.toList();
@@ -60,11 +61,21 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
     final start = _rangeStart == null ? -1 : ordered.indexOf(_rangeStart!);
     if (start < 0) {
       _rangeStart = id;
-      _selected.add(id);
+      _rangeSelecting = !_selected.contains(id);
+      if (_rangeSelecting) {
+        _selected.add(id);
+      } else {
+        _selected.remove(id);
+      }
     } else {
       final low = start < end ? start : end;
       final high = start > end ? start : end;
-      _selected.addAll(ordered.sublist(low, high + 1));
+      final range = ordered.sublist(low, high + 1);
+      if (_rangeSelecting) {
+        _selected.addAll(range);
+      } else {
+        _selected.removeAll(range);
+      }
       _rangeStart = null;
     }
     notifyListeners();

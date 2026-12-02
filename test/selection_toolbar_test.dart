@@ -39,7 +39,7 @@ void main() {
         );
         await tester.pump();
         expect(tester.takeException(), isNull);
-        expect(find.text('左滑起点，再左滑终点，选中整段'), findsNothing);
+        expect(find.text('左滑两端，批量选中或取消'), findsNothing);
         expect(find.byType(Card), findsNothing);
         expect(find.byIcon(Icons.select_all_rounded), findsOneWidget);
         expect(find.text('全选'), findsNothing);
@@ -81,7 +81,7 @@ void main() {
         ),
       ),
     );
-    expect(find.byTooltip('左滑起点，再左滑终点，选中整段'), findsNothing);
+    expect(find.byTooltip('左滑两端，批量选中或取消'), findsNothing);
     expect(find.byType(IconButton), findsNothing);
     await tester.tap(find.text('取消'));
     await tester.tap(find.text('完成'));

@@ -385,6 +385,29 @@ void main() {
         isTrue,
       );
     }
+    await tester.drag(card(2), const Offset(-36, 7));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 2 个歌单'), findsOneWidget);
+    await tester.tap(
+      find.text('Swipe B'),
+    ); // Leave a hole in the clearing range.
+    await tester.pumpAndSettle();
+    await tester.drag(card(0), const Offset(-36, 7));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 0 个歌单'), findsOneWidget);
+    for (var i = 0; i < ids.length; i++) {
+      expect(
+        tester
+            .widget<LibraryPlaylistCard>(
+              find.descendant(
+                of: card(i),
+                matching: find.byType(LibraryPlaylistCard),
+              ),
+            )
+            .selected,
+        isFalse,
+      );
+    }
     expect(find.byType(MiuixCheckbox), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(() => LibraryService.instance.deletePlaylists(ids));

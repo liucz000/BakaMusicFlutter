@@ -94,6 +94,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   List<Track>? _selectionTracks;
   final _selectedTrackIds = <String>{};
   String? _selectionAnchor;
+  bool _rangeSelects = true;
   bool _selectionBusy = false;
   int _selectionEpoch = 0;
   bool Function()? _selectionIntentCurrent;
@@ -157,12 +158,20 @@ class _LocalTrackListState extends State<LocalTrackList> {
     final anchor = tracks.indexWhere((item) => item.id == _selectionAnchor);
     final start = anchor < 0 ? target : anchor;
     setState(() {
+      if (anchor < 0) {
+        _rangeSelects = !_selectedTrackIds.contains(track.id);
+      }
       for (
         var i = start < target ? start : target;
         i <= (start > target ? start : target);
         i++
       ) {
-        _selectedTrackIds.add(tracks[i].id as String);
+        final id = tracks[i].id as String;
+        if (_rangeSelects) {
+          _selectedTrackIds.add(id);
+        } else {
+          _selectedTrackIds.remove(id);
+        }
       }
       _selectionAnchor = anchor < 0 ? track.id as String : null;
     });

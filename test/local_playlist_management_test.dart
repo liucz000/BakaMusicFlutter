@@ -122,7 +122,7 @@ LibraryPlaylistManagementController controller(WidgetTester tester) => tester
 
 void main() {
   setUpAll(initializeLocalCollectionPlayer);
-  testWidgets('playlist swipes select inclusive pairs and taps do not anchor', (
+  testWidgets('playlist swipes toggle inclusive pairs and taps do not anchor', (
     tester,
   ) async {
     final library = ManagedPlaylists();
@@ -146,13 +146,36 @@ void main() {
     expect(c.selectedIds, {'p', 'r'});
     await tester.drag(find.text('Weekend'), const Offset(-100, 0));
     await tester.pumpAndSettle();
-    expect(c.selectedIds, {'p', 'r'});
+    expect(c.selectedIds, {'p'});
     c.busy = true;
     await tester.pump();
     await tester.drag(find.text('Evening'), const Offset(-100, 0));
     await tester.pump();
-    expect(c.selectedIds, {'p', 'r'});
+    expect(c.selectedIds, {'p'});
     c.busy = false;
+    await tester.pump();
+    await tester.drag(find.text('Evening'), const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    expect(c.selectedIds, isEmpty);
+    await tester.drag(find.text('Evening'), const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    c.selectAll(library.order);
+    await tester.pumpAndSettle();
+    await tester.drag(find.text('Journey'), const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    expect(c.selectedIds, {'p', 'r'});
+    await tester.drag(find.text('Journey'), const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    expect(c.selectedIds, {'p', 'r'});
+    await tester.drag(find.text('Weekend'), const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Journey'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.text('Evening'), const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    expect(c.selectedIds, isEmpty);
+    await tester.drag(find.text('Weekend'), const Offset(-100, 0));
+    await tester.pumpAndSettle();
     c.cancel();
     await tester.pumpAndSettle();
     await tester.longPress(find.text('Journey'));
@@ -163,7 +186,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('local songs preserve artwork and select paired swipe ranges', (
+  testWidgets('local songs preserve artwork and toggle paired swipe ranges', (
     tester,
   ) async {
     final library = ManagedPlaylists()..members.addAll({'c', 'd', 'e'});
@@ -206,7 +229,53 @@ void main() {
     await tester.pumpAndSettle();
     expect(view().selectedCount, 4);
     await swipe('b');
+    expect(view().selectedCount, 3);
+    await reveal(tester, row('d'));
+    await tester.tap(row('d'));
+    await tester.pumpAndSettle();
+    await swipe('d');
+    expect(view().selectedCount, 2);
+    expect(tester.widget<MusicTrackTile>(row('d')).selected, isFalse);
+    await swipe('e');
+    expect(view().selectedCount, 1);
+    await swipe('b');
+    expect(view().selectedCount, 1);
+    await swipe('c');
+    await reveal(tester, row('d'));
+    await tester.tap(row('d'));
+    await tester.pumpAndSettle();
+    await swipe('e');
     expect(view().selectedCount, 4);
+    await swipe('c');
+    expect(view().selectedCount, 3);
+    await swipe('c');
+    expect(view().selectedCount, 3);
+    await swipe('b');
+    view().onSelectAll!();
+    await tester.pumpAndSettle();
+    expect(view().selectedCount, 5);
+    await swipe('d');
+    expect(view().selectedCount, 4);
+    await swipe('b');
+    expect(view().selectedCount, 2);
+    library.heldWrite = Completer<void>();
+    library.rejectWrite = true;
+    final removal = view().onBatchRemove!();
+    await tester.pump();
+    expect(view().selectionBusy, isTrue);
+    await tester.ensureVisible(row('a'));
+    await tester.drag(row('a'), const Offset(-100, 0));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(row('a'));
+    await tester.pump();
+    expect(view().selectedCount, 2);
+    library.heldWrite!.complete();
+    await removal;
+    await settleIo(tester);
+    expect(view().selectionBusy, isFalse);
+    expect(view().selectedCount, 2);
+    await swipe('a');
+    expect(view().selectedCount, 1);
     view().onSelectionDone!();
     await tester.pumpAndSettle();
     view().onSelectionStart!();

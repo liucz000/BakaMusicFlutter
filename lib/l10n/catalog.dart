@@ -1637,7 +1637,7 @@ const english = <String, String>{
   "此链接需要在线音乐。请在设置中启用并切换到在线音乐，然后重试。": "This link requires online music. Enable online music in Settings, switch to it, then try again.",
   "打开设置": "Open settings",
   "暂时无法打开，请返回后重试。": "Unable to open right now. Go back and try again.",
-  "左滑起点，再左滑终点，选中整段": "Swipe left on the first and last items to select a range",
+  "左滑两端，批量选中或取消": "Swipe left on both ends to select or clear a range",
 };
 const traditionalChinese = <String, String>{
   "AutoEQ 文本无法保存后级增益，请导出 JSON": "AutoEQ 文字無法儲存後級增益，請匯出 JSON",
@@ -3208,5 +3208,5 @@ const traditionalChinese = <String, String>{
   "此链接需要在线音乐。请在设置中启用并切换到在线音乐，然后重试。": "此連結需要線上音樂。請在設定中啟用並切換至線上音樂，然後重試。",
   "打开设置": "開啟設定",
   "暂时无法打开，请返回后重试。": "暫時無法開啟，請返回後重試。",
-  "左滑起点，再左滑终点，选中整段": "左滑起點，再左滑終點，選中整段",
+  "左滑两端，批量选中或取消": "左滑兩端，批次選取或取消",
 };

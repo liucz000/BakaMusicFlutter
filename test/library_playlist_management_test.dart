@@ -98,7 +98,68 @@ void main() {
       c.selectRange('a', ids);
       c.reconcile(['b', 'c', 'e']);
       c.selectRange('e', ['b', 'c', 'e']);
-      expect(c.selectedIds, {'b', 'c', 'e'});
+      expect(c.selectedIds, {'b', 'c'});
+    },
+  );
+  test('range operation follows start state across every mixed range', () {
+    final c = LibraryPlaylistManagementController();
+    addTearDown(c.dispose);
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+    for (var mask = 0; mask < 32; mask++) {
+      for (var start = 0; start < ids.length; start++) {
+        for (var end = 0; end < ids.length; end++) {
+          c.beginSelection();
+          final before = <String>{};
+          for (var i = 0; i < ids.length; i++) {
+            if ((mask & (1 << i)) != 0) {
+              c.toggle(ids[i]);
+              before.add(ids[i]);
+            }
+          }
+          final selecting = !before.contains(ids[start]);
+          c.selectRange(ids[start], ids);
+          expect(c.selectedIds.contains(ids[start]), selecting);
+          c.selectRange(ids[end], ids);
+          for (var i = 0; i < ids.length; i++) {
+            final inRange =
+                (i >= start && i <= end) || (i >= end && i <= start);
+            expect(
+              c.selectedIds.contains(ids[i]),
+              inRange ? selecting : before.contains(ids[i]),
+              reason: 'mask=$mask start=$start end=$end item=$i',
+            );
+          }
+        }
+      }
+    }
+  });
+  test(
+    'range intent stays fixed through taps, busy state and select-all reset',
+    () {
+      final c = LibraryPlaylistManagementController()..beginSelection();
+      addTearDown(c.dispose);
+      const ids = ['a', 'b', 'c', 'd', 'e'];
+      c.selectAll(ids);
+      c.selectRange('b', ids);
+      expect(c.selectedIds, {'a', 'c', 'd', 'e'});
+      c.toggle('b'); // Does not reverse the pending deselection.
+      c.toggle('c');
+      c.busy = true;
+      c.selectRange('a', ids);
+      c.busy = false;
+      c.selectRange('d', ids);
+      expect(c.selectedIds, {'a', 'e'});
+      c.selectRange('a', ids);
+      c.selectAll(ids); // Select-all retires the pending deselect anchor.
+      c.selectRange('e', ids);
+      expect(c.selectedIds, {'a', 'b', 'c', 'd'});
+      c.selectRange('c', ids);
+      expect(c.selectedIds, {'a', 'b'});
+      c.retire();
+      c.beginSelection();
+      c.selectRange('a', ids);
+      c.selectRange('b', ids);
+      expect(c.selectedIds, {'a', 'b'});
     },
   );
   testWidgets(

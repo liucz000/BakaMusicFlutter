@@ -98,15 +98,65 @@ void main() {
         await swipe(4);
         expect(
           view().selectedCount,
-          4,
-          reason: 'Second swipe ends the previous range',
+          3,
+          reason: 'Selected start deselects immediately',
         );
         await swipe(3);
         expect(
           view().selectedCount,
-          5,
-          reason: 'Reverse range includes both endpoints',
+          3,
+          reason: 'Reverse deselection never selects a previously unselected endpoint',
         );
+        for (var i = 0; i < 5; i++) {
+          expect(tester.widget<MusicTrackTile>(row(i)).selected, i < 3);
+        }
+        await swipe(0);
+        await tester.tap(
+          row(0),
+        ); // Restore start manually, keep deselect intent.
+        await tester.tap(
+          row(1),
+        ); // A hole must remain deselected across the range.
+        await tester.pumpAndSettle();
+        await swipe(2);
+        expect(
+          view().selectedCount,
+          0,
+          reason: 'The entire mixed range is cleared',
+        );
+        await swipe(4);
+        await swipe(4);
+        expect(
+          view().selectedCount,
+          1,
+          reason: 'Same endpoint finishes a selecting pair',
+        );
+        await swipe(4);
+        await swipe(4);
+        expect(
+          view().selectedCount,
+          0,
+          reason: 'Same endpoint also finishes a clearing pair',
+        );
+        view().onSelectAll!();
+        await tester.pumpAndSettle();
+        await swipe(4);
+        view().onSelectAll!(); // Clear pending deselect anchor while selecting all.
+        await tester.pumpAndSettle();
+        await swipe(3);
+        expect(
+          view().selectedCount,
+          4,
+          reason: 'Select-all resets the pending pair',
+        );
+        await swipe(1);
+        expect(view().selectedCount, 2);
+        for (var i = 0; i < 5; i++) {
+          expect(
+            tester.widget<MusicTrackTile>(row(i)).selected,
+            i == 0 || i == 4,
+          );
+        }
         view().onSelectionDone!();
         await tester.pumpAndSettle();
         view().onSelectionStart!();
