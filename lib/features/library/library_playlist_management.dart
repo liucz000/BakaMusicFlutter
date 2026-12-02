@@ -3,6 +3,7 @@ import 'package:flutter_miuix/miuix.dart';
 
 import '../../l10n/strings.dart';
 import '../../widgets/baka_menu.dart';
+import '../../widgets/selection_toolbar.dart';
 
 enum LibraryPlaylistManagementMode { normal, selecting, sorting }
 
@@ -176,109 +177,19 @@ class LibraryPlaylistManagementHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = controller;
-    final title = Text(
-      c.sorting ? tr('调整顺序') : tr('已选 {0} 个歌单', [c.selectedIds.length]),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: MiuixTheme.of(context).textStyles.title3.copyWith(fontSize: 17),
-    );
     final theme = MiuixTheme.of(context);
-    final actions = <Widget>[
-      TextButton(
-        style: TextButton.styleFrom(
-          foregroundColor: theme.colors.primary,
-          minimumSize: const Size(44, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-        ),
-        onPressed: c.busy
-            ? null
-            : c.sorting
-            ? c.cancel
-            : () => c.selectAll(ids),
-        child: Text(
-          tr(
-            c.sorting
-                ? '取消'
-                : (ids.isNotEmpty && c.selectedIds.length == ids.length
-                      ? '取消全选'
-                      : '全选'),
-          ),
-        ),
-      ),
-      if (c.selecting)
-        Tooltip(
-          message: tr('删除所选歌单'),
-          child: MiuixIconButton(
-            onPressed: c.busy || c.selectedIds.isEmpty ? null : onDelete,
-            child: Icon(
-              Icons.delete_outline_rounded,
-              color: c.selectedIds.isEmpty
-                  ? theme.colors.onSurfaceVariantSummary
-                  : Theme.of(context).colorScheme.error,
-            ),
-          ),
-        ),
-      TextButton(
-        style: TextButton.styleFrom(
-          foregroundColor: theme.colors.primary,
-          minimumSize: const Size(44, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-        ),
-        onPressed: c.busy
-            ? null
-            : c.sorting
-            ? onSaveOrder
-            : c.cancel,
-        child: Text(tr('完成')),
-      ),
-      if (c.busy)
-        const SizedBox.square(
-          dimension: 20,
-          child: MiuixCircularProgressIndicator(),
-        ),
-    ];
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 6, 12),
-      decoration: BoxDecoration(
-        color: theme.colors.primary.withValues(alpha: .08),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints) =>
-                constraints.maxWidth <
-                    300 *
-                        MediaQuery.textScalerOf(context)
-                            .scale(1)
-                            .clamp(1.0, 2.5)
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      title,
-                      Wrap(alignment: WrapAlignment.end, children: actions),
-                    ],
-                  )
-                : Row(
-                    children: [
-                      Expanded(child: title),
-                      ...actions,
-                    ],
-                  ),
-          ),
-          if (c.selecting)
-            Padding(
-              padding: const EdgeInsets.only(top: 4, right: 8),
-              child: Text(
-                tr('左滑起点，再左滑终点，选中整段'),
-                style: theme.textStyles.footnote1.copyWith(
-                  color: theme.colors.onSurfaceVariantSummary,
-                ),
-              ),
-            ),
-        ],
-      ),
+    return SelectionToolbar(
+      title: c.sorting ? tr('调整顺序') : tr('已选 {0} 个歌单', [c.selectedIds.length]),
+      allSelected: ids.isNotEmpty && c.selectedIds.length == ids.length,
+      busy: c.busy,
+      sorting: c.sorting,
+      foregroundColor: theme.colors.onSurface,
+      actionColor: theme.colors.primary,
+      destructiveColor: theme.colors.error,
+      onSelectAll: c.sorting ? c.cancel : () => c.selectAll(ids),
+      onDone: c.sorting ? onSaveOrder : c.cancel,
+      removeLabel: c.selecting ? tr('删除所选歌单') : null,
+      onRemove: c.selectedIds.isEmpty ? null : onDelete,
     );
   }
 }

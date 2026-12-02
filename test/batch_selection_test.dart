@@ -1,15 +1,94 @@
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/widgets/batch_selection.dart';
 import 'package:baka_music/widgets/music_track_tile.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final movement in const [
+    Offset(-35, 0),
+    Offset(-35, 9),
+    Offset(-35, -9),
+  ]) {
+    testWidgets(
+      'single touch move $movement selects a real tile in a scrolling list',
+      (tester) async {
+        tester.view.devicePixelRatio = 3;
+        tester.view.physicalSize = const Size(1080, 1920);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        var ranges = 0;
+        var taps = 0;
+        final scroll = ScrollController();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ListView.builder(
+                controller: scroll,
+                itemCount: 30,
+                itemBuilder: (context, index) => MusicTrackTile(
+                  track: Track(
+                    providerId: 'fixture',
+                    id: index,
+                    title: 'Song $index',
+                  ),
+                  leading: const SizedBox.square(dimension: 50),
+                  selecting: true,
+                  onTap: () => taps++,
+                  onToggleSelected: () => taps++,
+                  onSelectRange: () => ranges++,
+                ),
+              ),
+            ),
+          ),
+        );
+        final target = find.text('Song 3');
+        final original = tester.getTopLeft(target);
+        final gesture = await tester.startGesture(
+          tester.getCenter(target),
+          kind: PointerDeviceKind.touch,
+        );
+        // A fast/coalesced touch may cross the full selection threshold in
+        // the event that first resolves the horizontal/vertical gesture arena.
+        await gesture.moveBy(movement);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(ranges, 1);
+        expect(taps, 0);
+        expect(scroll.offset, 0);
+        expect(tester.getTopLeft(target), original);
+        await tester.tap(target);
+        expect(taps, 1);
+        await tester.pumpWidget(const SizedBox());
+        scroll.dispose();
+      },
+    );
+  }
+
   testWidgets(
     'left swipe selects range once after threshold without moving row',
     (tester) async {
       var ranges = 0;
       var taps = 0;
+      var selectionHaptics = 0;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'HapticFeedback.vibrate' &&
+              call.arguments == 'HapticFeedbackType.selectionClick') {
+            selectionHaptics++;
+          }
+          return null;
+        },
+      );
+      addTearDown(() {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        );
+      });
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -30,16 +109,19 @@ void main() {
       final target = find.text('Song');
       final original = tester.getTopLeft(target);
       final gesture = await tester.startGesture(const Offset(250, 35));
-      await gesture.moveBy(const Offset(-30, 0));
+      await gesture.moveBy(const Offset(-24, 0));
       await tester.pump();
       expect(ranges, 0);
-      await gesture.moveBy(const Offset(-25, 0));
+      expect(selectionHaptics, 0);
+      await gesture.moveBy(const Offset(-11, 0));
       await tester.pump();
       expect(ranges, 1);
+      expect(selectionHaptics, 1);
       await gesture.moveBy(const Offset(-60, 0));
       await gesture.up();
       await tester.pumpAndSettle();
       expect(ranges, 1);
+      expect(selectionHaptics, 1);
       expect(taps, 0);
       expect(tester.getTopLeft(target), original);
       await tester.tap(target);
@@ -76,6 +158,42 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     scroll.dispose();
   });
+
+  testWidgets('vertical scroll retains ownership when the touch drifts left', (
+    tester,
+  ) async {
+    var ranges = 0;
+    final scroll = ScrollController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            controller: scroll,
+            children: List.generate(
+              20,
+              (index) => BatchSelectionGesture(
+                onRangeSelect: () => ranges++,
+                child: SizedBox(height: 80, child: Text('Row $index')),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Row 3')),
+      kind: PointerDeviceKind.touch,
+    );
+    await gesture.moveBy(const Offset(-8, -30));
+    await gesture.moveBy(const Offset(-80, -100));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(scroll.offset, greaterThan(0));
+    expect(ranges, 0);
+    await tester.pumpWidget(const SizedBox());
+    scroll.dispose();
+  });
+
   testWidgets(
     'selection tile keeps artwork, highlights and exposes selection',
     (tester) async {

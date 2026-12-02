@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 /// Adds selection gestures without moving the row or taking over its tap.
@@ -10,7 +11,7 @@ class BatchSelectionGesture extends StatefulWidget {
     this.enabled = true,
   });
 
-  static const swipeThreshold = 48.0;
+  static const swipeThreshold = 32.0;
 
   final Widget child;
   final VoidCallback? onRangeSelect;
@@ -43,6 +44,7 @@ class _BatchSelectionGestureState extends State<BatchSelectionGesture> {
               if (details.globalPosition.dx - _startX <=
                   -BatchSelectionGesture.swipeThreshold) {
                 _rangeSelected = true;
+                HapticFeedback.selectionClick();
                 widget.onRangeSelect?.call();
               }
             }

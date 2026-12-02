@@ -81,7 +81,7 @@ void main() {
         Finder row(int index) => find.byType(MusicTrackTile).at(index);
         Future<void> swipe(int index) async {
           await tester.ensureVisible(row(index));
-          await tester.drag(row(index), const Offset(-160, 0));
+          await tester.drag(row(index), const Offset(-36, 7));
           await tester.pumpAndSettle();
         }
 

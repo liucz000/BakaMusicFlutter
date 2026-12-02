@@ -327,10 +327,10 @@ void main() {
         find.descendant(of: card, matching: find.byIcon(Icons.more_vert)),
         findsNothing,
       );
-      await tester.tap(find.text('全选'));
+      await tester.tap(find.byTooltip('全选'));
       await tester.pumpAndSettle();
       expect(find.text('已选 2 个歌单'), findsOneWidget);
-      expect(find.text('取消全选'), findsOneWidget);
+      expect(find.byTooltip('取消全选'), findsOneWidget);
       await tester.tap(find.byTooltip('删除所选歌单'));
       await tester.pumpAndSettle();
       expect(find.textContaining('不删除音乐文件'), findsOneWidget);

@@ -33,6 +33,7 @@ import '../../ui/adaptive/adaptive_detail_workspace.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
 import '../../ui/adaptive/adaptive_dialog.dart';
 import '../../widgets/music_track_tile.dart';
+import '../../widgets/selection_toolbar.dart';
 import '../../widgets/track_artwork.dart';
 import '../../widgets/track_actions.dart';
 import '../../widgets/batch_download_sheet.dart';
@@ -1972,71 +1973,22 @@ class _CollectionViewState extends State<CollectionView> {
                   compact ? 4 : 10,
                 ),
                 child: widget.selecting
-                    ? Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            tr('已选 {0} 首', [widget.selectedCount]),
-                            style: const TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          MiuixTextButton(
-                            tr(
-                              widget.allSelected
-                                  ? '取消全选'
-                                  : widget.selectionLimited
-                                  ? '全选已加载 {0} 首'
-                                  : '全选',
-                              [widget.itemCount],
-                            ),
-                            onPressed: widget.selectionBusy
-                                ? null
-                                : widget.onSelectAll,
-                          ),
-                          MiuixTextButton(
-                            tr('完成'),
-                            onPressed: widget.selectionBusy
-                                ? null
-                                : widget.onSelectionDone,
-                          ),
-                          if (widget.onBatchRemove != null)
-                            TextButton.icon(
-                              key: const ValueKey('collection-batch-remove'),
-                              onPressed:
-                                  widget.selectionBusy ||
-                                      widget.selectedCount == 0
-                                  ? null
-                                  : _confirmRemove,
-                              icon: const Icon(
-                                Icons.remove_circle_outline_rounded,
-                                size: 19,
-                              ),
-                              label: Text(tr(widget.batchRemoveLabel)),
-                              style: TextButton.styleFrom(
-                                foregroundColor: Theme.of(context)
-                                    .colorScheme
-                                    .error,
-                              ),
-                            ),
-                          SizedBox(
-                            width: double.infinity,
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 4, bottom: 4),
-                              child: Text(
-                                tr('左滑起点，再左滑终点，选中整段'),
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
-                                    ),
-                              ),
-                            ),
-                          ),
-                        ],
+                    ? SelectionToolbar(
+                        title: tr('已选 {0} 首', [widget.selectedCount]),
+                        allSelected: widget.allSelected,
+                        busy: widget.selectionBusy,
+                        onSelectAll: widget.onSelectAll,
+                        onDone: widget.onSelectionDone,
+                        selectAllHint: widget.selectionLimited
+                            ? tr('全选已加载 {0} 首', [widget.itemCount])
+                            : null,
+                        removeKey: const ValueKey('collection-batch-remove'),
+                        removeLabel: widget.onBatchRemove == null
+                            ? null
+                            : tr(widget.batchRemoveLabel),
+                        onRemove: widget.selectedCount == 0
+                            ? null
+                            : _confirmRemove,
                       )
                     : Row(
                         children: [

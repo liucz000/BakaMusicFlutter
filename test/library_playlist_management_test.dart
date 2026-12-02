@@ -190,7 +190,7 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.text('取消全选'), findsOneWidget);
+      expect(find.byTooltip('取消全选'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       c.dispose();
