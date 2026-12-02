@@ -63,7 +63,7 @@ Third-party components retain their own licenses; see [License](#license).
 
 - Browse local songs, albums, artists and folders, with artwork and A–Z navigation.
 - Keep favorites, playlists, listening history and statistics together in Library.
-- Use the playlist heading’s More menu to customize playlist order or manage playlists in batches. Long-press the Songs heading inside a collection to select songs; removing entries keeps the original music files.
+- Use the management icon beside My playlists to reorder or batch-delete playlists. Long-press the Songs heading inside a collection to enter selection mode. Tap cards to highlight them, or swipe left on the first and last items to select a range; removing entries keeps the original music files.
 - Play original local files directly on Android, without importing audio copies
   into app storage. Source files and access permissions must remain available.
 - Use the same collection views and player across local and online workspaces,

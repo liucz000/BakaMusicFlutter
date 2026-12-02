@@ -93,6 +93,7 @@ class LocalTrackList extends StatefulWidget {
 class _LocalTrackListState extends State<LocalTrackList> {
   List<Track>? _selectionTracks;
   final _selectedTrackIds = <String>{};
+  String? _selectionAnchor;
   bool _selectionBusy = false;
   int _selectionEpoch = 0;
   bool Function()? _selectionIntentCurrent;
@@ -107,6 +108,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       _selectionIntentCurrent = LocalPlaybackIntent.capture(context);
       _selectionTracks = List.unmodifiable(tracks);
       _selectedTrackIds.clear();
+      _selectionAnchor = null;
     });
   }
 
@@ -114,6 +116,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
     _selectionEpoch++;
     _selectionTracks = null;
     _selectedTrackIds.clear();
+    _selectionAnchor = null;
     _selectionBusy = false;
     _selectionIntentCurrent = null;
   }
@@ -133,15 +136,35 @@ class _LocalTrackListState extends State<LocalTrackList> {
       _selectionEpoch++;
       _selectionTracks = null;
       _selectedTrackIds.clear();
+      _selectionAnchor = null;
     });
     _reload();
   }
 
   void _toggleTrack(Track track) {
-    if (_selectionBusy) return;
+    if (_selectionBusy || !_selecting) return;
     final id = track.id as String;
     setState(() {
       if (!_selectedTrackIds.add(id)) _selectedTrackIds.remove(id);
+    });
+  }
+
+  void _selectRange(Track track) {
+    if (_selectionBusy || !_selecting) return;
+    final tracks = _selectionTracks!;
+    final target = tracks.indexWhere((item) => item.id == track.id);
+    if (target < 0) return;
+    final anchor = tracks.indexWhere((item) => item.id == _selectionAnchor);
+    final start = anchor < 0 ? target : anchor;
+    setState(() {
+      for (
+        var i = start < target ? start : target;
+        i <= (start > target ? start : target);
+        i++
+      ) {
+        _selectedTrackIds.add(tracks[i].id as String);
+      }
+      _selectionAnchor = anchor < 0 ? track.id as String : null;
     });
   }
 
@@ -471,6 +494,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       _selectionEpoch++;
       _selectionTracks = null;
       _selectedTrackIds.clear();
+      _selectionAnchor = null;
       _selectionBusy = false;
       _favoritesOnly = widget.source == null && !widget.allSources;
       _ownerRevision++;
@@ -1265,6 +1289,8 @@ class _LocalTrackListState extends State<LocalTrackList> {
         onSelectionStart: () => _startSelection(tracks),
         onSelectionDone: _doneSelection,
         onSelectAll: () => setState(() {
+          if (_selectionBusy || !_selecting) return;
+          _selectionAnchor = null;
           final ids = tracks.map((t) => t.id as String).toSet();
           if (_selectedTrackIds.containsAll(ids)) {
             _selectedTrackIds.clear();
@@ -1343,6 +1369,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                 selectionEnabled: !_selectionBusy,
                 selected: _selectedTrackIds.contains(tracks[index].id),
                 onToggleSelected: () => _toggleTrack(tracks[index]),
+                onSelectRange: () => _selectRange(tracks[index]),
                 leading: _selectionArtwork(tracks[index]),
               )
             : _index == null

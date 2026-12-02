@@ -26,6 +26,7 @@ import '../../rust/collection_order.dart';
 import '../../ui/adaptive/adaptive_dialog.dart';
 import '../../ui/adaptive/adaptive_detail_workspace.dart';
 import '../../widgets/track_artwork.dart';
+import '../../widgets/batch_selection.dart';
 import '../../player/collection_cover.dart';
 import '../../player/artwork_network.dart';
 import '../../widgets/music_video_badge.dart';
@@ -622,82 +623,70 @@ class _LibraryPageState extends State<LibraryPage> {
       child: Semantics(
         key: ValueKey(('library-playlist', playlist.id)),
         selected: selecting ? checked : selected,
-        child: GestureDetector(
-          onSecondaryTapUp: _management.active
-              ? null
-              : (event) => _playlistContextMenu(playlist, event.globalPosition),
-          onLongPress: sorting || _management.busy
-              ? null
-              : () {
-                  if (selecting) {
-                    _management.toggle(playlist.id);
-                  } else {
-                    _management.beginSelection(playlist.id);
-                  }
-                },
-          child: LibraryPlaylistCard(
-            title: playlist.title,
-            trackCount: playlist.trackCount,
-            selected: selecting ? checked : selected,
-            artwork: selecting
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      LibraryPlaylistSelectionControl(
-                        controller: _management,
-                        id: playlist.id,
-                      ),
-                      artwork,
-                    ],
-                  )
-                : artwork,
-            endActions: [
-              if (sorting)
-                LibraryPlaylistSortActions(
-                  controller: _management,
-                  id: playlist.id,
-                  index: _management.draftIds.indexOf(playlist.id),
-                )
-              else if (!selecting)
-                MiuixOverlayIconDropdownMenu.entries(
-                  entries: [
-                    MiuixDropdownEntry(
-                      items: [
-                        if (playlist.canSync)
-                          MiuixDropdownItem(
-                            text:
-                                LibraryService.instance.isSyncingPlaylist(
-                                  playlist.id,
-                                )
-                                ? tr("正在同步…")
-                                : tr("同步歌单"),
-                            enabled: !LibraryService.instance.isSyncingPlaylist(
-                              playlist.id,
-                            ),
-                            icon: const Icon(Icons.sync_rounded),
-                            onClick: () => _syncPlaylist(playlist),
-                          ),
-                        MiuixDropdownItem(
-                          text: tr("重命名"),
-                          icon: const Icon(Icons.edit_outlined),
-                          onClick: () => _openPlaylistEditor(playlist),
-                        ),
-                        MiuixDropdownItem(
-                          text: tr("删除"),
-                          icon: const Icon(Icons.delete_outline),
-                          onClick: () => _askDeletePlaylist(playlist),
-                        ),
-                      ],
-                    ),
-                  ],
-                  child: const Icon(Icons.more_vert),
-                ),
-            ],
-            onOpen: _management.busy || sorting
+        child: BatchSelectionGesture(
+          enabled: selecting && !_management.busy,
+          onRangeSelect: () =>
+              _management.selectRange(playlist.id, _playlists.map((p) => p.id)),
+          child: GestureDetector(
+            onSecondaryTapUp: _management.active
                 ? null
-                : selecting
-                ? () => _management.toggle(playlist.id)
-                : () => _openPlaylist(playlist),
+                : (event) =>
+                      _playlistContextMenu(playlist, event.globalPosition),
+            onLongPress: selecting || sorting || _management.busy
+                ? null
+                : () => _management.beginSelection(playlist.id),
+            child: LibraryPlaylistCard(
+              title: playlist.title,
+              trackCount: playlist.trackCount,
+              selected: selecting ? checked : selected,
+              artwork: artwork,
+              endActions: [
+                if (sorting)
+                  LibraryPlaylistSortActions(
+                    controller: _management,
+                    id: playlist.id,
+                    index: _management.draftIds.indexOf(playlist.id),
+                  )
+                else if (!selecting)
+                  MiuixOverlayIconDropdownMenu.entries(
+                    entries: [
+                      MiuixDropdownEntry(
+                        items: [
+                          if (playlist.canSync)
+                            MiuixDropdownItem(
+                              text:
+                                  LibraryService.instance.isSyncingPlaylist(
+                                    playlist.id,
+                                  )
+                                  ? tr("正在同步…")
+                                  : tr("同步歌单"),
+                              enabled: !LibraryService.instance
+                                  .isSyncingPlaylist(playlist.id),
+                              icon: const Icon(Icons.sync_rounded),
+                              onClick: () => _syncPlaylist(playlist),
+                            ),
+                          MiuixDropdownItem(
+                            text: tr("重命名"),
+                            icon: const Icon(Icons.edit_outlined),
+                            onClick: () => _openPlaylistEditor(playlist),
+                          ),
+                          MiuixDropdownItem(
+                            text: tr("删除"),
+                            icon: const Icon(Icons.delete_outline),
+                            onClick: () => _askDeletePlaylist(playlist),
+                          ),
+                        ],
+                      ),
+                    ],
+                    child: const Icon(Icons.more_vert),
+                  ),
+              ],
+              onOpen: _management.busy || sorting
+                  ? null
+                  : selecting
+                  ? () => _management.toggle(playlist.id)
+                  : () => _openPlaylist(playlist),
+            ),
           ),
         ),
       ),

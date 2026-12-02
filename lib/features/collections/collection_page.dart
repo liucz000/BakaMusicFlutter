@@ -76,6 +76,7 @@ class CollectionPage extends StatefulWidget {
 class _CollectionPageState extends State<CollectionPage> {
   List<Track>? _selectionTracks;
   final _selectedIds = <String>{};
+  String? _selectionAnchor;
   bool _selectionBusy = false;
   int _selectionEpoch = 0;
   bool Function()? _selectionIntentCurrent;
@@ -91,6 +92,7 @@ class _CollectionPageState extends State<CollectionPage> {
       _selectionIntentCurrent = LocalPlaybackIntent.capture(context);
       _selectionTracks = List.unmodifiable(_visible);
       _selectedIds.clear();
+      _selectionAnchor = null;
     });
   }
 
@@ -98,6 +100,7 @@ class _CollectionPageState extends State<CollectionPage> {
     _selectionEpoch++;
     _selectionTracks = null;
     _selectedIds.clear();
+    _selectionAnchor = null;
     _selectionBusy = false;
     _selectionIntentCurrent = null;
   }
@@ -117,14 +120,42 @@ class _CollectionPageState extends State<CollectionPage> {
       _selectionEpoch++;
       _selectionTracks = null;
       _selectedIds.clear();
+      _selectionAnchor = null;
     });
   }
 
   void _toggleSelected(Track track) {
-    if (_selectionBusy) return;
+    if (_selectionBusy || !_selecting) return;
     final id = NativeCollectionOrder.identity(track);
     setState(() {
       if (!_selectedIds.add(id)) _selectedIds.remove(id);
+    });
+  }
+
+  void _selectRange(Track track) {
+    if (_selectionBusy || !_selecting) return;
+    final tracks = _selectionTracks!;
+    final target = tracks.indexWhere(
+      (item) =>
+          NativeCollectionOrder.identity(item) ==
+          NativeCollectionOrder.identity(track),
+    );
+    if (target < 0) return;
+    final anchor = tracks.indexWhere(
+      (item) => NativeCollectionOrder.identity(item) == _selectionAnchor,
+    );
+    final start = anchor < 0 ? target : anchor;
+    setState(() {
+      for (
+        var i = start < target ? start : target;
+        i <= (start > target ? start : target);
+        i++
+      ) {
+        _selectedIds.add(NativeCollectionOrder.identity(tracks[i]));
+      }
+      _selectionAnchor = anchor < 0
+          ? NativeCollectionOrder.identity(track)
+          : null;
     });
   }
 
@@ -527,6 +558,7 @@ class _CollectionPageState extends State<CollectionPage> {
     _selectionEpoch++;
     _selectionTracks = null;
     _selectedIds.clear();
+    _selectionAnchor = null;
     _selectionBusy = false;
     _generation++;
     _albumGeneration++;
@@ -1109,6 +1141,8 @@ class _CollectionPageState extends State<CollectionPage> {
             : null,
         onSelectionDone: _doneSelection,
         onSelectAll: () => setState(() {
+          if (_selectionBusy || !_selecting) return;
+          _selectionAnchor = null;
           final ids = _displayTracks
               .map(NativeCollectionOrder.identity)
               .toSet();
@@ -1138,6 +1172,7 @@ class _CollectionPageState extends State<CollectionPage> {
                     NativeCollectionOrder.identity(track),
                   ),
                   onToggleSelected: () => _toggleSelected(track),
+                  onSelectRange: () => _selectRange(track),
                   onTap: () => _play(i),
                   onMore: () => showTrackActions(
                     context,
@@ -1957,19 +1992,39 @@ class _CollectionViewState extends State<CollectionView> {
                                 ? null
                                 : widget.onSelectionDone,
                           ),
-                          BakaMenu<String>(
-                            tooltip: tr('更多'),
-                            enabled: !widget.selectionBusy,
-                            items: [
-                              if (widget.onBatchRemove != null)
-                                BakaMenuItem(
-                                  'remove',
-                                  tr(widget.batchRemoveLabel),
-                                  enabled: widget.selectedCount > 0,
-                                  destructive: true,
-                                ),
-                            ],
-                            onSelected: (_) => _confirmRemove(),
+                          if (widget.onBatchRemove != null)
+                            TextButton.icon(
+                              key: const ValueKey('collection-batch-remove'),
+                              onPressed:
+                                  widget.selectionBusy ||
+                                      widget.selectedCount == 0
+                                  ? null
+                                  : _confirmRemove,
+                              icon: const Icon(
+                                Icons.remove_circle_outline_rounded,
+                                size: 19,
+                              ),
+                              label: Text(tr(widget.batchRemoveLabel)),
+                              style: TextButton.styleFrom(
+                                foregroundColor: Theme.of(context)
+                                    .colorScheme
+                                    .error,
+                              ),
+                            ),
+                          SizedBox(
+                            width: double.infinity,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 4, bottom: 4),
+                              child: Text(
+                                tr('左滑起点，再左滑终点，选中整段'),
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
+                              ),
+                            ),
                           ),
                         ],
                       )

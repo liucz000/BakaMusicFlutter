@@ -73,6 +73,34 @@ void main() {
     expect(c.active, false);
     expect(c.busy, true);
   });
+  test(
+    'two swipe endpoints select a range in either direction and retire anchors',
+    () {
+      final c = LibraryPlaylistManagementController()..beginSelection();
+      addTearDown(c.dispose);
+      const ids = ['a', 'b', 'c', 'd', 'e'];
+      c.selectRange('d', ids);
+      expect(c.selectedIds, {'d'});
+      c.selectRange('b', ids);
+      expect(c.selectedIds, {'b', 'c', 'd'});
+      c.selectRange('a', ids);
+      c.busy = true;
+      c.selectRange('e', ids);
+      expect(c.selectedIds, {'a', 'b', 'c', 'd'});
+      c.busy = false;
+      c.retire();
+      c.beginSelection();
+      c.toggle('e');
+      c.selectRange('b', ids);
+      expect(c.selectedIds, {'b', 'e'});
+      c.selectRange('c', ids);
+      expect(c.selectedIds, {'b', 'c', 'e'});
+      c.selectRange('a', ids);
+      c.reconcile(['b', 'c', 'e']);
+      c.selectRange('e', ['b', 'c', 'e']);
+      expect(c.selectedIds, {'b', 'c', 'e'});
+    },
+  );
   testWidgets(
     'real workspace back closes popup then selection then tab history',
     (tester) async {

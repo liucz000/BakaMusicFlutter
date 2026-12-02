@@ -395,3 +395,5 @@ changes. Already-started transactional writes may finish, but fence their UI
 callbacks by owner and refresh the visible owner afterwards. Freeze typed song
 identities and metadata for a batch, retain failures for retry, and filter the
 snapshot once after removals rather than once per item.
+
+Batch selection keeps artwork and uses full-row/card highlighting without a separate selection control. Left swipes are paired start/end markers in visible snapshot order; taps do not establish an anchor. Clear pending anchors on select-all, retirement and owner changes. A horizontal selection gesture must not move/dismiss rows or consume vertical scrolling; regress both directions and busy state through real widget input.

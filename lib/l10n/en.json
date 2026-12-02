@@ -1536,5 +1536,6 @@
   "打开链接": "Open link",
   "此链接需要在线音乐。请在设置中启用并切换到在线音乐，然后重试。": "This link requires online music. Enable online music in Settings, switch to it, then try again.",
   "打开设置": "Open settings",
-  "暂时无法打开，请返回后重试。": "Unable to open right now. Go back and try again."
+  "暂时无法打开，请返回后重试。": "Unable to open right now. Go back and try again.",
+  "左滑起点，再左滑终点，选中整段": "Swipe left on the first and last items to select a range"
 }

@@ -1,8 +1,9 @@
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_miuix/miuix.dart' show MiuixCheckbox;
+import 'package:flutter_miuix/miuix.dart' show MiuixTheme;
 
 import '../data/model/models.dart';
+import 'batch_selection.dart';
 import 'music_video_badge.dart';
 import 'track_artwork.dart';
 import 'saved_track_artwork.dart';
@@ -44,6 +45,7 @@ class MusicTrackTile extends StatelessWidget {
     this.selecting = false,
     this.selectionEnabled = true,
     this.onToggleSelected,
+    this.onSelectRange,
     this.surface,
   });
   final Track track;
@@ -53,6 +55,7 @@ class MusicTrackTile extends StatelessWidget {
   final bool selected;
   final bool selecting, selectionEnabled;
   final VoidCallback? onToggleSelected;
+  final VoidCallback? onSelectRange;
   final Color? surface;
   @override
   Widget build(BuildContext context) {
@@ -60,38 +63,25 @@ class MusicTrackTile extends StatelessWidget {
 
     final colors = Theme.of(context).colorScheme;
     final badge = trackQualityBadge(track);
-    return MusicTrackRow(
+    final selectionColor = MiuixTheme.of(context).colors.primary;
+    final row = MusicTrackRow(
       title: track.title,
       onTap: selecting ? (selectionEnabled ? onToggleSelected : null) : onTap,
       selected: selected,
-      surface: surface,
-      leading: selecting
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                MiuixCheckbox(
-                  value: selected,
-                  onChanged: selectionEnabled && onToggleSelected != null
-                      ? (_) => onToggleSelected!()
-                      : null,
-                ),
-                IgnorePointer(
-                  child:
-                      leading ??
-                      (track.isLocal
-                          ? SavedTrackArtwork(track: track, size: 50)
-                          : TrackArtwork(
-                              url: track.artwork,
-                              size: 50,
-                              radius: 12,
-                            )),
-                ),
-              ],
+      surface: selecting && selected
+          ? Color.alphaBlend(
+              selectionColor.withValues(alpha: .18),
+              surface ?? colors.surface,
             )
-          : leading ??
-                (track.isLocal
-                    ? SavedTrackArtwork(track: track, size: 50)
-                    : TrackArtwork(url: track.artwork, size: 50, radius: 12)),
+          : surface,
+      leading: IgnorePointer(
+        ignoring: selecting,
+        child:
+            leading ??
+            (track.isLocal
+                ? SavedTrackArtwork(track: track, size: 50)
+                : TrackArtwork(url: track.artwork, size: 50, radius: 12)),
+      ),
       subtitle: Row(
         children: [
           if (badge != null)
@@ -143,5 +133,25 @@ class MusicTrackTile extends StatelessWidget {
                         icon: const Icon(Icons.more_vert_rounded, size: 21),
                       )),
     );
+    return selecting
+        ? BatchSelectionGesture(
+            enabled: selectionEnabled,
+            onRangeSelect: onSelectRange,
+            child: Semantics(
+              selected: selected,
+              enabled: selectionEnabled,
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  border: selected
+                      ? Border.all(color: selectionColor.withValues(alpha: .65))
+                      : null,
+                ),
+                child: row,
+              ),
+            ),
+          )
+        : row;
   }
 }

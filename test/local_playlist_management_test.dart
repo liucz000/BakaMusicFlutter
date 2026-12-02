@@ -6,6 +6,7 @@ import 'package:baka_music/features/library/library_playlist_management.dart';
 import 'package:baka_music/features/local_music/local_playlists_page.dart';
 import 'package:baka_music/features/local_music/local_workspace_shell.dart';
 import 'package:baka_music/services/local_library_service.dart';
+import 'package:baka_music/widgets/music_track_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -121,13 +122,107 @@ LibraryPlaylistManagementController controller(WidgetTester tester) => tester
 
 void main() {
   setUpAll(initializeLocalCollectionPlayer);
+  testWidgets('playlist swipes select inclusive pairs and taps do not anchor', (
+    tester,
+  ) async {
+    final library = ManagedPlaylists();
+    await mountRoot(tester, library);
+    await reveal(tester, find.text('Evening'));
+    await tester.longPress(find.text('Evening'));
+    await tester.pumpAndSettle();
+    final c = controller(tester);
+    await tester.tap(find.text('Evening'));
+    await tester.pumpAndSettle();
+    expect(c.selectedIds, isEmpty);
+    await reveal(tester, find.text('Weekend'));
+    await tester.drag(find.text('Weekend'), const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    expect(c.selectedIds, {'r'});
+    await tester.drag(find.text('Evening'), const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    expect(c.selectedIds, {'p', 'q', 'r'});
+    await tester.tap(find.text('Journey'));
+    await tester.pumpAndSettle();
+    expect(c.selectedIds, {'p', 'r'});
+    await tester.drag(find.text('Weekend'), const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    expect(c.selectedIds, {'p', 'r'});
+    c.busy = true;
+    await tester.pump();
+    await tester.drag(find.text('Evening'), const Offset(-100, 0));
+    await tester.pump();
+    expect(c.selectedIds, {'p', 'r'});
+    c.busy = false;
+    c.cancel();
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Journey'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.text('Evening'), const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    expect(c.selectedIds, {'p', 'q'});
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('local songs preserve artwork and select paired swipe ranges', (
+    tester,
+  ) async {
+    final library = ManagedPlaylists()..members.addAll({'c', 'd', 'e'});
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: LocalPlaylistsPage(
+            library: library,
+            initialPlaylist: await library.playlist('p'),
+            onPlay: (_) async => fail('Selection must not play'),
+          ),
+        ),
+      ),
+    );
+    await settleIo(tester);
+    Finder row(String id) => find.byWidgetPredicate(
+      (widget) => widget is MusicTrackTile && widget.track.raw['assetId'] == id,
+    );
+    Future<void> swipe(String id) async {
+      await reveal(tester, row(id));
+      await tester.drag(row(id), const Offset(-100, 0));
+      await tester.pumpAndSettle();
+    }
+
+    CollectionView view() =>
+        tester.widget<CollectionView>(find.byType(CollectionView));
+    await reveal(tester, row('a'));
+    view().onSelectionStart!();
+    await tester.pumpAndSettle();
+    await tester.tap(row('a'));
+    await tester.pumpAndSettle();
+    expect(view().selectedCount, 1);
+    expect(tester.widget<MusicTrackTile>(row('a')).leading, isA<IconButton>());
+    await swipe('b');
+    expect(view().selectedCount, 2);
+    await swipe('e');
+    expect(view().selectedCount, 5);
+    await reveal(tester, row('d'));
+    await tester.tap(row('d'));
+    await tester.pumpAndSettle();
+    expect(view().selectedCount, 4);
+    await swipe('b');
+    expect(view().selectedCount, 4);
+    view().onSelectionDone!();
+    await tester.pumpAndSettle();
+    view().onSelectionStart!();
+    await tester.pumpAndSettle();
+    await swipe('e');
+    expect(view().selectedCount, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'local library sorts as draft, cancels, waits for durable save and reopens',
     (tester) async {
       final library = ManagedPlaylists();
       await mountRoot(tester, library);
       expect(find.byIcon(Icons.refresh_rounded), findsNothing);
-      await menuChoice(tester, '歌单管理', '调整歌单顺序');
+      await menuChoice(tester, '歌单管理', '调整顺序');
       final c = controller(tester);
       c.moveToTop('r');
       await tester.pumpAndSettle();
@@ -136,7 +231,7 @@ void main() {
       await tester.tap(find.text('取消').first);
       await tester.pumpAndSettle();
       expect(library.savedOrders, isEmpty);
-      await menuChoice(tester, '歌单管理', '调整歌单顺序');
+      await menuChoice(tester, '歌单管理', '调整顺序');
       controller(tester).moveToTop('r');
       await tester.pumpAndSettle();
       library.heldWrite = Completer<void>();
@@ -181,7 +276,7 @@ void main() {
         ),
       );
       await settleIo(tester);
-      await menuChoice(tester, '歌单管理', '调整歌单顺序');
+      await menuChoice(tester, '歌单管理', '调整顺序');
       final c = controller(tester);
       c.moveToTop('r');
       await tester.pumpAndSettle();
@@ -224,14 +319,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller(tester).selectedIds, {'p'});
       library.rejectWrite = true;
-      await menuChoice(tester, '更多', '删除所选歌单');
+      await reveal(tester, find.byTooltip('删除所选歌单'));
+      await tester.tap(find.byTooltip('删除所选歌单'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('删除歌单').last);
       await settleIo(tester);
       expect(library.titles, hasLength(3));
       expect(controller(tester).selectedIds, {'p'});
       expect(find.text('删除失败，请重试'), findsOneWidget);
       library.rejectWrite = false;
-      await menuChoice(tester, '更多', '删除所选歌单');
+      await reveal(tester, find.byTooltip('删除所选歌单'));
+      await tester.tap(find.byTooltip('删除所选歌单'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('删除歌单').last);
       await settleIo(tester);
       expect(library.removedPlaylists.single, ['p']);
@@ -288,7 +387,7 @@ void main() {
   );
 
   testWidgets(
-    'production back closes menu then exits playlist selection then tab history',
+    'production back closes confirmation then exits playlist selection then tab history',
     (tester) async {
       final library = ManagedPlaylists();
       final owner = Harness();
@@ -311,10 +410,10 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('local-tab-2')));
       await settleIo(tester);
-      await menuChoice(tester, '歌单管理', '批量管理');
+      await menuChoice(tester, '歌单管理', '批量删除');
       controller(tester).selectAll(library.order);
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('更多'));
+      await tester.tap(find.byTooltip('删除所选歌单'));
       await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();

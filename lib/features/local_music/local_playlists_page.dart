@@ -1,3 +1,4 @@
+import '../../widgets/batch_selection.dart';
 import '../../widgets/alphabetic_rail.dart';
 import '../../rust/collection_order.dart';
 import '../../widgets/track_actions.dart';
@@ -85,6 +86,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   List<Track>? _selectionTracks;
   final Set<(String, String)> _selectedTracks = {};
   bool _trackSelectionBusy = false;
+  (String, String)? _trackRangeStart;
   int _managementOwner = 0;
   bool _managementVisible = true;
   String? _managementError;
@@ -250,6 +252,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       _selectionEntries = null;
       _selectionTracks = null;
       _selectedTracks.clear();
+      _trackRangeStart = null;
       _managementError = null;
       _refreshPending = true;
     }
@@ -298,6 +301,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       _selectionEntries = null;
       _selectionTracks = null;
       _selectedTracks.clear();
+      _trackRangeStart = null;
       _favoriteCountRequest++;
       _favoriteCount = null;
       _favoritesFailed = false;
@@ -840,6 +844,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       _selectionEntries = List.of(snapshot.visibleEntries);
       _selectionTracks = List.of(snapshot.visibleTracks);
       _selectedTracks.clear();
+      _trackRangeStart = null;
       _managementError = null;
     });
   }
@@ -850,6 +855,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       _selectionEntries = null;
       _selectionTracks = null;
       _selectedTracks.clear();
+      _trackRangeStart = null;
       _managementError = null;
     });
   }
@@ -862,6 +868,29 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     setState(() {
       final key = _entryKey(entry);
       if (!_selectedTracks.remove(key)) _selectedTracks.add(key);
+    });
+  }
+
+  void _selectTrackRange(LocalPlaylistEntry entry) {
+    final entries = _selectionEntries;
+    if (_trackSelectionBusy || entries == null) return;
+    final keys = entries.map(_entryKey).toList();
+    final key = _entryKey(entry);
+    final end = keys.indexOf(key);
+    if (end < 0) return;
+    final start = _trackRangeStart == null
+        ? -1
+        : keys.indexOf(_trackRangeStart!);
+    setState(() {
+      if (start < 0) {
+        _trackRangeStart = key;
+        _selectedTracks.add(key);
+      } else {
+        final low = start < end ? start : end;
+        final high = start > end ? start : end;
+        _selectedTracks.addAll(keys.sublist(low, high + 1));
+        _trackRangeStart = null;
+      }
     });
   }
 
@@ -893,6 +922,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
         _selectionEntries = null;
         _selectionTracks = null;
         _selectedTracks.clear();
+        _trackRangeStart = null;
       });
       if (current() && TickerMode.valuesOf(context).enabled) {
         _resultHost.showSnackbar(tr('已从歌单移除 {0} 首歌曲', [removed]));
@@ -1042,6 +1072,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
             onSelectAll: () {
               if (_trackSelectionBusy) return;
               setState(() {
+                _trackRangeStart = null;
                 if (_selectedTracks.length == entries.length) {
                   _selectedTracks.clear();
                 } else {
@@ -1152,6 +1183,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       selected: _selectedTracks.contains(_entryKey(item)),
       selectionEnabled: !_trackSelectionBusy,
       onToggleSelected: () => _toggleSelectedTrack(item),
+      onSelectRange: () => _selectTrackRange(item),
       leading: IconButton(
         tooltip: tr('播放'),
         padding: EdgeInsets.zero,
@@ -1262,31 +1294,18 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       icon: Icons.queue_music_rounded,
       size: 48,
     );
-    return GestureDetector(
+    final card = GestureDetector(
       key: ValueKey(('local-library-playlist', playlist.id)),
-      onLongPress: disabled || c.sorting
+      onLongPress: disabled || c.active
           ? null
-          : () => c.selecting
-                ? c.toggle(playlist.id)
-                : c.beginSelection(playlist.id),
+          : () => c.beginSelection(playlist.id),
       child: Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: LibraryPlaylistCard(
           title: playlist.title,
           trackCount: playlist.trackCount,
           selected: c.selecting && c.selectedIds.contains(playlist.id),
-          artwork: c.selecting
-              ? Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    LibraryPlaylistSelectionControl(
-                      controller: c,
-                      id: playlist.id,
-                    ),
-                    artwork,
-                  ],
-                )
-              : artwork,
+          artwork: artwork,
           onOpen: disabled || c.sorting
               ? null
               : c.selecting
@@ -1318,9 +1337,21 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
         ),
       ),
     );
+    return c.selecting
+        ? BatchSelectionGesture(
+            key: ValueKey(('local-library-selection', playlist.id)),
+            enabled: !disabled,
+            onRangeSelect: () => c.selectRange(
+              playlist.id,
+              _overviewPlaylists.map((item) => item.id),
+            ),
+            child: card,
+          )
+        : card;
   }
 
   Widget _libraryOverview(BuildContext context) {
+    final theme = MiuixTheme.of(context);
     final c = _playlistManagement;
     final disabled = _loading || _busy || c.busy;
     final playlists = _overviewPlaylists;
@@ -1418,7 +1449,10 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                                     : () => setState(
                                         () => _showNameEditor = true,
                                       ),
-                                icon: const Icon(Icons.add_rounded),
+                                icon: Icon(
+                                  Icons.add_rounded,
+                                  color: theme.colors.primary,
+                                ),
                               ),
                               LibraryPlaylistManagementMenu(
                                 controller: c,

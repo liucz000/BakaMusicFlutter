@@ -36,6 +36,106 @@ class _HeldFavorites extends local_fixture.Library {
 void main() {
   setUpAll(initializeLocalCollectionPlayer);
 
+  for (final local in [false, true]) {
+    testWidgets(
+      '${local ? 'local' : 'online'} song swipe ranges are paired and clicks stay independent',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        tester.view.physicalSize = const Size(800, 1400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final library = _HeldFavorites()
+          ..favorites.addAll(['a', 'b', 'c', 'd', 'e']);
+        final release = Completer<void>();
+        final tracks = List.generate(
+          5,
+          (i) => Track(providerId: 'fixture', id: i, title: 'Song $i'),
+        );
+        await tester.pumpWidget(
+          MiuixSystemTheme(
+            child: MaterialApp(
+              home: local
+                  ? LocalTrackList(
+                      library: library,
+                      source: null,
+                      collectionDetail: true,
+                      onPlay: (_) async {},
+                    )
+                  : CollectionPage(
+                      entity: const MusicEntity(
+                        providerId: 'fixture',
+                        kind: SearchKind.sheet,
+                        raw: {'id': 'range-fixture', 'title': 'Playlist'},
+                      ),
+                      localLoader: () async => tracks,
+                      removeTrack: (_) => release.future,
+                    ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        CollectionView view() =>
+            tester.widget<CollectionView>(find.byType(CollectionView));
+        view().onSelectionStart!();
+        await tester.pumpAndSettle();
+        Finder row(int index) => find.byType(MusicTrackTile).at(index);
+        Future<void> swipe(int index) async {
+          await tester.ensureVisible(row(index));
+          await tester.drag(row(index), const Offset(-160, 0));
+          await tester.pumpAndSettle();
+        }
+
+        await tester.tap(row(4));
+        await tester.pump();
+        await swipe(0);
+        expect(view().selectedCount, 2, reason: 'Click does not start a range');
+        await swipe(2);
+        expect(
+          view().selectedCount,
+          4,
+          reason: 'Inclusive range preserves independent selection',
+        );
+        await swipe(4);
+        expect(
+          view().selectedCount,
+          4,
+          reason: 'Second swipe ends the previous range',
+        );
+        await swipe(3);
+        expect(
+          view().selectedCount,
+          5,
+          reason: 'Reverse range includes both endpoints',
+        );
+        view().onSelectionDone!();
+        await tester.pumpAndSettle();
+        view().onSelectionStart!();
+        await tester.pumpAndSettle();
+        await swipe(3);
+        expect(
+          view().selectedCount,
+          1,
+          reason: 'New selection clears the anchor',
+        );
+        if (local) library.favoritePending = release;
+        final pending = view().onBatchRemove!();
+        await tester.pump();
+        expect(view().selectionBusy, isTrue);
+        // Busy input must leave both selection and the range endpoint unchanged.
+        await tester.drag(row(0), const Offset(-160, 0));
+        await tester.pump();
+        await tester.tap(row(1));
+        await tester.pump();
+        expect(view().selectedCount, 1);
+        release.complete();
+        await pending;
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   for (final hide in [true, false]) {
     testWidgets(
       'local favorite batch retires on ${hide ? 'hide' : 'intent change'}',
@@ -221,7 +321,7 @@ void main() {
 
   for (final scale in [1.0, 2.0]) {
     testWidgets(
-      'title selection freezes actions and consumes popup back $scale',
+      'title selection freezes actions and consumes confirmation back $scale',
       (tester) async {
         tester.view.physicalSize = const Size(360, 800);
         tester.view.devicePixelRatio = 1;
@@ -290,22 +390,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(selecting, isTrue);
         expect(find.byTooltip('排序'), findsNothing);
-        await tester.ensureVisible(find.byType(MiuixCheckbox));
-        await tester.tap(find.byType(MiuixCheckbox));
+        await tester.ensureVisible(find.byType(MusicTrackTile));
+        await tester.tap(find.byType(MusicTrackTile));
         await tester.pumpAndSettle();
         expect(selected, isTrue);
         expect(plays, 0);
-        final menu = find.byTooltip('更多');
-        await tester.ensureVisible(menu);
-        await tester.tap(menu);
-        await tester.pumpAndSettle();
-        expect(find.text('从歌单移除'), findsOneWidget);
-        await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
-        expect(selecting, isTrue, reason: 'popup back must preserve selection');
-        await tester.tap(menu);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('从歌单移除'));
+        final remove = find.byKey(const ValueKey('collection-batch-remove'));
+        await tester.ensureVisible(remove);
+        await tester.tap(remove);
         await tester.pumpAndSettle();
         expect(find.byType(AdaptiveOverlayDialog), findsOneWidget);
         expect(removes, 0);

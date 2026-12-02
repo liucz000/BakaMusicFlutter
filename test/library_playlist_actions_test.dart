@@ -1,3 +1,4 @@
+import 'package:baka_music/features/library/library_playlist_card.dart';
 import 'package:baka_music/widgets/alphabetic_rail.dart';
 import 'package:baka_music/widgets/alphabetic_list_view.dart';
 
@@ -309,11 +310,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('已选 1 个歌单'), findsOneWidget);
       expect(find.text('重命名'), findsNothing);
-      expect(find.byType(MiuixCheckbox), findsNWidgets(2));
-      final checkbox = find.descendant(
-        of: card,
-        matching: find.byType(MiuixCheckbox),
-      );
+      expect(find.byType(MiuixCheckbox), findsNothing);
       final artwork = find.descendant(
         of: card,
         matching: find.byIcon(Icons.queue_music_rounded),
@@ -321,10 +318,6 @@ void main() {
       final title = find.descendant(
         of: card,
         matching: find.text('Selection A'),
-      );
-      expect(
-        tester.getCenter(checkbox).dx,
-        lessThan(tester.getCenter(artwork).dx),
       );
       expect(
         tester.getCenter(artwork).dx,
@@ -338,9 +331,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('已选 2 个歌单'), findsOneWidget);
       expect(find.text('取消全选'), findsOneWidget);
-      await tester.tap(find.byTooltip('更多'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('删除所选歌单'));
+      await tester.tap(find.byTooltip('删除所选歌单'));
       await tester.pumpAndSettle();
       expect(find.textContaining('不删除音乐文件'), findsOneWidget);
       await tester.binding.handlePopRoute();
@@ -357,6 +348,47 @@ void main() {
       );
     },
   );
+  testWidgets('online playlist swipes select the visible inclusive range', (
+    tester,
+  ) async {
+    final ids = <String>[];
+    await tester.runAsync(() async {
+      for (final name in ['Swipe A', 'Swipe B', 'Swipe C']) {
+        ids.add(await LibraryService.instance.createPlaylist(name));
+      }
+    });
+    await mount(tester);
+    Finder card(int index) =>
+        find.byKey(ValueKey(('library-playlist', ids[index])));
+    await tester.ensureVisible(card(0));
+    await tester.longPress(card(0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Swipe A'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 0 个歌单'), findsOneWidget);
+    await tester.drag(card(2), const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 1 个歌单'), findsOneWidget);
+    await tester.drag(card(0), const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 3 个歌单'), findsOneWidget);
+    for (var i = 0; i < ids.length; i++) {
+      expect(
+        tester
+            .widget<LibraryPlaylistCard>(
+              find.descendant(
+                of: card(i),
+                matching: find.byType(LibraryPlaylistCard),
+              ),
+            )
+            .selected,
+        isTrue,
+      );
+    }
+    expect(find.byType(MiuixCheckbox), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(() => LibraryService.instance.deletePlaylists(ids));
+  });
   testWidgets('playlist sorting cancel discards and done persists in place', (
     tester,
   ) async {
@@ -372,7 +404,7 @@ void main() {
       await tester.ensureVisible(find.byTooltip('歌单管理'));
       await tester.tap(find.byTooltip('歌单管理'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('调整歌单顺序'));
+      await tester.tap(find.text('调整顺序'));
       await tester.pumpAndSettle();
     }
 

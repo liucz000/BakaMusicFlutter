@@ -12,6 +12,7 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
   final Set<String> _selected = {};
   final List<String> _draft = [];
   bool _busy = false;
+  String? _rangeStart;
   bool get active => mode != LibraryPlaylistManagementMode.normal;
   bool get selecting => mode == LibraryPlaylistManagementMode.selecting;
   bool get sorting => mode == LibraryPlaylistManagementMode.sorting;
@@ -27,6 +28,7 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
   void beginSelection([String? id]) {
     if (busy || sorting) return;
     mode = LibraryPlaylistManagementMode.selecting;
+    _rangeStart = null;
     _selected.clear();
     if (id != null) _selected.add(id);
     notifyListeners();
@@ -48,8 +50,28 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Two left swipes mark the inclusive start/end in visible order.
+  void selectRange(String id, Iterable<String> ids) {
+    if (!selecting || busy) return;
+    final ordered = ids.toList();
+    final end = ordered.indexOf(id);
+    if (end < 0) return;
+    final start = _rangeStart == null ? -1 : ordered.indexOf(_rangeStart!);
+    if (start < 0) {
+      _rangeStart = id;
+      _selected.add(id);
+    } else {
+      final low = start < end ? start : end;
+      final high = start > end ? start : end;
+      _selected.addAll(ordered.sublist(low, high + 1));
+      _rangeStart = null;
+    }
+    notifyListeners();
+  }
+
   void selectAll(Iterable<String> ids) {
     if (!selecting || busy) return;
+    _rangeStart = null;
     final all = ids.toSet();
     if (_selected.containsAll(all)) {
       _selected.clear();
@@ -64,6 +86,7 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
   void reconcile(Iterable<String> ids) {
     final available = ids.toSet();
     _selected.retainAll(available);
+    if (!available.contains(_rangeStart)) _rangeStart = null;
     if (sorting) {
       final previous = _draft.toSet();
       final added = ids.where((id) => !previous.contains(id)).toList();
@@ -98,6 +121,7 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
 
   /// Retire a hidden page without cancelling its already-started durable write.
   void retire() {
+    _rangeStart = null;
     mode = LibraryPlaylistManagementMode.normal;
     _selected.clear();
     _draft.clear();
@@ -120,20 +144,21 @@ class LibraryPlaylistManagementMenu extends StatelessWidget {
     items: [
       BakaMenuItem(
         'sort',
-        tr('调整歌单顺序'),
+        tr('调整顺序'),
         icon: Icons.swap_vert_rounded,
         enabled: ids.length > 1,
       ),
       BakaMenuItem(
         'manage',
-        tr('批量管理'),
-        icon: Icons.checklist_rounded,
+        tr('批量删除'),
+        icon: Icons.delete_outline_rounded,
         enabled: ids.isNotEmpty,
       ),
     ],
     onSelected: (value) => value == 'sort'
         ? controller.beginSorting(ids)
         : controller.beginSelection(),
+    child: const PlaylistManagementGlyph(),
   );
 }
 
@@ -152,91 +177,157 @@ class LibraryPlaylistManagementHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller;
     final title = Text(
-      c.sorting ? tr('调整歌单顺序') : tr('已选 {0} 个歌单', [c.selectedIds.length]),
+      c.sorting ? tr('调整顺序') : tr('已选 {0} 个歌单', [c.selectedIds.length]),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: MiuixTheme.of(context).textStyles.title3,
+      style: MiuixTheme.of(context).textStyles.title3.copyWith(fontSize: 17),
     );
+    final theme = MiuixTheme.of(context);
     final actions = <Widget>[
-      if (c.sorting)
-        MiuixTextButton(tr('取消'), onPressed: c.busy ? null : c.cancel)
-      else
-        MiuixTextButton(
-          tr(
-            ids.isNotEmpty && c.selectedIds.length == ids.length
-                ? '取消全选'
-                : '全选',
-          ),
-          onPressed: c.busy ? null : () => c.selectAll(ids),
+      TextButton(
+        style: TextButton.styleFrom(
+          foregroundColor: theme.colors.primary,
+          minimumSize: const Size(44, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
         ),
-      MiuixTextButton(
-        tr('完成'),
+        onPressed: c.busy
+            ? null
+            : c.sorting
+            ? c.cancel
+            : () => c.selectAll(ids),
+        child: Text(
+          tr(
+            c.sorting
+                ? '取消'
+                : (ids.isNotEmpty && c.selectedIds.length == ids.length
+                      ? '取消全选'
+                      : '全选'),
+          ),
+        ),
+      ),
+      if (c.selecting)
+        Tooltip(
+          message: tr('删除所选歌单'),
+          child: MiuixIconButton(
+            onPressed: c.busy || c.selectedIds.isEmpty ? null : onDelete,
+            child: Icon(
+              Icons.delete_outline_rounded,
+              color: c.selectedIds.isEmpty
+                  ? theme.colors.onSurfaceVariantSummary
+                  : Theme.of(context).colorScheme.error,
+            ),
+          ),
+        ),
+      TextButton(
+        style: TextButton.styleFrom(
+          foregroundColor: theme.colors.primary,
+          minimumSize: const Size(44, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+        ),
         onPressed: c.busy
             ? null
             : c.sorting
             ? onSaveOrder
             : c.cancel,
+        child: Text(tr('完成')),
       ),
-      if (c.selecting)
-        BakaMenu<String>(
-          tooltip: tr('更多'),
-          enabled: !c.busy,
-          items: [
-            BakaMenuItem(
-              'delete',
-              tr('删除所选歌单'),
-              icon: Icons.delete_outline,
-              destructive: true,
-              enabled: c.selectedIds.isNotEmpty,
-            ),
-          ],
-          onSelected: (_) => onDelete(),
-        ),
       if (c.busy)
         const SizedBox.square(
           dimension: 20,
           child: MiuixCircularProgressIndicator(),
         ),
     ];
-    return LayoutBuilder(
-      builder: (context, constraints) =>
-          constraints.maxWidth <
-              360 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.5)
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                title,
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: actions,
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 6, 12),
+      decoration: BoxDecoration(
+        color: theme.colors.primary.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) =>
+                constraints.maxWidth <
+                    300 *
+                        MediaQuery.textScalerOf(context)
+                            .scale(1)
+                            .clamp(1.0, 2.5)
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      title,
+                      Wrap(alignment: WrapAlignment.end, children: actions),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      Expanded(child: title),
+                      ...actions,
+                    ],
+                  ),
+          ),
+          if (c.selecting)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, right: 8),
+              child: Text(
+                tr('左滑起点，再左滑终点，选中整段'),
+                style: theme.textStyles.footnote1.copyWith(
+                  color: theme.colors.onSurfaceVariantSummary,
                 ),
-              ],
-            )
-          : Row(
-              children: [
-                Expanded(child: title),
-                ...actions,
-              ],
+              ),
             ),
+        ],
+      ),
     );
   }
 }
 
-class LibraryPlaylistSelectionControl extends StatelessWidget {
-  const LibraryPlaylistSelectionControl({
-    super.key,
-    required this.controller,
-    required this.id,
-  });
-  final LibraryPlaylistManagementController controller;
-  final String id;
+/// List strokes with a small editing pen, distinct from per-playlist overflow.
+class PlaylistManagementGlyph extends StatelessWidget {
+  const PlaylistManagementGlyph({super.key});
   @override
-  Widget build(BuildContext context) => MiuixCheckbox(
-    value: controller.selectedIds.contains(id),
-    onChanged: controller.busy ? null : (_) => controller.toggle(id),
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 24,
+    child: CustomPaint(
+      painter: _PlaylistManagementPainter(
+        MiuixTheme.of(context).colors.primary,
+      ),
+    ),
   );
+}
+
+class _PlaylistManagementPainter extends CustomPainter {
+  const _PlaylistManagementPainter(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24, size.height / 24);
+    final pen = Paint()
+      ..color = color
+      ..strokeWidth = 1.9
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+    canvas.drawLine(const Offset(4, 5), const Offset(20, 5), pen);
+    canvas.drawLine(const Offset(4, 11), const Offset(14, 11), pen);
+    canvas.drawLine(const Offset(4, 17), const Offset(9, 17), pen);
+    canvas.drawPath(
+      Path()
+        ..moveTo(12, 20)
+        ..lineTo(13, 16)
+        ..lineTo(19, 10)
+        ..lineTo(22, 13)
+        ..lineTo(16, 19)
+        ..close(),
+      pen,
+    );
+    canvas.drawLine(const Offset(18, 11), const Offset(21, 14), pen);
+  }
+
+  @override
+  bool shouldRepaint(_PlaylistManagementPainter oldDelegate) =>
+      color != oldDelegate.color;
 }
 
 class LibraryPlaylistSortActions extends StatelessWidget {
