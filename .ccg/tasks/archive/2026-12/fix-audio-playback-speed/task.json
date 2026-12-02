@@ -1,0 +1,12 @@
+{
+  "complexity": "M",
+  "currentPhase": "completed",
+  "nextAction": "修复已提交 c4f1182；真机听感待验证",
+  "domain": "audio",
+  "title": "修复播放倍速仅影响歌词与进度的问题",
+  "id": "fix-audio-playback-speed",
+  "branch": "main",
+  "risk": "medium",
+  "status": "completed",
+  "createdAt": "2026-12-01T23:58:38.1973763Z"
+}
