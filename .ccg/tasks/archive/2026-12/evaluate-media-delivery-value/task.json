@@ -1,0 +1,12 @@
+{
+  "id": "evaluate-media-delivery-value",
+  "title": "评估媒体交付模式与缓存提议的用户价值",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "low",
+  "domain": "product",
+  "currentPhase": "completed",
+  "nextAction": "已完成价值评估；实现需另行确认范围",
+  "createdAt": "2026-12-02T11:09:02.4503117Z",
+  "branch": "main"
+}
