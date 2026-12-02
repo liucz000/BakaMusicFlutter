@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:baka_music/features/library/music_input_page.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:flutter/material.dart';
@@ -15,9 +17,9 @@ void main() {
     await bridge.importPlugin('input.js', '''
 // @baka-provider 2
 module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.input.fixture',sourceId:'input.v1',name:'Input test',author:'Fixture author',version:'2.0.0',capabilities:['links.resolve','collections.members','entities.get','media.resolve'],hints:{importMusicSheet:[' Playlist link instructions ', '', null, 'Playlist link instructions'],getMusicInfo:['Song ID instructions']}},handlers:{
- links:{resolve:async({url:input})=>{if(input==='fail')throw Error('provider failed');return {id:input==='empty'?'empty':7,type:'sheet',title:'Imported playlist',description:'Provider description'};}},
+ links:{resolve:async({url:input,kind})=>{if(input==='fail')throw Error('provider failed');if(input.includes('https://'))return {id:'7212881424938960908',type:'music',opaque:'preserved'};return {id:input==='empty'?'empty':7,type:'sheet',title:'Imported playlist',description:'Provider description'};}},
  collections:{members:async({entity,cursor})=>({entity,items:entity.id==='empty'?[]:[{id:42,title:'Song',token:'private'},{id:42,title:'Duplicate'}],nextCursor:null})},
- entities:{get:async({entity:t})=>({id:42,title:'Song',songmid:t.id})},
+ entities:{get:async({entity:t})=>({id:t.id==='7212881424938960908'?t.id:42,title:'Song',songmid:t.id})},
  media:{resolve:async()=>({url:'https://example.test/song'})}
 }};
 ''');
@@ -39,7 +41,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.input.fixture',s
       expect(sheet['musicList'][0]['token'], 'private');
       final resolved =
           await bridge.callEntry(plugin.id, '__playById', [' MID ', []]) as Map;
-      expect(resolved['track']['id'], 'MID');
+      expect(resolved['track']['id'], 42);
       expect(resolved['track']['songmid'], 'MID');
       expect(resolved['track']['providerId'], plugin.id);
       final reused = await bridge.callEntry(plugin.id, '__playById', [
@@ -47,7 +49,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.input.fixture',s
         [resolved['track']],
       ]) as Map;
       expect(reused['queueIndex'], 0);
-      expect(reused['track']['id'], 'MID');
+      expect(reused['track']['id'], 42);
       expect(reused['track']['providerId'], plugin.id);
       await expectLater(
         bridge.callEntry(plugin.id, '__importMusicSheet', ['empty']),
@@ -55,6 +57,36 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.input.fixture',s
       );
     },
   );
+
+  test('FFI ID playback publishes the resolved song ID and reuses canonical queue entries', () async {
+    final plugin = bridge.pluginCatalog.single;
+    const input = '《すずめ feat.十明》@汽水音乐 https://qishui.douyin.com/s/i4Rt66s2/';
+    final resolved =
+        await bridge.callEntry(plugin.id, '__playById', [input, []]) as Map;
+    final track = resolved['track'] as Map;
+    expect(track['id'], '7212881424938960908');
+    expect(track['kind'], 'music');
+    expect(track['providerId'], plugin.id);
+    expect(track['opaque'], 'preserved');
+    expect(track['title'], 'Song');
+    final identity =
+        await bridge.callEntry(plugin.id, '__musicIdentity', [track]) as Map;
+    expect(jsonDecode(identity['song']['copy'])['id'], '7212881424938960908');
+    final reused = await bridge.callEntry(plugin.id, '__playById', [
+      input,
+      [
+        {
+          'providerId': plugin.id,
+          'kind': 'music',
+          'id': input,
+          'title': 'Old malformed entry',
+        },
+        track,
+      ],
+    ]) as Map;
+    expect(reused['queueIndex'], 1);
+    expect(reused['track']['id'], '7212881424938960908');
+  });
 
   for (final width in [320.0, 600.0]) {
     testWidgets('import preview and retry at width $width', (tester) async {

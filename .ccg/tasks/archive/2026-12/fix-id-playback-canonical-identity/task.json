@@ -1,0 +1,11 @@
+{
+  "id": "fix-id-playback-canonical-identity",
+  "title": "Establish canonical music identity during input resolution",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "native",
+  "currentPhase": "completed",
+  "nextAction": "Archived; client build required for delivery",
+  "branch": "main"
+}

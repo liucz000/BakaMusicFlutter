@@ -447,3 +447,8 @@ A retired pointer can still deliver up through its original hit-test path, so
 disposal must clear ownership before animation controllers are released.
 Shader tests must await actual program/image loading and inspect off-track glow
 pixels, accounting for physical-pixel head geometry and antialiasing at each DPR.
+
+
+## Initial music input identity
+
+Play-by-ID input is a lookup seed, not an established track identity. Use the provider-resolved typed ID for the initial music entity, keep provider ownership bound, and retain opaque link context. Ordinary metadata refresh continues to protect existing identity. Link handlers may support only collections, so allow music metadata fallback; never publish an unchanged echoed share caption as a resolved song ID. Reuse canonical queue IDs without collapsing JSON numeric and string identities, and do not let an old caption-ID entry bypass resolution.

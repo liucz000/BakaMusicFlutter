@@ -243,16 +243,43 @@ fn normalize_sheet_impl(
     Ok(Value::Object(sheet))
 }
 
+fn input_music_identity(value: &Value, provider_id: &str) -> Result<Value, String> {
+    if !value.is_object()
+        || ["kind", "type"].iter().any(|key| {
+            value
+                .get(*key)
+                .is_some_and(|kind| !matches!(kind.as_str(), Some("music" | "track")))
+        })
+    {
+        return Err("Input did not resolve to a music entity".into());
+    }
+    let mut entity = value.clone();
+    entity["providerId"] = json!(provider_id);
+    entity["kind"] = json!("music");
+    entity.as_object_mut().unwrap().remove("platform");
+    baka_core::entity_snapshot::canonicalize(&entity)
+}
+
+fn contains_input_link(input: &str) -> bool {
+    let lower = input.to_ascii_lowercase();
+    lower.contains("https://") || lower.contains("http://")
+}
+
 pub async fn resolve_id(
     host: &PluginHost,
     provider_id: &str,
     args: &[Value],
 ) -> Result<Value, String> {
-    let input = input(args, 200)?;
+    let input = input(args, 1000)?;
+    let is_link = contains_input_link(&input);
+    let queue = args.get(1).and_then(Value::as_array);
     let keys = ["id", "songid", "songmid", "mid", "hash", "copyrightId"];
-    if let Some(queue) = args.get(1).and_then(Value::as_array) {
+    // A previously stored caption is not a resolved song identity. Resolve link
+    // inputs before queue lookup, while preserving the ordinary ID/alias fast path.
+    if !is_link && let Some(queue) = queue {
         for (index, track) in queue.iter().enumerate() {
             if track["providerId"] == provider_id
+                && !track["id"].as_str().is_some_and(contains_input_link)
                 && keys
                     .iter()
                     .any(|key| text(&track[key]).as_deref() == Some(&input))
@@ -262,16 +289,62 @@ pub async fn resolve_id(
         }
     }
     let mut track = json!({"providerId":provider_id,"kind":"music","id":input});
+    let mut established = false;
+    let manifest = host.manifest().await.map_err(|e| e.to_string())?;
+    if is_link
+        && manifest["capabilities"]
+            .as_array()
+            .is_some_and(|caps| caps.iter().any(|cap| cap == "links.resolve"))
+    {
+        // Some providers only resolve collection links here, while their music
+        // detail handler accepts song URLs directly. Preserve that lookup path.
+        let reference = host
+            .call_entry("links.resolve", &[json!({"url":input,"kind":"music"})])
+            .await;
+        if let Ok(reference) = reference
+            && !reference.is_null()
+        {
+            if reference
+                .get("providerId")
+                .is_some_and(|owner| owner != provider_id)
+            {
+                return Err("Resolved input provider identity mismatch".into());
+            }
+            track = input_music_identity(&reference, provider_id)?;
+            established = track["id"] != input;
+        }
+    }
     if let Ok(Value::Object(info)) = host
         .call_entry("entities.get", &[json!({"entity":track})])
         .await
     {
-        super::quality_request::merge_metadata(&mut track, Value::Object(info));
+        let info = Value::Object(info);
+        if !established && info.get("id").is_some_and(|id| !id.is_null()) {
+            // Initial lookup establishes identity. Ordinary metadata refreshes
+            // elsewhere still cannot replace the identity of an existing song.
+            track["id"] = input_music_identity(&info, provider_id)?["id"].clone();
+            established = !is_link || track["id"] != input;
+        }
+        super::quality_request::merge_metadata(&mut track, info);
+    }
+    if is_link && !established {
+        return Err("The share link did not resolve to a music entity".into());
     }
     track["providerId"] = json!(provider_id);
+    track["kind"] = json!("music");
     track["title"] = json!(text(&track["title"]).unwrap_or(input));
     if track["artist"].is_null() {
         track["artist"] = json!("");
+    }
+    track = baka_core::entity_snapshot::canonicalize(&track)?;
+    if let Some(queue) = queue {
+        if let Some((index, queued)) = queue
+            .iter()
+            .enumerate()
+            .find(|(_, queued)| queued["providerId"] == provider_id && queued["id"] == track["id"])
+        {
+            return Ok(json!({"queueIndex":index,"track":queued}));
+        }
     }
     Ok(json!({"track": track}))
 }
@@ -357,7 +430,7 @@ mod tests {
             let host = PluginHost::new("test.fixture").await.unwrap();
             host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"entities.get\"]},handlers:{entities:{get:async ({entity:t}) =>({id:42,songmid:'MID',hash:null,title:'Song',providerId:'wrong',platform:'legacy',token:'private'})}}}").await.unwrap();
             let result = resolve_id(&host,"p", &[json!(" MID ")]).await.unwrap();
-            assert_eq!(result["track"]["id"],"MID");
+            assert_eq!(result["track"]["id"],42);
             assert!(result["track"]["hash"].is_null());
             assert_eq!(result["track"]["providerId"],"p");
             assert_eq!(resolve_id(&host,"p", &[json!("MID"),json!([result["track"]])]).await.unwrap()["queueIndex"],0);
@@ -365,6 +438,70 @@ mod tests {
             host.load_v2_script("// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:[\"entities.get\"]},handlers:{entities:{get:async()=>{throw Error('offline')}}}}").await.unwrap();
             assert_eq!(resolve_id(&host,"p", &[json!("001")]).await.unwrap()["track"]["id"],"001");
             assert!(resolve_id(&host,"p", &[json!(" ")]).await.is_err());
+        });
+    }
+
+    #[test]
+    fn shared_song_input_establishes_typed_identity_before_metadata_and_queue_reuse() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let host = PluginHost::new("test.input.canonical").await.unwrap();
+            host.load_v2_script(r#"// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.input.canonical',sourceId:'input.v1',name:'Input',author:'Tests',version:'1.0.0',capabilities:['links.resolve','entities.get']},handlers:{
+links:{resolve:({url,kind})=>{if(kind!=='music')throw Error('missing music intent');return {id:'7212881424938960908',type:'music',opaque:'source-context'};}},
+entities:{get:({entity})=>{if(entity.id!=='7212881424938960908'||entity.opaque!=='source-context')throw Error('unresolved input');return {id:999,title:'すずめ feat.十明',artist:'RADWIMPS',providerId:'foreign',kind:'music'};}}
+}};"#).await.unwrap();
+            let input = "《すずめ feat.十明》@汽水音乐 https://qishui.douyin.com/s/i4Rt66s2/";
+            let result = resolve_id(&host, "test.input.canonical", &[json!(input)]).await.unwrap();
+            assert_eq!(result["track"]["id"], "7212881424938960908");
+            assert_eq!(result["track"]["providerId"], "test.input.canonical");
+            assert_eq!(result["track"]["kind"], "music");
+            assert_eq!(result["track"]["title"], "すずめ feat.十明");
+            assert_eq!(result["track"]["opaque"], "source-context");
+            let queue = json!([{"id":"other","providerId":"foreign","kind":"music"}, result["track"]]);
+            let reused = resolve_id(&host, "test.input.canonical", &[json!(input), queue]).await.unwrap();
+            assert_eq!(reused["queueIndex"], 1);
+            assert_eq!(reused["track"]["id"], "7212881424938960908");
+        });
+    }
+
+    #[test]
+    fn input_identity_rejects_unresolved_links_wrong_kinds_and_invalid_resolved_ids() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            for result in ["null", "{id:'7',type:'sheet'}", "{id:'7',kind:'artist'}", "{id:{bad:1},type:'music'}", "{id:'7',type:'music',providerId:'foreign'}"] {
+                let host = PluginHost::new("test.input.invalid").await.unwrap();
+                host.load_v2_script(&format!("// @baka-provider 2\nmodule.exports={{manifest:{{apiVersion:2,kind:'provider',id:'test.input.invalid',sourceId:'input.v1',name:'Input',author:'Tests',version:'1.0.0',capabilities:['links.resolve','entities.get']}},handlers:{{links:{{resolve:()=>({result})}},entities:{{get:()=>null}}}}}};")).await.unwrap();
+                assert!(resolve_id(&host, "test.input.invalid", &[json!("https://example.test/song")]).await.is_err(), "accepted {result}");
+            }
+        });
+    }
+
+    #[test]
+    fn input_identity_allows_metadata_only_link_resolution_without_changing_id_type() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let host = PluginHost::new("test.input.metadata").await.unwrap();
+            host.load_v2_script(r#"// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.input.metadata',sourceId:'input.v1',name:'Input',author:'Tests',version:'1.0.0',capabilities:['entities.get']},handlers:{entities:{get:()=>({id:42,title:'Song',songmid:'MID'})}}};"#).await.unwrap();
+            let result = resolve_id(&host, "test.input.metadata", &[json!("https://example.test/song")]).await.unwrap();
+            assert_eq!(result["track"]["id"], 42);
+            assert_eq!(result["track"]["songmid"], "MID");
+            let result = resolve_id(&host, "test.input.metadata", &[json!("MID")]).await.unwrap();
+            assert_eq!(result["track"]["id"], 42);
+        });
+    }
+
+    #[test]
+    fn input_links_require_resolution_and_allow_music_metadata_when_link_handler_is_collection_only()
+     {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            for links in ["({url})=>({id:url,type:'music'})", "()=>{throw Error('collection links only')}"] {
+                for (metadata, success) in [("({entity})=>({...entity,title:'Echo'})", false), ("()=>({id:42,title:'Resolved'})", true)] {
+                    let host = PluginHost::new("test.input.fallback").await.unwrap();
+                    host.load_v2_script(&format!("// @baka-provider 2\nmodule.exports={{manifest:{{apiVersion:2,kind:'provider',id:'test.input.fallback',sourceId:'input.v1',name:'Input',author:'Tests',version:'1.0.0',capabilities:['links.resolve','entities.get']}},handlers:{{links:{{resolve:{links}}},entities:{{get:{metadata}}}}}}};")).await.unwrap();
+                    let result = resolve_id(&host, "test.input.fallback", &[json!("https://example.test/song")]).await;
+                    assert_eq!(result.is_ok(), success);
+                    if success { assert_eq!(result.unwrap()["track"]["id"], 42); }
+                }
+            }
         });
     }
     #[test]
