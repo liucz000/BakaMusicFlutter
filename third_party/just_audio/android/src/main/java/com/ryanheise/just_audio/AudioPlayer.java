@@ -1,6 +1,7 @@
 package com.ryanheise.just_audio;
 
 import android.content.Context;
+import android.content.Intent;
 import android.media.audiofx.AudioEffect;
 import android.media.audiofx.Equalizer;
 import android.media.audiofx.LoudnessEnhancer;
@@ -222,6 +223,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     }
 
     private void setAudioSessionId(int audioSessionId) {
+        final Integer previousAudioSessionId = this.audioSessionId;
         if (audioSessionId == C.AUDIO_SESSION_ID_UNSET) {
             this.audioSessionId = null;
         } else {
@@ -239,7 +241,23 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 audioEffectsMap.put((String)json.get("type"), audioEffect);
             }
         }
+        if (this.audioSessionId != null && !this.audioSessionId.equals(previousAudioSessionId)) {
+            broadcastAudioEffectControlSession(this.audioSessionId);
+        }
         enqueuePlaybackEvent();
+    }
+
+    /** Registers the active session so OEM/system effect panels can discover it. */
+    private void broadcastAudioEffectControlSession(int session) {
+        Intent intent = new Intent("android.media.action.OPEN_AUDIO_EFFECT_CONTROL_SESSION");
+        intent.putExtra("android.media.extra.AUDIO_SESSION", session);
+        intent.putExtra("android.media.extra.PACKAGE_NAME", context.getPackageName());
+        intent.putExtra("android.media.extra.CONTENT_TYPE", AudioEffect.CONTENT_TYPE_MUSIC);
+        try {
+            context.sendBroadcast(intent);
+        } catch (RuntimeException ignored) {
+            // A vendor effect service may reject the broadcast; playback must continue.
+        }
     }
 
     @Override
