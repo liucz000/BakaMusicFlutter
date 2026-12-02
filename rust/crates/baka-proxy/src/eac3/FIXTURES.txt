@@ -1,0 +1,21 @@
+Generated sine-wave fixtures; no recorded or user audio.
+ffmpeg -f lavfi -i "aevalsrc=0.2*sin(2*PI*997*t)|0.15*sin(2*PI*431*t):s=48000:d=0.096" -c:a eac3 -b:a 192k -use_editlist 0 -f mp4 stereo.m4a
+ffmpeg -i stereo.m4a -f f32le stereo.f32le
+Independent FFmpeg decoded reference retains codec synthesis delay.
+
+
+Surround fixture uses the same pipeline, with source:
+ffmpeg -f lavfi -i "aevalsrc=0.1*sin(2*PI*997*t)|0.1*sin(2*PI*431*t)|0.1*sin(2*PI*659*t)|0.1*sin(2*PI*67*t)|0.1*sin(2*PI*1201*t)|0.1*sin(2*PI*1699*t):s=48000:d=0.064:c=5.1(side)" -c:a eac3 -b:a 448k -use_editlist 0 -f mp4 surround.m4a
+ffmpeg -i surround.m4a -f f32le surround.f32le
+
+
+synthetic-joc.mp4 wraps the legally synthetic core fixture at
+baka-eac3/tests/fixtures/synthetic-joc.ec3 (the upstream synthetic fixture under
+Apache-2.0, retained by the core module's notices). No recorded audio is used.
+Generate the MP4 wrapper:
+ffmpeg -i ../baka-eac3/tests/fixtures/synthetic-joc.ec3 -c copy -use_editlist 0 -f mp4 synthetic-joc.mp4
+The synthetic headers do not provide FFmpeg with frame durations. Set both
+stts sample deltas to 1536, mdhd duration to 196608, and mvhd/tkhd durations to
+368640 at their 90000 movie timescale. This preserves all 128 complete AUs.
+The regression compares MP4 PCM byte-for-byte against native raw-fixture PCM
+after exactly 32 samples of linked-gain presentation delay are trimmed.

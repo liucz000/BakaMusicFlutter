@@ -145,6 +145,10 @@ impl MediaProxy {
         apple: bool,
         software_flac: bool,
     ) -> Result<Value> {
+        let source = self.prepare_eac3_playback(source).await?;
+        if source["compatibilitySource"]["playbackDecoder"] == "rust-eac3-pcm" {
+            return Ok(source);
+        }
         let ac4_container = source["url"]
             .as_str()
             .and_then(|raw| Url::parse(raw).ok())

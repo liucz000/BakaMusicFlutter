@@ -22,6 +22,7 @@ notices. This index is not a complete dependency license inventory.
 | just_audio local fork | Upstream license | [LICENSE](third_party/just_audio/LICENSE), [patch notes](third_party/just_audio/BAKA_PATCHES.md) |
 | QuickJS / rquickjs-sys vendored runtime | Upstream license and source notices | [QuickJS LICENSE](rust/vendor/rquickjs-sys/quickjs/LICENSE), [patch notes](rust/vendor/rquickjs-sys/BAKA_PATCHES.md) |
 | Symphonia FLAC local fork | Upstream license | [LICENSE](rust/vendor/symphonia-bundle-flac/LICENSE), [patch notes](rust/vendor/symphonia-bundle-flac/BAKA_PATCHES.md) |
+| OpenJOC 0.21.0 native E-AC-3/JOC decoder and speaker reconstruction | Apache-2.0 | [LICENSE](rust/crates/baka-eac3/LICENSE-APACHE-2.0), [NOTICE](rust/crates/baka-eac3/NOTICE), [upstream notices](rust/crates/baka-eac3/THIRD_PARTY_NOTICES.md), pinned revision in rust/Cargo.lock |
 | Temari Apple audio decryption | MIT | [LICENSE](rust/vendor/temari/LICENSE), [pinned source and integration changes](rust/vendor/temari/BAKA_PATCHES.md) |
 | kunyin Apple HLS/MP4 reference-derived behavior | MIT | [Retained license](rust/crates/baka-proxy/src/apple/KUNYIN_LICENSE), [scope and source version](rust/crates/baka-proxy/src/apple/DESIGN.md) |
 | OpenCC data | Upstream license | [OpenCC-LICENSE](rust/crates/baka-core/data/OpenCC-LICENSE) |

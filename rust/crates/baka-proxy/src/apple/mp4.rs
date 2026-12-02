@@ -123,7 +123,7 @@ fn audio_description(entry: BoxRef<'_>) -> Result<(String, u32, usize)> {
     }
     let codec = String::from_utf8(child(sinf.body, b"frma")?.body.to_vec())
         .map_err(|_| "apple_invalid_codec")?;
-    if !matches!(codec.as_str(), "alac" | "mp4a") || entry.kind != b"enca" {
+    if !matches!(codec.as_str(), "alac" | "mp4a" | "ec-3") || entry.kind != b"enca" {
         return Err("apple_unsupported_codec".into());
     }
     let tenc = child(child(sinf.body, b"schi")?.body, b"tenc")?;
@@ -136,6 +136,11 @@ fn audio_description(entry: BoxRef<'_>) -> Result<(String, u32, usize)> {
         return Err("apple_invalid_iv_size".into());
     }
     let mut frame = 0;
+    if codec == "ec-3" {
+        let dec3 = child(config, b"dec3")?;
+        baka_eac3::validate_dec3_structure(dec3.body)
+            .map_err(|_| "apple_invalid_eac3_configuration")?;
+    }
     if codec == "alac" {
         let alac =
             child(config, b"alac").or_else(|_| child(child(config, b"wave")?.body, b"alac"))?;

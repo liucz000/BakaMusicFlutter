@@ -43,11 +43,11 @@ class _Player extends AudioPlayer {
   }
 }
 
-MediaSource source() => MediaSource.fromJson({
+MediaSource source([String decoder = 'baka-ac4-rust']) => MediaSource.fromJson({
   'url': 'https://example.test/music.mp4',
   'compatibilitySource': {
     'url': 'http://127.0.0.1/ac4.wav',
-    'audioInfo': {'decoder': 'baka-ac4-rust', 'pcmBits': 32},
+    'audioInfo': {'decoder': decoder, 'pcmBits': 32},
   },
 });
 void main() {
@@ -138,106 +138,111 @@ void main() {
     );
   });
 
-  test('late AC-4 decoder error preserves position, intent and source acknowledgement', () async {
-    final audio = _Player();
-    final handler = BakaAudioHandler(
-      audioPlayer: audio,
-      mediaArtworkDirectory: () async => Directory.systemTemp,
+  for (final decoder in ['baka-ac4-rust', 'rust-eac3-pcm']) {
+    test(
+      'late $decoder decoder error preserves position, intent and source acknowledgement',
+      () async {
+        final audio = _Player();
+        final handler = BakaAudioHandler(
+          audioPlayer: audio,
+          mediaArtworkDirectory: () async => Directory.systemTemp,
+        );
+        addTearDown(audio.dispose);
+        var wanted = true;
+        final installed = <String>[];
+        await handler.playTrack(
+          Track(providerId: 'fixture', id: 'ac4', title: 'Song'),
+          source(decoder),
+          shouldPlay: () => wanted,
+          onSourceLoaded: (s) => installed.add(s.url),
+        );
+        expect(
+          audio.sources.length,
+          1,
+        ); // A working system decoder never falls back.
+        expect(
+          await handler.recoverDarwinAc4(PlayerException(-1004, 'network', 0)),
+          false,
+        );
+        expect(audio.sources.length, 1);
+        audio.gate = Completer<void>();
+        final recovery = handler.recoverDarwinAc4(
+          PlayerException(-11833, 'decoder', 0),
+        );
+        await Future<void>.delayed(Duration.zero);
+        wanted = false; // Interruption/manual pause while PCM load is pending.
+        audio.gate!.complete();
+        expect(await recovery, true);
+        expect(audio.sources.last.uri.path, '/ac4.wav');
+        expect(audio.positions.last, const Duration(seconds: 17));
+        expect(audio.audible, false);
+        expect(installed, [
+          'https://example.test/music.mp4',
+          'http://127.0.0.1/ac4.wav',
+        ]);
+        expect(
+          await handler.recoverDarwinAc4(PlayerException(-11833, 'again', 0)),
+          false,
+        );
+        expect(audio.sources.length, 2);
+      },
     );
-    addTearDown(audio.dispose);
-    var wanted = true;
-    final installed = <String>[];
-    await handler.playTrack(
-      Track(providerId: 'fixture', id: 'ac4', title: 'Song'),
-      source(),
-      shouldPlay: () => wanted,
-      onSourceLoaded: (s) => installed.add(s.url),
+    test(
+      'stale $decoder fallback never acknowledges or autoplays over a new song',
+      () async {
+        final audio = _Player();
+        final handler = BakaAudioHandler(
+          audioPlayer: audio,
+          mediaArtworkDirectory: () async => Directory.systemTemp,
+        );
+        addTearDown(audio.dispose);
+        var current = true;
+        final installed = <String>[];
+        await handler.playTrack(
+          Track(providerId: 'fixture', id: 'one', title: 'One'),
+          source(decoder),
+          isCurrent: () => current,
+          onSourceLoaded: (s) => installed.add(s.url),
+        );
+        audio.gate = Completer<void>();
+        final recovery = handler.recoverDarwinAc4(
+          PlayerException(-11821, 'decoder', 0),
+        );
+        await Future<void>.delayed(Duration.zero);
+        current = false;
+        await handler.playTrack(
+          Track(providerId: 'fixture', id: 'two', title: 'Two'),
+          MediaSource(url: 'https://example.test/new.mp3'),
+          autoPlay: false,
+        );
+        audio.gate!.complete();
+        expect(await recovery, true);
+        expect(installed, ['https://example.test/music.mp4']);
+        expect(handler.metadataTrack.value!.id, 'two');
+        expect(audio.audible, false);
+      },
     );
-    expect(
-      audio.sources.length,
-      1,
-    ); // A working system decoder never falls back.
-    expect(
-      await handler.recoverDarwinAc4(PlayerException(-1004, 'network', 0)),
-      false,
-    );
-    expect(audio.sources.length, 1);
-    audio.gate = Completer<void>();
-    final recovery = handler.recoverDarwinAc4(
-      PlayerException(-11833, 'decoder', 0),
-    );
-    await Future<void>.delayed(Duration.zero);
-    wanted = false; // Interruption/manual pause while PCM load is pending.
-    audio.gate!.complete();
-    expect(await recovery, true);
-    expect(audio.sources.last.uri.path, '/ac4.wav');
-    expect(audio.positions.last, const Duration(seconds: 17));
-    expect(audio.audible, false);
-    expect(installed, [
-      'https://example.test/music.mp4',
-      'http://127.0.0.1/ac4.wav',
-    ]);
-    expect(
-      await handler.recoverDarwinAc4(PlayerException(-11833, 'again', 0)),
-      false,
-    );
-    expect(audio.sources.length, 2);
-  });
-  test(
-    'stale runtime fallback never acknowledges or autoplays over a new song',
-    () async {
-      final audio = _Player();
+    test('failed $decoder fallback terminates after one retry', () async {
+      final audio = _Player()..failFallback = true;
       final handler = BakaAudioHandler(
         audioPlayer: audio,
         mediaArtworkDirectory: () async => Directory.systemTemp,
       );
       addTearDown(audio.dispose);
-      var current = true;
-      final installed = <String>[];
       await handler.playTrack(
         Track(providerId: 'fixture', id: 'one', title: 'One'),
-        source(),
-        isCurrent: () => current,
-        onSourceLoaded: (s) => installed.add(s.url),
+        source(decoder),
       );
-      audio.gate = Completer<void>();
-      final recovery = handler.recoverDarwinAc4(
-        PlayerException(-11821, 'decoder', 0),
+      expect(
+        await handler.recoverDarwinAc4(PlayerException(-11833, 'decoder', 0)),
+        false,
       );
-      await Future<void>.delayed(Duration.zero);
-      current = false;
-      await handler.playTrack(
-        Track(providerId: 'fixture', id: 'two', title: 'Two'),
-        MediaSource(url: 'https://example.test/new.mp3'),
-        autoPlay: false,
+      expect(
+        await handler.recoverDarwinAc4(PlayerException(-11833, 'decoder', 0)),
+        false,
       );
-      audio.gate!.complete();
-      expect(await recovery, true);
-      expect(installed, ['https://example.test/music.mp4']);
-      expect(handler.metadataTrack.value!.id, 'two');
-      expect(audio.audible, false);
-    },
-  );
-  test('failed PCM fallback terminates after one retry', () async {
-    final audio = _Player()..failFallback = true;
-    final handler = BakaAudioHandler(
-      audioPlayer: audio,
-      mediaArtworkDirectory: () async => Directory.systemTemp,
-    );
-    addTearDown(audio.dispose);
-    await handler.playTrack(
-      Track(providerId: 'fixture', id: 'one', title: 'One'),
-      source(),
-    );
-    expect(
-      await handler.recoverDarwinAc4(PlayerException(-11833, 'decoder', 0)),
-      false,
-    );
-    expect(
-      await handler.recoverDarwinAc4(PlayerException(-11833, 'decoder', 0)),
-      false,
-    );
-    expect(audio.sources.length, 2);
-    expect(handler.audioInfo.value['stage'], 'failed');
-  });
+      expect(audio.sources.length, 2);
+      expect(handler.audioInfo.value['stage'], 'failed');
+    });
+  }
 }

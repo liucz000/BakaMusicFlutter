@@ -10,6 +10,7 @@ members = [
     "crates/baka-ffi",
     "crates/baka-crypto",
     "crates/baka-proxy",
+    "crates/baka-eac3",
     "crates/baka-dtsx-core",
     "crates/baka-dtsx-container",
     "crates/baka-dtsx-stream",
@@ -41,6 +42,7 @@ baka-av3a-core = "=0.1.2"
 baka-av3a-container = "=0.1.2"
 baka-original-io = { path = "crates/baka-original-io" }
 baka-ac4-core = "=0.2.2"
+baka-eac3 = { path = "crates/baka-eac3" }
 baka-dtsx-core = { path = "crates/baka-dtsx-core" }
 baka-dtsx-container = { path = "crates/baka-dtsx-container" }
 baka-dtsx-stream = { path = "crates/baka-dtsx-stream" }

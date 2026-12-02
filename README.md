@@ -95,6 +95,10 @@ Third-party components retain their own licenses; see [License](#license).
   A 2026-11-16 Android 17/API 37 device test of a Galaxy 7.1.4 CDN source
   retained 12-channel input and AudioTrack configuration through pause and a
   120-second seek; this does not verify physical spatial speaker output.
+- E-AC-3 playback prefers system decoding, with native PCM fallback for supported
+  48 kHz sources when the system cannot play them. Supported JOC streams
+  reconstruct 7.1.4 channel output. Device and output-route support determine
+  the actual listening format. Seeking may take longer on these streams.
 - DTS:X source quality appears below Dolby. Supported DTS UHD sources use the
   native Rust decoder and bounded PCM streaming with discrete 5.1 / 5.1.4
   output. Actual surround playback depends on the platform and output route.

@@ -349,3 +349,18 @@ at a complete buffer boundary. Slider changes must not restart the source. Verif
 actual sample counts, timestamps, mapping, partial writes and Android JNI exports,
 not only the settings values. AutoEQ text cannot retain nonzero postamp; offer JSON
 without silently discarding it. Register bundled profile licenses in the app.
+
+
+## System-first native audio fallbacks
+
+Keep supported encoded media as the primary source and attach optional native
+PCM through the existing compatibility source contract. Defer network probing
+and native profile validation until that fallback is requested. Container syntax
+validation at primary admission must not impose a software decoder's narrower
+profile limits. Preserve decryption parents, workspace guards and cancellation
+through lazy materialization. Retry explicit format failures only; network
+failures and stale requests do not authorize a second playback attempt.
+
+Separate causal codec delay from additional renderer presentation delay. Validate
+container EOF length and unaligned replayed ranges against the core PCM rather
+than trimming the entire reported processing latency.

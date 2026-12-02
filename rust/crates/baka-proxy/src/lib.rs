@@ -5,6 +5,8 @@ mod ac4;
 pub use ac4::new_playback_decoder as new_ac4_playback_decoder;
 pub mod apple;
 mod dtsx;
+mod eac3;
+mod eac3_source;
 mod flac;
 pub mod local_alac;
 mod original;
@@ -48,6 +50,7 @@ enum Decoder {
     Relay,
     Ac4(ac4::Pending),
     Dtsx(dtsx::Layout),
+    Eac3(eac3_source::Layout),
     Qmc(Qmc2Decoder),
     Flac(flac::Layout),
     Vorbis(vorbis::Layout),
@@ -763,6 +766,10 @@ async fn serve(
         Ok(session) => session,
         Err(_) => return (StatusCode::BAD_GATEWAY, "AC-4 source unavailable").into_response(),
     };
+    let session = match eac3_source::materialize(shared.clone(), session).await {
+        Ok(session) => session,
+        Err(_) => return (StatusCode::BAD_GATEWAY, "E-AC-3 source unavailable").into_response(),
+    };
     let range = headers.get("range");
     let parsed = if range.is_some_and(|v| v.to_str().is_err()) {
         None
@@ -806,6 +813,8 @@ async fn serve(
             ac4::stream(shared.clone(), session.clone(), pending.clone(), start, end).await
         } else if let Decoder::Dtsx(layout) = &session.decoder {
             dtsx::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
+        } else if let Decoder::Eac3(layout) = &session.decoder {
+            eac3_source::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else if let Decoder::Vorbis(layout) = &session.decoder {
             vorbis::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else {
@@ -896,6 +905,7 @@ async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u6
         | Decoder::Flac(_)
         | Decoder::Vorbis(_)
         | Decoder::Ac4(_)
+        | Decoder::Eac3(_)
         | Decoder::Dtsx(_) => {
             return Err("Decoded audio uses the PCM worker".into());
         }
@@ -944,7 +954,7 @@ async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u6
             let mut bytes = chunk[discard..discard + n].to_vec();
             match &session.decoder {
                 Decoder::Relay => unreachable!("Relay audio uses its original HTTP response"),
-                Decoder::Apple(_) | Decoder::Original(_) | Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) | Decoder::Dtsx(_) => unreachable!("Local audio uses its native worker"),
+                Decoder::Apple(_) | Decoder::Original(_) | Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) | Decoder::Dtsx(_) | Decoder::Eac3(_) => unreachable!("Local audio uses its native worker"),
                 Decoder::Qmc(decoder) => decoder.decrypt(offset as usize, &mut bytes),
                 Decoder::Cenc { decoder, .. } => decoder.decrypt(offset, &mut bytes),
             }

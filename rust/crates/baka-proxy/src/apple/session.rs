@@ -82,7 +82,7 @@ impl MediaProxy {
             .await
     }
 
-    /// Clear encoded M4A for downloads, preserving ALAC/AAC without PCM conversion.
+    /// Clear encoded M4A for downloads, preserving the codec without PCM conversion.
     pub async fn resolve_apple_download(
         &self,
         source: Value,
@@ -124,7 +124,8 @@ impl MediaProxy {
         let data = build_data(&source, &client, guard, provider.clone()).await?;
         let src =
             Url::parse(&spec(&source)?.playlist_url).map_err(|_| "apple_invalid_playlist_url")?;
-        let alac = data.init.codec == "alac";
+        let codec = data.init.codec.clone();
+        let alac = codec == "alac";
         let pcm = alac && !download;
         let total = data.total;
         let track = Arc::new(Track {
@@ -164,7 +165,7 @@ impl MediaProxy {
         object.remove("appleMusic");
         object.remove("type");
         object.remove("headers");
-        object.insert("audioInfo".into(),serde_json::json!({"codec":if alac{"alac"}else{"aac"},"decoder":if pcm{"symphonia"}else{"platform"},"outputVerified":false}));
+        object.insert("audioInfo".into(),serde_json::json!({"codec":match codec.as_str(){"mp4a"=>"aac","ec-3"=>"eac3",_=>codec.as_str()},"decoder":if pcm{"symphonia"}else{"platform"},"outputVerified":false}));
         let session = Arc::new(Session {
             src,
             headers: HeaderMap::new(),
@@ -173,7 +174,14 @@ impl MediaProxy {
             mime: if pcm { "audio/wav" } else { "audio/mp4" },
             policy: Mutex::new(None),
         });
-        guard.publish(|| self.register(source, session, if pcm { "wav" } else { "m4a" }))
+        let source =
+            guard.publish(|| self.register(source, session, if pcm { "wav" } else { "m4a" }))?;
+        if codec == "ec-3" && !download {
+            let prepared = self.prepare_eac3_playback(source).await?;
+            guard.publish(|| Ok(prepared))
+        } else {
+            Ok(source)
+        }
     }
 }
 pub(crate) async fn stream(

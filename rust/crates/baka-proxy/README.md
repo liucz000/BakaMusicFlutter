@@ -13,15 +13,30 @@ tests and separate device evidence; current HPX banks bypass 7.1.4 input.
 
 `resolve_apple()` accepts a provider-neutral `apple-hls` v1 descriptor and an
 owning-plugin key callback. It streams Temari-decrypted AAC as virtual MP4, or
-reuses the existing Symphonia ALAC reader for virtual WAV. No FFmpeg is added.
+decodes ALAC to virtual WAV. E-AC-3 stays encoded for the system player and
+offers an optional native PCM fallback. No FFmpeg is added.
 See [Apple streaming](src/apple/README.md) for supported VOD layouts and tests.
 Real provider/device verification remains separate from synthetic host tests.
 
-`resolve_apple_download()` keeps clear encoded ALAC/AAC M4A under the download
+`resolve_apple_download()` keeps clear encoded ALAC/AAC/E-AC-3 M4A under the download
 task lease. Optional [download conversion](src/transcode/README.md) follows the
 desktop off/auto policy: lossless MP4 audio becomes FLAC, AAC/MP3 becomes MP3,
 and Dolby/DTS or native containers remain original. Rust streams FLAC or LAME
 CBR/V0 into staging; conversion failures retain the completed original download.
+
+`prepare_eac3_playback()` retains the encoded system source and attaches an
+optional native fallback using codec metadata or Dolby quality hints. Discovery
+and decoding start only when the fallback is requested; a native failure cannot
+block system playback. Ordinary programmes retain discrete channels; supported
+JOC reconstructs twelve-channel 7.1.4 float PCM with explicit speaker positions.
+The bounded reader replays decoder history from the start for nonsequential
+ranges, so seek cost grows with the destination time. Only identity MP4 timeline
+edits are accepted. Remote input requires Range and stable length; a strong ETag
+is pinned when provided, but same-length changes without an ETag cannot be
+detected reliably. Owned decryption parents and cancellation remain attached.
+Downloads retain encoded audio. See [the adapter](../baka-eac3/README.md) for
+supported profiles and renderer limits. PCM topology does not establish the
+device's physical output or proprietary renderer equivalence.
 
 `prepare_dtsx_playback()` accepts a supported original DTS UHD MP4 and produces
 48 kHz native 5.1/5.1.4 float PCM through the pinned DTS playback worker.

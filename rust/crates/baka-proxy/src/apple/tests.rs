@@ -160,8 +160,15 @@ fn fixture(name: &str, group: usize) -> Fixture {
     let track = u(track.body, 12);
     let stsz = b(stbl.body, b"stsz");
     let count = u(stsz.body, 8) as usize;
+    let fixed_size = u(stsz.body, 4);
     let sizes = (0..count)
-        .map(|i| u(stsz.body, 12 + i * 4))
+        .map(|i| {
+            if fixed_size == 0 {
+                u(stsz.body, 12 + i * 4)
+            } else {
+                fixed_size
+            }
+        })
         .collect::<Vec<_>>();
     let stts = b(stbl.body, b"stts");
     let mut durations = vec![];
@@ -599,6 +606,95 @@ fn apple_fragment_parser_rejects_corrupt_counts_ranges_and_tracks_without_panics
     corrupt[at..at + 4].copy_from_slice(&u32::MAX.to_be_bytes());
     assert!(mp4::fragment(&corrupt, start, len, &init).is_err());
     assert!(mp4::fragment(segment, start, 32, &init).is_err());
+}
+
+#[test]
+fn apple_eac3_configuration_survives_clear_rewrite_and_rejects_invalid_dec3() {
+    let fixture = fixture("tone-eac3.m4a", 4);
+    let data = &fixture.media[..fixture.init as usize];
+    let init = mp4::Init::parse(data).unwrap();
+    assert_eq!(init.codec, "ec-3");
+    assert!(init.moov.windows(4).any(|value| value == b"dec3"));
+    assert!(!init.moov.windows(4).any(|value| value == b"sinf"));
+    let mut invalid = data.to_vec();
+    let at = invalid
+        .windows(4)
+        .position(|value| value == b"dec3")
+        .unwrap()
+        + 4;
+    invalid[at + 2] |= 0xc0; // Reserved fscod, not a supported audio configuration.
+    assert!(mp4::Init::parse(&invalid).is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn apple_eac3_prefers_system_with_native_fallback_ranges_and_revocation() {
+    use std::io::Cursor;
+    let original = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/alac/tone-eac3.m4a"),
+    )
+    .unwrap();
+    let mut reference =
+        crate::eac3::Eac3Reader::open_media(Box::new(Cursor::new(original))).unwrap();
+    let mut expected = vec![0; reference.len() as usize];
+    assert_eq!(reference.read_at(0, &mut expected).unwrap(), expected.len());
+    let server = server(fixture("tone-eac3.m4a", 4)).await;
+    let proxy = MediaProxy::start().await.unwrap();
+    let provider = provider(&server);
+    let guard = guard();
+    let mut input = descriptor(&format!("{}/p.m3u8", server.url));
+    input["quality"] = json!("dolby");
+    input["appleMusic"]["codec"] = json!("ec-3");
+    let source = proxy
+        .resolve_apple(input, provider.clone(), &guard)
+        .await
+        .unwrap();
+    proxy.bind_playback_policy(&source, &guard).unwrap();
+    assert_eq!(source["audioInfo"]["codec"], "eac3");
+    assert_eq!(source["audioInfo"]["decoder"], "platform");
+    assert!(source["url"].as_str().unwrap().ends_with(".m4a"));
+    let fallback = &source["compatibilitySource"];
+    assert_eq!(fallback["audioInfo"]["decoder"], "rust-eac3-pcm");
+    assert!(fallback["url"].as_str().unwrap().ends_with(".wav"));
+    let client = baka_plugin_host::http_client_builder().build().unwrap();
+    let encoded = client
+        .get(source["url"].as_str().unwrap())
+        .send()
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert!(encoded.windows(4).any(|b| b == b"ec-3"));
+    assert!(!encoded.starts_with(b"RIFF"));
+    let url = fallback["url"].as_str().unwrap();
+    let actual = client
+        .get(url)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(actual.as_ref(), expected);
+    for start in [0, 67, 71, 9219, expected.len() - 1, 103] {
+        let end = (start + 117).min(expected.len() - 1);
+        let response = client
+            .get(url)
+            .header("Range", format!("bytes={start}-{end}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            response.bytes().await.unwrap().as_ref(),
+            &expected[start..=end]
+        );
+    }
+    provider.active.store(false, Ordering::SeqCst);
+    let stopped = client.get(url).send().await.unwrap();
+    assert!(!stopped.status().is_success() || stopped.bytes().await.is_err());
 }
 
 #[path = "lifecycle_tests.rs"]

@@ -718,12 +718,13 @@ class BakaAudioHandler extends BaseAudioHandler {
       onSourceLoaded?.call(selected);
       audioInfo.value = {...audioInfo.value, 'stage': 'ready'};
       final fallback = selected.compatibilitySource;
-      if (defaultTargetPlatform == TargetPlatform.iOS &&
-          fallback?.audioInfo['decoder'] == 'baka-ac4-rust') {
+      if ((defaultTargetPlatform == TargetPlatform.iOS ||
+              defaultTargetPlatform == TargetPlatform.macOS) &&
+          isDarwinNativePcmFallback(fallback)) {
         // Some assets become ready before the first compressed frame is decoded.
         // Keep the same one-shot fallback available for that late format error.
         _ac4Recovery = (error) async {
-          if (!isDarwinAc4Failure(fallback, error.code) ||
+          if (!isDarwinNativePcmFailure(fallback, error.code) ||
               sourceEpoch != _sourceEpoch ||
               !(isCurrent?.call() ?? true)) {
             return false;
