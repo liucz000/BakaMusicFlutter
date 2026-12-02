@@ -1,6 +1,10 @@
 use super::*;
 use std::collections::HashMap;
 use unicode_normalization::UnicodeNormalization;
+
+static INLINE_PAIR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[（(]([^()（）]+)[)）]").unwrap());
+
 fn key(s: &str) -> String {
     s.nfkc()
         .filter(|c| !c.is_whitespace() && !"._·・'\"“”‘’-—–/:：,，、()[]（）《》「」".contains(*c))
@@ -116,7 +120,6 @@ pub(super) fn finish(lines: &mut Vec<Line>, artist: Option<&str>) {
             }
             i += 1;
         }
-        let pair = Regex::new(r"[（(]([^()（）]+)[)）]").unwrap();
         let has_speaker_layout = lines.iter().any(|l| l.has_singer_label);
         let mut expanded = Vec::new();
         for mut l in lines.drain(..) {
@@ -151,7 +154,7 @@ pub(super) fn finish(lines: &mut Vec<Line>, artist: Option<&str>) {
                 expanded.push(l);
                 continue;
             }
-            let matches: Vec<_> = pair
+            let matches: Vec<_> = INLINE_PAIR
                 .captures_iter(&l.lrc)
                 .filter(|c| {
                     !c[1]
@@ -266,7 +269,7 @@ pub(super) fn finish(lines: &mut Vec<Line>, artist: Option<&str>) {
                 (&mut l.romanization, &mut partner.romanization),
             ] {
                 if let Some(text) = own.clone() {
-                    let captures: Vec<_> = pair
+                    let captures: Vec<_> = INLINE_PAIR
                         .captures_iter(&text)
                         .filter(|c| {
                             !c[1].trim().is_empty()
@@ -417,5 +420,59 @@ pub(super) fn finish(lines: &mut Vec<Line>, artist: Option<&str>) {
             w.index = j;
             w.duration = (w.end_time - w.start_time).max(0.);
         }
+    }
+}
+
+#[cfg(test)]
+mod pattern_tests {
+    use super::*;
+
+    #[test]
+    fn reused_inline_pair_preserves_capture_bytes() {
+        let original = Regex::new(INLINE_PAIR.as_str()).unwrap();
+        for text in [
+            "plain",
+            "main (reply)",
+            "main （回应） tail (echo)",
+            "((nested))",
+            "（mixed)",
+            "(空 格)",
+            "()",
+            "(かな)",
+            "😀(écho) end",
+            "open (unclosed",
+            "(a\nb)",
+        ] {
+            let captures = |pattern: &Regex| {
+                pattern
+                    .captures_iter(text)
+                    .map(|capture| (capture.get(0).unwrap().range(), capture[1].to_owned()))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(captures(&INLINE_PAIR), captures(&original), "{text}");
+        }
+    }
+
+    #[test]
+    #[ignore = "isolated regex preparation benchmark"]
+    fn inline_pair_preparation_benchmark() {
+        use std::{hint::black_box, time::Instant};
+        let input = "main (reply) tail （回应）";
+        let iterations = 1000;
+        black_box(INLINE_PAIR.is_match(input));
+        let start = Instant::now();
+        for _ in 0..iterations {
+            let original = Regex::new(INLINE_PAIR.as_str()).unwrap();
+            black_box(original.find(black_box(input)));
+        }
+        let original = start.elapsed();
+        let start = Instant::now();
+        for _ in 0..iterations {
+            black_box(INLINE_PAIR.find(black_box(input)));
+        }
+        eprintln!(
+            "duet pattern {iterations} calls: compile+match {original:?}, reused {:?}",
+            start.elapsed()
+        );
     }
 }
