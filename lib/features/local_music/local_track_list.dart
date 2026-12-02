@@ -301,6 +301,25 @@ class _LocalTrackListState extends State<LocalTrackList> {
         if (mounted) _ensurePage(i);
       });
     }
+    final retry = _failedPages.contains(page)
+        ? () {
+            _failedPages.remove(page);
+            _ensurePage(i);
+          }
+        : null;
+    if (widget.collectionDetail) {
+      return MusicTrackTile(
+        track: _indexedCollectionTrack(item),
+        leading: const SizedBox.square(
+          dimension: 50,
+          child: Icon(Icons.music_note_rounded),
+        ),
+        subtitle: Text(
+          tr(_failedPages.contains(page) ? '读取失败，点击重试' : '正在读取曲目…'),
+        ),
+        onTap: retry,
+      );
+    }
     return ListTile(
       title: Text(
         item['title'] as String,
@@ -312,12 +331,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         child: Icon(Icons.music_note_rounded),
       ),
       subtitle: Text(tr(_failedPages.contains(page) ? '读取失败，点击重试' : '正在读取曲目…')),
-      onTap: _failedPages.contains(page)
-          ? () {
-              _failedPages.remove(page);
-              _ensurePage(i);
-            }
-          : null,
+      onTap: retry,
     );
   }
 

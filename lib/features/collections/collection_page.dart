@@ -1713,6 +1713,7 @@ class _CollectionViewState extends State<CollectionView> {
       controller: _scroll,
       tracks: widget.tracks,
       currentTrack: widget.currentTrack,
+      highlightCurrentTrack: true,
       bottom: 16 + widget.bottomClearance,
       child: CollectionListRail(
         sliverKey: _trackSliverKey,

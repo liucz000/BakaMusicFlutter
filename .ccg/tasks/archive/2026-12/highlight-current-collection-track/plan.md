@@ -1,0 +1,9 @@
+# Plan
+1. Parent owns lib/widgets/current_track_locator.dart and lib/features/collections/collection_page.dart: opt-in CurrentTrackPresentation inherited scope carrying currentTrack and locatedTrack; generation-fenced arrival cue and lifecycle cleanup. Enable only in shared CollectionView.
+2. Presentation worker owns lib/widgets/music_track_row.dart, lib/widgets/music_track_tile.dart and test/music_track_playback_presentation_test.dart: consume scope and render persistent title/icon plus short animated tint with batch-selection precedence.
+3. Parent owns test/collection_current_track_presentation_test.dart and locator regression additions: exercise real CollectionView lazy lists and timing/races.
+4. Review combined changes locally (external Claude disabled), run targeted regressions/analyzer, build arm64 APK and inspect device. Stage only owned hunks, archive task and commit atomically.
+
+Contract: CurrentTrackPresentation is exported by current_track_locator.dart, extends InheritedWidget, exposes static maybeOf(BuildContext), bool isCurrent(Track), bool isLocated(Track). Absent scope means no new presentation. In collection selection mode the tile retains current title/icon but suppresses locator tint. Scope is opt-in via CurrentTrackLocator.highlightCurrentTrack (default false). Locator holds tint for 650ms; row fades over 350ms. Static current icon denotes current item regardless of playing/paused transport state.
+
+Review-driven coverage: add local collection loading placeholders in local_track_list.dart to shared MusicTrackTile presentation; preserve retry behavior. Metadata-only list allocations keep a valid target location, while moved/removed targets retire the cue. Actual Library favorites/history entry tests confirm they already push CollectionPage; leave unreachable legacy library row code unchanged. Keep queue explicit-index navigation behavior unchanged and regress unchanged-index parent rebuilds.

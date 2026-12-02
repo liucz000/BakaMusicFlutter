@@ -14,6 +14,11 @@ class MusicTrackRow extends StatelessWidget {
     this.selected = false,
     this.surface,
     this.maxTitleLines = 1,
+    this.isCurrent = false,
+    this.isLocated = false,
+    this.currentColor,
+    this.currentLabel,
+    this.animateArrival = true,
   });
 
   final String title;
@@ -22,12 +27,40 @@ class MusicTrackRow extends StatelessWidget {
   final bool selected;
   final Color? surface;
   final int maxTitleLines;
+  final bool isCurrent, isLocated;
+  final Color? currentColor;
+  final String? currentLabel;
+  final bool animateArrival;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: surface ?? Colors.transparent,
+    final title = Text(
+      this.title,
+      maxLines: maxTitleLines,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+        color: isCurrent
+            ? currentColor ?? colors.primary
+            : selected
+            ? colors.primary
+            : colors.onSurface,
+      ),
+    );
+    final row = Material(
+      color: isLocated
+          ? Color.alphaBlend(
+              (currentColor ?? colors.primary).withValues(alpha: .11),
+              surface ?? Colors.transparent,
+            )
+          : surface ?? Colors.transparent,
+      animationDuration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : currentColor != null
+          ? const Duration(milliseconds: 350)
+          : kThemeChangeDuration,
       borderRadius: BorderRadius.circular(20),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -43,16 +76,21 @@ class MusicTrackRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text(
+                    if (isCurrent)
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.graphic_eq_rounded,
+                            size: 14,
+                            color: currentColor ?? colors.primary,
+                            semanticLabel: currentLabel,
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(child: title),
+                        ],
+                      )
+                    else
                       title,
-                      maxLines: maxTitleLines,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: selected ? colors.primary : colors.onSurface,
-                      ),
-                    ),
                     if (subtitle != null) ...[
                       const SizedBox(height: 5),
                       DefaultTextStyle(
@@ -71,6 +109,23 @@ class MusicTrackRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (currentColor == null ||
+        !animateArrival ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return row;
+    }
+    // Rounded Material surfaces do not interpolate their background color.
+    return TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: row.color),
+      duration: const Duration(milliseconds: 350),
+      builder: (context, color, child) => Material(
+        color: color,
+        borderRadius: row.borderRadius,
+        clipBehavior: row.clipBehavior,
+        child: child,
+      ),
+      child: row.child,
     );
   }
 }

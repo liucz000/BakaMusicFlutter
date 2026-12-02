@@ -385,6 +385,13 @@ workspace or newer selection supersedes it.
 
 ## Collection management ownership
 
+Current-song titles and a static non-color marker persist through pause and move
+with the current song's source and typed ID. Locator arrival tint is temporary
+and subordinate to batch selection. Lazy metadata loading may recreate a list
+without moving its target; preserve valid locates across those updates. Retire
+arrival feedback when the target moves, changes or its page becomes inactive.
+Check actual lazy metadata completion during scrolling, not only preloaded rows.
+
 Window-level dropdowns must register local history on their source route and
 notify the enclosing navigator when that history changes. Close the actual
 overlay when its source route or tab becomes inactive; back must dismiss a

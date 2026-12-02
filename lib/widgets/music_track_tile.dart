@@ -4,6 +4,7 @@ import 'package:flutter_miuix/miuix.dart' show MiuixTheme;
 
 import '../data/model/models.dart';
 import 'batch_selection.dart';
+import 'current_track_locator.dart';
 import 'music_video_badge.dart';
 import 'track_artwork.dart';
 import 'saved_track_artwork.dart';
@@ -64,8 +65,14 @@ class MusicTrackTile extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final badge = trackQualityBadge(track);
     final selectionColor = MiuixTheme.of(context).colors.primary;
+    final presentation = CurrentTrackPresentation.maybeOf(context);
     final row = MusicTrackRow(
       title: track.title,
+      isCurrent: presentation?.isCurrent(track) ?? false,
+      isLocated: !selecting && (presentation?.isLocated(track) ?? false),
+      currentColor: presentation == null ? null : selectionColor,
+      currentLabel: tr('当前播放'),
+      animateArrival: !selecting,
       onTap: selecting ? (selectionEnabled ? onToggleSelected : null) : onTap,
       selected: selected,
       surface: selecting && selected

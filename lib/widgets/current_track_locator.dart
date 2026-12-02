@@ -9,6 +9,35 @@ import 'package:scroll_to_index/scroll_to_index.dart';
 
 import '../data/model/models.dart';
 
+/// Collection rows share the current item and the locator's brief arrival cue.
+/// Identity stays source-specific and preserves the ID's original type.
+class CurrentTrackPresentation extends InheritedWidget {
+  const CurrentTrackPresentation({
+    super.key,
+    required this.currentTrack,
+    this.locatedTrack,
+    required super.child,
+  });
+
+  final Track? currentTrack, locatedTrack;
+
+  static CurrentTrackPresentation? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<CurrentTrackPresentation>();
+
+  static (String, Object?)? _identity(Track? track) =>
+      track == null ? null : (track.providerId, track.id);
+
+  bool isCurrent(Track track) => _identity(currentTrack) == _identity(track);
+
+  bool isLocated(Track track) =>
+      isCurrent(track) && _identity(locatedTrack) == _identity(track);
+
+  @override
+  bool updateShouldNotify(CurrentTrackPresentation oldWidget) =>
+      _identity(currentTrack) != _identity(oldWidget.currentTrack) ||
+      _identity(locatedTrack) != _identity(oldWidget.locatedTrack);
+}
+
 /// Shared locator for lazy song lists, including variable-height rows.
 class CurrentTrackLocator extends StatefulWidget {
   const CurrentTrackLocator({
@@ -20,6 +49,7 @@ class CurrentTrackLocator extends StatefulWidget {
     this.currentIndex,
     this.bottom = 16,
     this.buttonStyle,
+    this.highlightCurrentTrack = false,
   });
 
   final AutoScrollController controller;
@@ -30,6 +60,7 @@ class CurrentTrackLocator extends StatefulWidget {
   final int? currentIndex;
   final double bottom;
   final ButtonStyle? buttonStyle;
+  final bool highlightCurrentTrack;
 
   @override
   State<CurrentTrackLocator> createState() => _CurrentTrackLocatorState();
@@ -37,6 +68,11 @@ class CurrentTrackLocator extends StatefulWidget {
 
 class _CurrentTrackLocatorState extends State<CurrentTrackLocator> {
   Timer? _hideTimer;
+  Timer? _arrivalTimer;
+  Track? _locatedTrack;
+  (String, Object?)? _currentIdentity;
+  int _locateEpoch = 0;
+  bool _ownerActive = true;
   bool _visible = false, _locating = false, _hovered = false, _focused = false;
   (String, Object?)? _lookupIdentity;
   int _lookupIndex = -1;
@@ -44,13 +80,50 @@ class _CurrentTrackLocatorState extends State<CurrentTrackLocator> {
   @override
   void initState() {
     super.initState();
+    _currentIdentity = CurrentTrackPresentation._identity(
+      widget.currentTrack?.value,
+    );
     widget.currentTrack?.addListener(_currentChanged);
+  }
+
+  void _retireArrival() {
+    _locateEpoch++;
+    _arrivalTimer?.cancel();
+    _locatedTrack = null;
+    _locating = false;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ownerActive =
+        TickerMode.valuesOf(context).enabled &&
+        ModalRoute.of(context)?.isCurrent != false;
+    if (!_ownerActive) {
+      _retireArrival();
+      _hideTimer?.cancel();
+      _visible = false;
+      _hovered = false;
+      _focused = false;
+    }
   }
 
   @override
   void didUpdateWidget(covariant CurrentTrackLocator oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final previousIndex = oldWidget.currentIndex ?? _lookupIndex;
     _lookupIdentity = null;
+    // Lazy metadata hydration can recreate the list without moving the target.
+    // Retire only when its position changes, rather than cancelling our own
+    // scroll as newly visible rows finish loading.
+    final targetMoved = _index(widget.currentTrack?.value) != previousIndex;
+    if (targetMoved ||
+        oldWidget.currentIndex != widget.currentIndex ||
+        oldWidget.controller != widget.controller ||
+        oldWidget.currentTrack != widget.currentTrack ||
+        oldWidget.highlightCurrentTrack != widget.highlightCurrentTrack) {
+      _retireArrival();
+    }
     if (oldWidget.currentTrack != widget.currentTrack) {
       oldWidget.currentTrack?.removeListener(_currentChanged);
       widget.currentTrack?.addListener(_currentChanged);
@@ -59,12 +132,21 @@ class _CurrentTrackLocatorState extends State<CurrentTrackLocator> {
   }
 
   void _currentChanged() {
-    if (_index(widget.currentTrack?.value) >= 0) return;
-    _hideTimer?.cancel();
     setState(() {
-      _visible = false;
-      _hovered = false;
-      _focused = false;
+      final identity = CurrentTrackPresentation._identity(
+        widget.currentTrack?.value,
+      );
+      if (_currentIdentity != identity) {
+        _currentIdentity = identity;
+        _retireArrival();
+      }
+      if (_index(widget.currentTrack?.value) < 0) {
+        _retireArrival();
+        _hideTimer?.cancel();
+        _visible = false;
+        _hovered = false;
+        _focused = false;
+      }
     });
   }
 
@@ -92,25 +174,53 @@ class _CurrentTrackLocatorState extends State<CurrentTrackLocator> {
   }
 
   Future<void> _locate() async {
-    final index = _index(widget.currentTrack?.value);
-    if (index < 0 || _locating || !widget.controller.hasClients) return;
+    final current = widget.currentTrack?.value;
+    final index = _index(current);
+    if (current == null ||
+        index < 0 ||
+        _locating ||
+        !_ownerActive ||
+        !widget.controller.hasClients) {
+      return;
+    }
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
     _hideTimer?.cancel();
-    setState(() => _locating = true);
+    setState(() {
+      _retireArrival();
+      _locating = true;
+    });
+    final epoch = _locateEpoch;
+    bool stillCurrent() =>
+        mounted &&
+        epoch == _locateEpoch &&
+        _ownerActive &&
+        widget.controller.hasClients &&
+        CurrentTrackPresentation._identity(widget.currentTrack?.value) ==
+            CurrentTrackPresentation._identity(current) &&
+        _index(widget.currentTrack?.value) == index;
     try {
       await widget.controller.scrollToIndex(
         math.max(index - 2, 0),
         preferPosition: AutoScrollPosition.begin,
-        duration: const Duration(milliseconds: 300),
+        duration: Duration(milliseconds: reducedMotion ? 1 : 300),
       );
       // On a small viewport, two preceding rows may fill the screen.
-      if (mounted && widget.controller.hasClients) {
+      if (stillCurrent()) {
         await widget.controller.scrollToIndex(
           index,
-          duration: const Duration(milliseconds: 180),
+          duration: Duration(milliseconds: reducedMotion ? 1 : 180),
         );
       }
+      if (stillCurrent() && widget.highlightCurrentTrack) {
+        setState(() => _locatedTrack = current);
+        _arrivalTimer = Timer(const Duration(milliseconds: 650), () {
+          if (mounted && epoch == _locateEpoch) {
+            setState(() => _locatedTrack = null);
+          }
+        });
+      }
     } finally {
-      if (mounted) {
+      if (mounted && epoch == _locateEpoch) {
         setState(() {
           _locating = false;
           _visible = false;
@@ -125,6 +235,7 @@ class _CurrentTrackLocatorState extends State<CurrentTrackLocator> {
   void dispose() {
     widget.currentTrack?.removeListener(_currentChanged);
     _hideTimer?.cancel();
+    _arrivalTimer?.cancel();
     super.dispose();
   }
 
@@ -150,7 +261,14 @@ class _CurrentTrackLocatorState extends State<CurrentTrackLocator> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      widget.child,
+                      if (widget.highlightCurrentTrack)
+                        CurrentTrackPresentation(
+                          currentTrack: current,
+                          locatedTrack: _locatedTrack,
+                          child: widget.child,
+                        )
+                      else
+                        widget.child,
                       if (_visible && _index(current) >= 0)
                         Positioned(
                           right: 16 + MediaQuery.paddingOf(context).right,

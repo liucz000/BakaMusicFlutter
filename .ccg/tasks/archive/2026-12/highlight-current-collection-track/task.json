@@ -1,0 +1,12 @@
+{
+  "complexity": "L",
+  "domain": "frontend",
+  "id": "highlight-current-collection-track",
+  "nextAction": "Archived; user manual validation passed",
+  "createdAt": "2026-12-02T09:11:35.2116091Z",
+  "branch": "main",
+  "title": "Highlight current collection track and locator arrival",
+  "risk": "medium",
+  "currentPhase": "completed",
+  "status": "completed"
+}
