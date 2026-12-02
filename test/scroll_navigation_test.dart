@@ -186,104 +186,267 @@ void main() {
     );
   }
 
-  testWidgets('selected icon travels left on one continuous glass surface', (
-    tester,
-  ) async {
-    final controller = ScrollNavigationController();
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MiuixTheme(
-        data: MiuixThemeData.light(),
-        child: MaterialApp(
-          home: Scaffold(
-            body: Align(
-              alignment: Alignment.bottomCenter,
-              child: SizedBox(
-                width: 360,
-                child: ScrollNavigationDock(
-                  controller: controller,
-                  hasPlayer: true,
-                  icon: Icons.settings_rounded,
-                  label: '设置',
-                  navigation: GlassNavigationBar(index: 3, onSelected: (_) {}),
-                  player: const SizedBox(
-                    key: ValueKey('morph-player'),
-                    height: 64,
-                    width: double.infinity,
+  for (final dark in [false, true]) {
+    for (final landscape in [false, true]) {
+      for (final expanding in [false, true]) {
+        testWidgets(
+          'Halcyon directional scale/fade, interruption and stable children expanding=$expanding dark=$dark landscape=$landscape',
+          (tester) async {
+            tester.view.physicalSize = landscape
+                ? const Size(844, 390)
+                : const Size(390, 844);
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            final controller = ScrollNavigationController();
+            addTearDown(controller.dispose);
+            var playerBuilds = 0;
+            var playerLayouts = 0;
+            await tester.pumpWidget(
+              MiuixTheme(
+                data: dark ? MiuixThemeData.dark() : MiuixThemeData.light(),
+                child: MaterialApp(
+                  home: Scaffold(
+                    body: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: SizedBox(
+                        width: 360,
+                        child: ScrollNavigationDock(
+                          controller: controller,
+                          hasPlayer: true,
+                          icon: Icons.settings_rounded,
+                          label: 'Settings',
+                          navigation: GlassNavigationBar(
+                            index: 3,
+                            onSelected: (_) {},
+                          ),
+                          player: Builder(
+                            builder: (context) {
+                              final expandedPlayer =
+                                  DockCollapseScope.of(context) == 0;
+                              playerBuilds++;
+                              return LayoutBuilder(
+                                builder: (context, constraints) {
+                                  if (expandedPlayer) playerLayouts++;
+                                  return const SizedBox(
+                                    height: 64,
+                                    child: Text('audio'),
+                                  );
+                                },
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            if (expanding) {
+              controller.value = false;
+              await tester.pumpAndSettle();
+            }
+            controller.value = expanding;
+            await tester.pump();
+            final builds = playerBuilds;
+            final layouts = playerLayouts;
+            double alpha(bool expanded) => tester
+                .widget<Opacity>(
+                  find.byKey(
+                    ValueKey(
+                      expanded
+                          ? 'expanded-dock-opacity'
+                          : 'compact-dock-opacity',
+                    ),
+                  ),
+                )
+                .opacity;
+            double scale(bool expanded) => tester
+                .widget<Transform>(
+                  find.byKey(
+                    ValueKey(
+                      expanded ? 'expanded-dock-scale' : 'compact-dock-scale',
+                    ),
+                  ),
+                )
+                .transform
+                .storage[0];
+            double phase(int ms, int duration, [int delay = 0]) => Curves
+                .fastOutSlowIn
+                .transform(((ms - delay) / duration).clamp(0.0, 1.0));
+            expect(alpha(expanding), 0);
+            expect(scale(expanding), closeTo(expanding ? .82 : .84, .0001));
+            expect(alpha(!expanding), 1);
+            await tester.pump(const Duration(milliseconds: 60));
+            expect(
+              alpha(expanding),
+              closeTo(
+                phase(60, expanding ? 260 : 230, expanding ? 0 : 70),
+                .0001,
+              ),
+            );
+            expect(
+              alpha(!expanding),
+              closeTo(1 - phase(60, expanding ? 130 : 120), .0001),
+            );
+            expect(
+              scale(expanding),
+              closeTo(
+                (expanding ? .82 : .84) +
+                    (expanding ? .18 : .16) * phase(60, expanding ? 300 : 280),
+                .0001,
+              ),
+            );
+            expect(
+              playerBuilds,
+              builds,
+              reason: 'animation ticks must not rebuild player content',
+            );
+            expect(
+              tester
+                  .widget<IgnorePointer>(
+                    find
+                        .ancestor(
+                          of: find.byType(GlassNavigationBar),
+                          matching: find.byType(IgnorePointer),
+                        )
+                        .first,
+                  )
+                  .ignoring,
+              !expanding,
+            );
+            if (!expanding) {
+              expect(
+                find.byType(GlassNavigationBar).hitTestable(),
+                findsNothing,
+              );
+            }
+            expect(
+              playerLayouts,
+              layouts,
+              reason: 'expanded player retains its layout during animation',
+            );
+            final previous = [
+              alpha(true),
+              alpha(false),
+              scale(true),
+              scale(false),
+            ];
+            final size = tester.getSize(find.byType(ScrollNavigationDock));
+            controller.value = !expanding;
+            await tester.pump();
+            expect([
+              alpha(true),
+              alpha(false),
+              scale(true),
+              scale(false),
+            ], previous);
+            expect(tester.getSize(find.byType(ScrollNavigationDock)), size);
+            controller.value = expanding;
+            await tester.pumpAndSettle();
+            expect(
+              tester.getSize(find.byType(ScrollNavigationDock)).height,
+              expanding ? 128 : 64,
+            );
+            expect(
+              find.text('audio'),
+              findsOneWidget,
+              reason: 'outgoing player is retired',
+            );
+            if (!expanding) {
+              expect(
+                tester.getSize(
+                  find.byKey(const ValueKey('collapsed-navigation')),
+                ),
+                const Size(60, 60),
+              );
+              await tester.tap(
+                find.byKey(const ValueKey('collapsed-navigation')),
+              );
+              await tester.pumpAndSettle();
+            }
+            AppearanceSettings.instance.value = const AppearanceOptions(
+              autoCollapseNavigation: false,
+            );
+            controller.value = false;
+            await tester.pumpAndSettle();
+            expect(
+              find.byType(GlassNavigationBar).hitTestable(),
+              findsOneWidget,
+            );
+            AppearanceSettings.instance.value = const AppearanceOptions();
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+  }
+  testWidgets(
+    'outgoing controls lose focus and reduced motion interrupts immediately',
+    (tester) async {
+      final controller = ScrollNavigationController();
+      final reduced = ValueNotifier(false);
+      final focus = FocusNode();
+      addTearDown(controller.dispose);
+      addTearDown(reduced.dispose);
+      addTearDown(focus.dispose);
+      await tester.pumpWidget(
+        MiuixTheme(
+          data: MiuixThemeData.light(),
+          child: MaterialApp(
+            home: ValueListenableBuilder<bool>(
+              valueListenable: reduced,
+              builder: (context, disabled, _) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(disableAnimations: disabled),
+                child: Scaffold(
+                  body: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: SizedBox(
+                      width: 360,
+                      child: ScrollNavigationDock(
+                        controller: controller,
+                        hasPlayer: true,
+                        icon: Icons.home_rounded,
+                        label: 'Home',
+                        player: const SizedBox(
+                          height: 64,
+                          child: Text('audio'),
+                        ),
+                        navigation: TextButton(
+                          focusNode: focus,
+                          onPressed: () {},
+                          child: const Text('tabs'),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
         ),
-      ),
-    );
-    final selected = find.byIcon(Icons.settings_rounded);
-    final origin = tester.getCenter(selected);
-    final player = find.byKey(const ValueKey('morph-player'));
-    final playerOrigin = tester.getRect(player);
-    controller.value = false;
-    await tester.pump();
-    expect(tester.getCenter(selected), origin);
-    await tester.pump(const Duration(milliseconds: 60));
-    final middle = tester.getCenter(selected);
-    expect(middle.dx, lessThan(origin.dx));
-    expect(middle.dy, origin.dy);
-    expect(find.byType(GlassDockSurface), findsOneWidget);
-    final playerMiddle = tester.getRect(player);
-    expect(playerMiddle.left, greaterThan(playerOrigin.left));
-    expect(playerMiddle.top, greaterThan(playerOrigin.top));
-    expect(playerMiddle.width, lessThan(playerOrigin.width));
-    for (var frame = 0; frame < 20; frame++) {
-      await tester.pump(const Duration(milliseconds: 16));
-      final playerFrame = tester.getRect(player);
-      expect(
-        (playerFrame.left - playerOrigin.left) / 72,
-        closeTo((playerFrame.top - playerOrigin.top) / 64, .001),
-        reason: 'player moves right and down together at frame $frame',
       );
-    }
-    await tester.pumpAndSettle();
-    final surface = tester.getRect(
-      find.byKey(const ValueKey('navigation-collapse-surface')),
-    );
-    expect(tester.getCenter(selected), surface.center);
-    expect(middle.dx, greaterThan(surface.center.dx));
-    expect(find.byType(GlassDockSurface), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    addTearDown(
-      () => AppearanceSettings.instance.value = const AppearanceOptions(),
-    );
-    AppearanceSettings.instance.value = const AppearanceOptions(
-      autoCollapseNavigation: false,
-    );
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .getSize(find.byKey(const ValueKey('navigation-collapse-surface')))
-          .width,
-      360,
-    );
-    controller.value = false;
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .getSize(find.byKey(const ValueKey('navigation-collapse-surface')))
-          .width,
-      360,
-    );
-    AppearanceSettings.instance.value = const AppearanceOptions();
-    await tester.pumpAndSettle();
-    expect(controller.value, isTrue);
-    controller.value = false;
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .getSize(find.byKey(const ValueKey('navigation-collapse-surface')))
-          .width,
-      64,
-    );
-  });
+      focus.requestFocus();
+      await tester.pump();
+      expect(focus.hasFocus, isTrue);
+      controller.value = false;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(focus.hasFocus, isFalse);
+      expect(focus.canRequestFocus, isFalse);
+      reduced.value = true;
+      await tester.pump();
+      expect(find.text('tabs'), findsNothing);
+      expect(tester.getSize(find.byType(ScrollNavigationDock)).height, 64);
+      expect(tester.binding.transientCallbackCount, 0);
+      controller.reveal();
+      await tester.pump();
+      expect(find.text('tabs').hitTestable(), findsOneWidget);
+      expect(tester.getSize(find.byType(ScrollNavigationDock)).height, 128);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'empty playback keeps navigation expanded across playback changes',
@@ -361,6 +524,7 @@ void main() {
         double delta, {
         bool drag = true,
         AxisDirection axis = AxisDirection.down,
+        double density = 1,
       }) {
         controller.onNotification(
           ScrollUpdateNotification(
@@ -370,7 +534,7 @@ void main() {
               pixels: 200,
               viewportDimension: 400,
               axisDirection: axis,
-              devicePixelRatio: 1,
+              devicePixelRatio: density,
             ),
             context: tester.element(find.byType(SizedBox)),
             scrollDelta: delta,
@@ -384,16 +548,24 @@ void main() {
       update(100, drag: false);
       update(100, axis: AxisDirection.right);
       expect(controller.value, isTrue);
-      update(20);
+      for (var i = 0; i < 10; i++) {
+        update(10);
+      }
       expect(controller.value, isTrue);
-      update(10);
+      update(13);
       expect(controller.value, isFalse);
       update(-8);
       expect(controller.value, isFalse);
       update(-10);
+      expect(controller.value, isFalse);
+      update(-17);
       expect(controller.value, isTrue);
       update(40);
       controller.reveal();
+      expect(controller.value, isTrue);
+      update(5, density: 3);
+      expect(controller.value, isFalse);
+      update(-6, density: 3);
       expect(controller.value, isTrue);
     },
   );
@@ -432,54 +604,26 @@ void main() {
       await tester.pumpAndSettle();
       final navigation = find.byType(ScrollNavigationDock);
       final expandedHeight = tester.getSize(navigation).height;
-      final surface = find.byKey(const ValueKey('navigation-collapse-surface'));
-      final expandedSurface = tester.getRect(surface);
       final playerTop = tester.getTopLeft(find.text('player')).dy;
       final gesture = await tester.startGesture(const Offset(180, 480));
       await gesture.moveBy(const Offset(0, -90));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 60));
       if (!reduced) {
-        final shrinkingSurface = tester.getRect(surface);
-        expect(shrinkingSurface.left, expandedSurface.left);
-        expect(shrinkingSurface.bottom, expandedSurface.bottom);
-        expect(shrinkingSurface.height, expandedSurface.height);
-        expect(shrinkingSurface.width, greaterThan(64));
-        expect(shrinkingSurface.width, lessThan(expandedSurface.width));
-        expect(tester.getSize(navigation).height, greaterThan(0));
+        expect(find.byType(GlassNavigationBar).hitTestable(), findsNothing);
         expect(
           tester.getSize(navigation).height,
-          lessThanOrEqualTo(expandedHeight),
+          inExclusiveRange(64, expandedHeight),
         );
-        final dock = tester.widget<ScrollNavigationDock>(navigation);
-        final intermediate = tester.getRect(navigation);
-        dock.controller.reveal();
-        await tester.pump();
-        expect(tester.getRect(navigation), intermediate);
-        expect(tester.getRect(surface), shrinkingSurface);
-        await tester.pump(const Duration(milliseconds: 60));
-        expect(
-          tester.getRect(surface).width,
-          greaterThan(shrinkingSurface.width),
-        );
-        dock.controller.value = false;
-        await tester.pump();
+      } else {
+        expect(find.byType(GlassNavigationBar), findsNothing);
       }
       await gesture.up();
       await tester.pumpAndSettle();
       expect(tester.getSize(navigation).height, 64);
-      expect(tester.getRect(surface).left, expandedSurface.left);
-      expect(tester.getRect(surface).bottom, expandedSurface.bottom);
-      expect(tester.getSize(surface), const Size(64, 64));
       final logo = find.byKey(const ValueKey('collapsed-navigation'));
       expect(logo.hitTestable(), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byType(GlassNavigationBar),
-          matching: find.byIcon(Icons.home_rounded),
-        ),
-        findsOneWidget,
-      );
+      expect(find.byType(GlassNavigationBar), findsNothing);
       expect(
         tester.getRect(logo).right,
         lessThan(tester.getRect(find.text('player')).left),

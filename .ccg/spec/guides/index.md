@@ -413,3 +413,14 @@ identities and metadata for a batch, retain failures for retry, and filter the
 snapshot once after removals rather than once per item.
 
 Batch selection keeps artwork and uses full-row/card highlighting without a separate selection control. Left swipes are paired start/end markers in visible snapshot order. Capture the start row's inverse selection state before changing it, then apply that same select/clear intent to the inclusive range; never invert mixed members individually. Taps do not establish an anchor or reverse a pending range intent. Clear pending anchors on select-all, retirement and owner changes. A horizontal selection gesture must not move/dismiss rows or consume vertical scrolling; regress both directions and busy state through real widget input.
+
+
+## Dock transition performance
+
+Keep expanded/compact player scopes fixed while their outer layers animate.
+Updating inherited progress each frame rebuilds player listeners and artwork.
+Drive size interpolation in the small dock render wrapper with stable child
+constraints, and keep scale/fade children cached. Regress build and layout counts
+separately: compact control width changes legitimately relayout compact text.
+Fence outgoing layers from pointer input, focus and semantics; retire them when
+all transition clocks finish, and snap every clock when reduced motion changes.

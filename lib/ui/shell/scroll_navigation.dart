@@ -1,4 +1,8 @@
+import 'dart:ui' show lerpDouble;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
+import 'package:flutter/rendering.dart';
 
 import '../../l10n/app_locale.dart';
 import '../../widgets/glass_dock.dart';
@@ -7,10 +11,7 @@ import '../appearance.dart';
 class ScrollNavigationController extends ValueNotifier<bool> {
   ScrollNavigationController() : super(true);
 
-  double _distance = 0;
-
   void reveal() {
-    _distance = 0;
     value = true;
   }
 
@@ -18,7 +19,6 @@ class ScrollNavigationController extends ValueNotifier<bool> {
     if (notification.metrics.axis != Axis.vertical || notification.depth != 0) {
       return false;
     }
-    if (notification is ScrollStartNotification) _distance = 0;
     if (notification is OverscrollNotification &&
         notification.dragDetails != null &&
         notification.overscroll < 0 &&
@@ -34,12 +34,12 @@ class ScrollNavigationController extends ValueNotifier<bool> {
       reveal();
       return false;
     }
-    final delta = notification.scrollDelta ?? 0;
+    final delta =
+        (notification.scrollDelta ?? 0) * notification.metrics.devicePixelRatio;
     if (delta == 0) return false;
-    if (_distance.sign != delta.sign) _distance = 0;
-    _distance += delta;
-    if (_distance >= 28) value = false;
-    if (_distance <= -16) value = true;
+    // Halcyon tests individual user-input deltas, not accumulated travel.
+    if (delta > 12) value = false;
+    if (delta < -16) value = true;
     return false;
   }
 }
@@ -66,192 +66,373 @@ class ScrollNavigationDock extends StatefulWidget {
   State<ScrollNavigationDock> createState() => _ScrollNavigationDockState();
 }
 
-class _ScrollNavigationDockState extends State<ScrollNavigationDock> {
+// Timing and geometry ported from Halcyon MainBottomDock.kt, 8aaca37f.
+// Content is a stable animation child: no per-frame inherited scope updates.
+class _ScrollNavigationDockState extends State<ScrollNavigationDock>
+    with TickerProviderStateMixin {
+  late final _transition = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 300),
+    value: 1,
+  )..addStatusListener(_settled);
+  late final _size = AnimationController.unbounded(vsync: this, value: 0)
+    ..addStatusListener(_settled);
+  late final _compact = AnimationController.unbounded(vsync: this, value: 0)
+    ..addStatusListener(_settled);
   bool _autoCollapse = AppearanceSettings.instance.value.autoCollapseNavigation;
+  bool _expanded = true;
+  bool _reduced = false;
+  // Snapshot both layers on interruption so a reversal never jumps.
+  double _expandedAlpha = 1, _expandedScale = 1;
+  double _compactAlpha = 0, _compactScale = .84;
+
+  bool get _moving =>
+      _transition.isAnimating || _size.isAnimating || _compact.isAnimating;
+
+  double _phase(int duration, [int delay = 0]) =>
+      Curves.fastOutSlowIn.transform(
+        ((_transition.value * 300 - delay) / duration).clamp(0.0, 1.0),
+      );
+
+  double get _expandedOpacity => lerpDouble(
+    _expandedAlpha,
+    _expanded ? 1 : 0,
+    _phase(_expanded ? 260 : 120),
+  )!;
+  double get _expandedScaleValue => lerpDouble(
+    _expandedScale,
+    _expanded ? 1 : .72,
+    _phase(_expanded ? 300 : 180),
+  )!;
+  double get _compactOpacity => lerpDouble(
+    _compactAlpha,
+    _expanded ? 0 : 1,
+    _phase(_expanded ? 130 : 230, _expanded ? 0 : 70),
+  )!;
+  double get _compactScaleValue => lerpDouble(
+    _compactScale,
+    _expanded ? .86 : 1,
+    _phase(_expanded ? 180 : 280),
+  )!;
 
   @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_targetChanged);
     AppearanceSettings.instance.addListener(_appearanceChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduced = MediaQuery.disableAnimationsOf(context);
+    _targetChanged();
+  }
+
+  void _settled(AnimationStatus status) {
+    if (mounted && !_moving) setState(() {});
+  }
+
+  void _targetChanged() {
+    final expanded =
+        widget.controller.value || !widget.hasPlayer || !_autoCollapse;
+    if (expanded == _expanded) {
+      if (_reduced && _moving) _snap();
+      return;
+    }
+    final ea = _expandedOpacity,
+        es = _expandedScaleValue,
+        ca = _compactOpacity,
+        cs = _compactScaleValue;
+    setState(() {
+      _expandedAlpha = ea;
+      _expandedScale = _expanded && !_moving ? 1 : es;
+      _compactAlpha = ca;
+      _compactScale = !_expanded && !_moving ? 1 : cs;
+      // A newly mounted incoming layer starts at the reference entrance scale.
+      if (!_moving) {
+        if (expanded) _expandedScale = .82;
+        if (!expanded) _compactScale = .84;
+      }
+      _expanded = expanded;
+      if (_reduced) {
+        _snap();
+      } else {
+        _transition.forward(from: 0);
+        final target = expanded ? 0.0 : 1.0;
+        _size.animateWith(
+          SpringSimulation(
+            const SpringDescription(mass: 1, stiffness: 400, damping: 40),
+            _size.value,
+            target,
+            _size.velocity,
+            tolerance: const Tolerance(distance: .001, velocity: .001),
+          ),
+        );
+        _compact.animateWith(
+          SpringSimulation(
+            SpringDescription.withDampingRatio(
+              mass: 1,
+              stiffness: 520,
+              ratio: .88,
+            ),
+            _compact.value,
+            target,
+            _compact.velocity,
+            tolerance: const Tolerance(distance: .001, velocity: .001),
+          ),
+        );
+      }
+    });
+  }
+
+  void _snap() {
+    _transition.value = 1;
+    _size.value = _compact.value = _expanded ? 0 : 1;
   }
 
   void _appearanceChanged() {
     final enabled = AppearanceSettings.instance.value.autoCollapseNavigation;
     if (enabled == _autoCollapse) return;
-    setState(() => _autoCollapse = enabled);
+    _autoCollapse = enabled;
     widget.controller.reveal();
-  }
-
-  @override
-  void dispose() {
-    AppearanceSettings.instance.removeListener(_appearanceChanged);
-    super.dispose();
+    _targetChanged();
   }
 
   @override
   void didUpdateWidget(ScrollNavigationDock oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_targetChanged);
+      widget.controller.addListener(_targetChanged);
+    }
     if (widget.hasPlayer != oldWidget.hasPlayer) widget.controller.reveal();
+    _targetChanged();
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
-    valueListenable: widget.controller,
-    builder: (context, expanded, child) {
-      final visible = expanded || !widget.hasPlayer || !_autoCollapse;
-      return TweenAnimationBuilder<double>(
-        tween: Tween(end: visible ? 0 : 1),
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : Duration(milliseconds: visible ? 380 : 340),
-        curve: Curves.easeOutCubic,
-        builder: (context, progress, child) {
-          final contraction = (progress / .65).clamp(0.0, 1.0);
-          return DockCollapseScope(
-            progress: progress,
-            child: LayoutBuilder(
-              builder: (context, constraints) => ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: 64,
-                  minWidth: constraints.maxWidth,
-                ),
-                child: Stack(
-                  alignment: Alignment.bottomLeft,
-                  children: [
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Padding(
-                          padding: EdgeInsets.only(left: 72 * progress),
-                          child: widget.player,
-                        ),
-                        SizedBox(height: 64 * (1 - progress)),
-                      ],
+  void dispose() {
+    widget.controller.removeListener(_targetChanged);
+    AppearanceSettings.instance.removeListener(_appearanceChanged);
+    _transition.dispose();
+    _size.dispose();
+    _compact.dispose();
+    super.dispose();
+  }
+
+  Widget _layer({required bool expanded, required Widget child}) =>
+      IgnorePointer(
+        ignoring: expanded != _expanded,
+        child: ExcludeSemantics(
+          excluding: expanded != _expanded,
+          child: ExcludeFocus(
+            excluding: expanded != _expanded,
+            child: TickerMode(
+              enabled: expanded == _expanded,
+              child: AnimatedBuilder(
+                animation: _transition,
+                child: child,
+                builder: (context, child) => Opacity(
+                  key: ValueKey(
+                    expanded ? 'expanded-dock-opacity' : 'compact-dock-opacity',
+                  ),
+                  opacity: expanded ? _expandedOpacity : _compactOpacity,
+                  child: Transform.scale(
+                    key: ValueKey(
+                      expanded ? 'expanded-dock-scale' : 'compact-dock-scale',
                     ),
-                    Positioned(
-                      left: 0,
-                      bottom: 0,
-                      width:
-                          constraints.maxWidth -
-                          (constraints.maxWidth - 64) * contraction,
-                      height: 64,
-                      child: ClipRRect(
-                        key: const ValueKey('navigation-collapse-surface'),
-                        borderRadius: BorderRadius.circular(32),
-                        // GlassNavigationBar clips its own backdrop. Its
-                        // spring-scaled indicator must paint beyond the dock;
-                        // only the fixed-width fallback needs this outer clip.
-                        clipBehavior: widget.navigation is GlassNavigationBar
-                            ? Clip.none
-                            : Clip.antiAlias,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            if (widget.navigation is GlassNavigationBar)
-                              IgnorePointer(
-                                ignoring: progress > 0,
-                                child: ExcludeSemantics(
-                                  excluding: progress > 0,
-                                  child: _morphingNavigation(
-                                    contraction,
-                                    constraints.maxWidth,
-                                  ),
-                                ),
-                              )
-                            else
-                              OverflowBox(
-                                alignment: Alignment.centerLeft,
-                                minWidth: constraints.maxWidth,
-                                maxWidth: constraints.maxWidth,
-                                child: IgnorePointer(
-                                  ignoring: !visible,
-                                  child: ExcludeSemantics(
-                                    excluding: !visible,
-                                    child: Opacity(
-                                      opacity: 1 - progress,
-                                      child: widget.navigation,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            if (progress > 0)
-                              IgnorePointer(
-                                ignoring: progress == 0,
-                                child: ExcludeSemantics(
-                                  excluding: progress == 0,
-                                  child: Opacity(
-                                    opacity: progress,
-                                    child:
-                                        widget.navigation is GlassNavigationBar
-                                        ? Align(
-                                            alignment: Alignment.centerLeft,
-                                            child: SizedBox.square(
-                                              dimension: 64,
-                                              child: IconButton(
-                                                key: const ValueKey(
-                                                  'collapsed-navigation',
-                                                ),
-                                                tooltip:
-                                                    '${tr(widget.label)} · ${tr('导航')}',
-                                                onPressed:
-                                                    widget.controller.reveal,
-                                                icon: const SizedBox.shrink(),
-                                              ),
-                                            ),
-                                          )
-                                        : GlassDockSurface(
-                                            child: Align(
-                                              alignment: Alignment.centerLeft,
-                                              child: SizedBox.square(
-                                                dimension: 64,
-                                                child: IconButton(
-                                                  key: const ValueKey(
-                                                    'collapsed-navigation',
-                                                  ),
-                                                  tooltip:
-                                                      '${tr(widget.label)} · ${tr('导航')}',
-                                                  onPressed:
-                                                      widget.controller.reveal,
-                                                  icon: Icon(
-                                                    widget.icon,
-                                                    color: Theme.of(context)
-                                                        .colorScheme
-                                                        .primary,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+                    scale: expanded ? _expandedScaleValue : _compactScaleValue,
+                    child: child,
+                  ),
                 ),
               ),
             ),
-          );
-        },
+          ),
+        ),
       );
-    },
-  );
 
-  Widget _morphingNavigation(double progress, double width) {
-    final navigation = widget.navigation as GlassNavigationBar;
-    return GlassNavigationBar(
-      key: navigation.key,
-      index: navigation.index,
-      onSelected: navigation.onSelected,
-      itemLabels: navigation.itemLabels,
-      itemIcons: navigation.itemIcons,
-      itemKeyPrefix: navigation.itemKeyPrefix,
-      collapseProgress: progress,
-      expandedWidth: width,
-    );
+  @override
+  Widget build(BuildContext context) => _DockLayout(
+    progress: _size,
+    expandedOnTop: _expanded,
+    children: [
+      if (_expanded || _moving)
+        _layer(
+          expanded: true,
+          child: DockCollapseScope(
+            progress: 0,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                widget.player,
+                SizedBox(height: 64, child: widget.navigation),
+              ],
+            ),
+          ),
+        )
+      else
+        const SizedBox.shrink(),
+      if (!_expanded || _moving)
+        _layer(
+          expanded: false,
+          child: DockCollapseScope(
+            progress: 1,
+            child: SizedBox(
+              height: 64,
+              child: Row(
+                children: [
+                  AnimatedBuilder(
+                    animation: _compact,
+                    child: Icon(
+                      widget.icon,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    builder: (context, child) {
+                      final progress = _compact.isAnimating
+                          ? _compact.value.clamp(0.0, 1.0)
+                          : (_expanded ? 0.0 : 1.0);
+                      return SizedBox.square(
+                        dimension: 64 - 4 * progress,
+                        child: GlassDockSurface(
+                          child: IconButton(
+                            key: const ValueKey('collapsed-navigation'),
+                            tooltip: '${tr(widget.label)} · ${tr('展开')}',
+                            onPressed: widget.controller.reveal,
+                            icon: Transform.scale(
+                              scale: 1 - .14 * progress,
+                              child: child,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: widget.player),
+                ],
+              ),
+            ),
+          ),
+        )
+      else
+        const SizedBox.shrink(),
+    ],
+  );
+}
+
+/// Size ticks relayout this wrapper without rebuilding its children. Expanded
+/// content retains its constraints; compact content only follows the 4px control
+/// shrink. Scale/fade run in compositing layers.
+class _DockLayout extends MultiChildRenderObjectWidget {
+  const _DockLayout({
+    required this.progress,
+    required this.expandedOnTop,
+    required super.children,
+  });
+  final Animation<double> progress;
+  final bool expandedOnTop;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderDockLayout(progress, expandedOnTop);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderDockLayout renderObject,
+  ) {
+    renderObject
+      ..progress = progress
+      ..expandedOnTop = expandedOnTop;
   }
+}
+
+class _DockParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderDockLayout extends RenderBox
+    with
+        ContainerRenderObjectMixin<
+          RenderBox,
+          ContainerBoxParentData<RenderBox>
+        >,
+        RenderBoxContainerDefaultsMixin<
+          RenderBox,
+          ContainerBoxParentData<RenderBox>
+        > {
+  _RenderDockLayout(this._progress, this._expandedOnTop);
+  Animation<double> _progress;
+  bool _expandedOnTop;
+
+  set progress(Animation<double> value) {
+    if (_progress == value) return;
+    if (attached) _progress.removeListener(markNeedsLayout);
+    _progress = value;
+    if (attached) _progress.addListener(markNeedsLayout);
+    markNeedsLayout();
+  }
+
+  set expandedOnTop(bool value) {
+    if (_expandedOnTop == value) return;
+    _expandedOnTop = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! ContainerBoxParentData<RenderBox>) {
+      child.parentData = _DockParentData();
+    }
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _progress.addListener(markNeedsLayout);
+  }
+
+  @override
+  void detach() {
+    _progress.removeListener(markNeedsLayout);
+    super.detach();
+  }
+
+  @override
+  void performLayout() {
+    final childConstraints = BoxConstraints.tightFor(
+      width: constraints.maxWidth,
+    );
+    final expanded = firstChild!, compact = lastChild!;
+    expanded.layout(childConstraints, parentUsesSize: true);
+    compact.layout(childConstraints, parentUsesSize: true);
+    final p = _progress.isAnimating
+        ? _progress.value.clamp(0.0, 1.0)
+        : (_expandedOnTop ? 0.0 : 1.0);
+    size = constraints.constrain(
+      Size(
+        constraints.maxWidth,
+        lerpDouble(expanded.size.height, compact.size.height, p)!,
+      ),
+    );
+    for (final child in [expanded, compact]) {
+      (child.parentData! as ContainerBoxParentData<RenderBox>).offset =
+          Offset.zero;
+    }
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    for (final child
+        in _expandedOnTop
+            ? [lastChild!, firstChild!]
+            : [firstChild!, lastChild!]) {
+      final data = child.parentData! as ContainerBoxParentData<RenderBox>;
+      context.paintChild(child, offset + data.offset);
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }
 
 class DockCollapseScope extends InheritedWidget {
