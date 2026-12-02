@@ -13,50 +13,73 @@ import 'package:baka_music/download/download_service.dart';
 void main() {
   final track = Track(providerId: 'fixture', id: 42, title: 'Song');
   testWidgets(
-    'explicit quality refresh retains rows on failure then retries fresh',
+    'failed quality load retries fresh without a header refresh button',
     (tester) async {
-      var loads = 0;
       var refreshes = 0;
-      final pending = Completer<(Track, List<TrackQualityChoice>)>();
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: TrackQualityPicker(
               title: 'Quality',
-              load: () async {
-                loads++;
-                return (track, const [TrackQualityChoice('flac', '24 MB')]);
-              },
-              refresh: () {
+              load: () async => throw StateError('transient failure'),
+              refresh: () async {
                 refreshes++;
-                return refreshes == 1
-                    ? pending.future
-                    : Future.value((
-                        track,
-                        const [TrackQualityChoice('master', '48 MB')],
-                      ));
+                return (track, const [TrackQualityChoice('flac', '24 MB')]);
               },
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.refresh_rounded));
-      await tester.pump();
-      expect(find.text('24 MB'), findsOneWidget);
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
-      pending.completeError(StateError('transient failure'));
+      expect(find.byIcon(Icons.refresh_rounded), findsNothing);
+      await tester.tap(find.text('重试'));
       await tester.pumpAndSettle();
       expect(find.text('24 MB'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.refresh_rounded));
-      await tester.pumpAndSettle();
-      expect(find.text('48 MB'), findsOneWidget);
-      expect(find.text('24 MB'), findsNothing);
-      expect(loads, 1);
-      expect(refreshes, 2);
+      expect(refreshes, 1);
       expect(tester.takeException(), isNull);
     },
   );
+  for (final size in [const Size(320, 640), const Size(720, 360)]) {
+    testWidgets('secondary actions remain in title bar at $size', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TrackQualityPicker(
+              title: '播放音质',
+              load: () async => (
+                track,
+                const [
+                  TrackQualityChoice('flac', '24 MB'),
+                  TrackQualityChoice('320k', '8 MB'),
+                ],
+              ),
+              refresh: () async =>
+                  (track, const [TrackQualityChoice('flac', '24 MB')]),
+              playbackDetails: const Text('details'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('刷新'), findsNothing);
+      final details = find.byTooltip('播放详情');
+      final titleY = tester.getCenter(find.text('播放音质')).dy;
+      expect(tester.getCenter(details).dy, closeTo(titleY, .1));
+      expect(find.byIcon(Icons.graphic_eq_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.info_outline_rounded), findsNothing);
+      expect(
+        tester.getTopRight(find.text('24 MB')).dx,
+        closeTo(tester.getTopRight(find.text('8 MB')).dx, .1),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
   for (final brightness in Brightness.values) {
     testWidgets(
       'quality and nested details use app colors under dark player: $brightness',

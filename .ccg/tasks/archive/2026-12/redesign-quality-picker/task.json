@@ -1,0 +1,12 @@
+{
+  "id": "redesign-quality-picker",
+  "title": "Redesign quality picker hierarchy and secondary actions",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived; ready for visual device review",
+  "createdAt": "2026-12-02",
+  "branch": "main"
+}

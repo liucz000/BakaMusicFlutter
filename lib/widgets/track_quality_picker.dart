@@ -149,12 +149,6 @@ class _TrackQualityPickerState extends State<TrackQualityPicker> {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
-                  if (widget.refresh != null)
-                    IconButton(
-                      tooltip: tr('刷新'),
-                      onPressed: _refresh,
-                      icon: const Icon(Icons.refresh_rounded),
-                    ),
                   if (widget.playbackDetails != null)
                     IconButton.filledTonal(
                       tooltip: tr('播放详情'),
@@ -248,7 +242,7 @@ class _TrackQualityPickerState extends State<TrackQualityPicker> {
                   ),
                 ),
                 const SizedBox(width: 16),
-                Flexible(
+                Expanded(
                   child: Text(
                     choice.sizeText.isEmpty ? tr('大小未知') : choice.sizeText,
                     textAlign: TextAlign.end,
