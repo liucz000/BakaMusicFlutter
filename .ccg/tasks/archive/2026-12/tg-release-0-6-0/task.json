@@ -1,0 +1,12 @@
+{
+  "id": "tg-release-0-6-0",
+  "title": "Review release commits and draft Telegram 0.6.0 announcement",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "documentation",
+  "currentPhase": "completed",
+  "nextAction": "Deliver verified Telegram announcement in chat",
+  "createdAt": "2026-12-03T00:00:00+08:00",
+  "branch": "main"
+}
