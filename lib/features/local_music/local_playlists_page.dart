@@ -836,7 +836,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
         : _detailFilter.text.trim().toLowerCase(),
   );
 
-  void _startTrackSelection() {
+  void _startTrackSelection([LocalPlaylistEntry? initialEntry]) {
     if (_loading || _busy || _trackSelectionBusy || _selectionEntries != null) {
       return;
     }
@@ -845,6 +845,9 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       _selectionEntries = List.of(snapshot.visibleEntries);
       _selectionTracks = List.of(snapshot.visibleTracks);
       _selectedTracks.clear();
+      if (initialEntry != null) {
+        _selectedTracks.add(_entryKey(initialEntry));
+      }
       _trackRangeStart = null;
       _managementError = null;
     });
@@ -1195,6 +1198,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       selectionEnabled: !_trackSelectionBusy,
       onToggleSelected: () => _toggleSelectedTrack(item),
       onSelectRange: () => _selectTrackRange(item),
+      onLongPress: disabled ? null : () => _startTrackSelection(item),
       leading: IconButton(
         tooltip: tr('播放'),
         padding: EdgeInsets.zero,

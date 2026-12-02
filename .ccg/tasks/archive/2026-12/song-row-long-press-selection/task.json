@@ -1,0 +1,12 @@
+{
+  "id": "song-row-long-press-selection",
+  "title": "Long-press a song to enter selection",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived after local review and 115 passing Flutter tests",
+  "createdAt": "2026-12-02",
+  "branch": "main"
+}

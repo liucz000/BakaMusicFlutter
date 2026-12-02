@@ -39,6 +39,7 @@ class MusicTrackTile extends StatelessWidget {
     required this.track,
     required this.onTap,
     this.onMore,
+    this.onLongPress,
     this.leading,
     this.subtitle,
     this.trailing,
@@ -52,6 +53,7 @@ class MusicTrackTile extends StatelessWidget {
   final Track track;
   final VoidCallback? onTap;
   final VoidCallback? onMore;
+  final VoidCallback? onLongPress;
   final Widget? leading, subtitle, trailing;
   final bool selected;
   final bool selecting, selectionEnabled;
@@ -159,6 +161,17 @@ class MusicTrackTile extends StatelessWidget {
               ),
             ),
           )
-        : row;
+        : onLongPress == null
+        ? row
+        : GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onLongPress: onLongPress,
+            child: TooltipTheme(
+              // Artwork play-button tooltips must not consume the row's hold.
+              data: TooltipTheme.of(context)
+                  .copyWith(triggerMode: TooltipTriggerMode.manual),
+              child: row,
+            ),
+          );
   }
 }

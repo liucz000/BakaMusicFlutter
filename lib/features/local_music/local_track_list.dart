@@ -100,7 +100,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   bool Function()? _selectionIntentCurrent;
   bool get _selecting => _selectionTracks != null;
 
-  void _startSelection(List<Track> tracks) {
+  void _startSelection(List<Track> tracks, [Track? initialTrack]) {
     if (_loading || widget.onSelectTrack != null) return;
     _searchTimer?.cancel();
     _searchFocus.unfocus();
@@ -109,6 +109,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
       _selectionIntentCurrent = LocalPlaybackIntent.capture(context);
       _selectionTracks = List.unmodifiable(tracks);
       _selectedTrackIds.clear();
+      if (initialTrack != null) {
+        _selectedTrackIds.add(initialTrack.id as String);
+      }
       _selectionAnchor = null;
     });
   }
@@ -290,11 +293,15 @@ class _LocalTrackListState extends State<LocalTrackList> {
     }
   }
 
-  Widget _indexedRow(BuildContext context, int i) {
-    if (_index == null) return _trackRow(context, _rows[i]);
+  Widget _indexedRow(BuildContext context, int i, {VoidCallback? onLongPress}) {
+    if (_index == null) {
+      return _trackRow(context, _rows[i], onLongPress: onLongPress);
+    }
     final item = _index![i];
     final entry = _cache[item['assetId']];
-    if (entry != null) return _trackRow(context, entry);
+    if (entry != null) {
+      return _trackRow(context, entry, onLongPress: onLongPress);
+    }
     final page = i ~/ _pageSize;
     if (!_failedPages.contains(page)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -310,6 +317,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
     if (widget.collectionDetail) {
       return MusicTrackTile(
         track: _indexedCollectionTrack(item),
+        onLongPress: onLongPress,
         leading: const SizedBox.square(
           dimension: 50,
           child: Icon(Icons.music_note_rounded),
@@ -1396,8 +1404,20 @@ class _LocalTrackListState extends State<LocalTrackList> {
                 leading: _selectionArtwork(tracks[index]),
               )
             : _index == null
-            ? _trackRow(context, rows[index])
-            : _indexedRow(context, index),
+            ? _trackRow(
+                context,
+                rows[index],
+                onLongPress: _loading || widget.onSelectTrack != null
+                    ? null
+                    : () => _startSelection(tracks, tracks[index]),
+              )
+            : _indexedRow(
+                context,
+                index,
+                onLongPress: _loading || widget.onSelectTrack != null
+                    ? null
+                    : () => _startSelection(tracks, tracks[index]),
+              ),
         footer: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -1460,7 +1480,11 @@ class _LocalTrackListState extends State<LocalTrackList> {
     }
   }
 
-  Widget _trackRow(BuildContext context, LocalMetadataEntry entry) {
+  Widget _trackRow(
+    BuildContext context,
+    LocalMetadataEntry entry, {
+    VoidCallback? onLongPress,
+  }) {
     final source = widget.source == null
         ? _sources[entry.asset.sourceId]
         : _source;
@@ -1484,6 +1508,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
     ];
     return MusicTrackTile(
       key: ValueKey('local-track-${entry.asset.trackId}'),
+      onLongPress: onLongPress,
       track: _collectionTrack(entry),
       selected: widget.selectedAssetIds.contains(entry.asset.id),
       onTap: widget.onSelectTrack != null

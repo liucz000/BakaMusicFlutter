@@ -85,7 +85,7 @@ class _CollectionPageState extends State<CollectionPage> {
   bool get _selecting => _selectionTracks != null;
   List<Track> get _displayTracks => _selectionTracks ?? _visible;
 
-  void _startSelection() {
+  void _startSelection([Track? initialTrack]) {
     if (_loading || _ordering || _showAlbums || _editingOrder) return;
     _debounce?.cancel();
     FocusManager.instance.primaryFocus?.unfocus();
@@ -94,6 +94,9 @@ class _CollectionPageState extends State<CollectionPage> {
       _selectionIntentCurrent = LocalPlaybackIntent.capture(context);
       _selectionTracks = List.unmodifiable(_visible);
       _selectedIds.clear();
+      if (initialTrack != null) {
+        _selectedIds.add(NativeCollectionOrder.identity(initialTrack));
+      }
       _selectionAnchor = null;
     });
   }
@@ -1185,6 +1188,9 @@ class _CollectionPageState extends State<CollectionPage> {
                   ),
                   onToggleSelected: () => _toggleSelected(track),
                   onSelectRange: () => _selectRange(track),
+                  onLongPress: _editingOrder
+                      ? null
+                      : () => _startSelection(track),
                   onTap: () => _play(i),
                   onMore: () => showTrackActions(
                     context,
