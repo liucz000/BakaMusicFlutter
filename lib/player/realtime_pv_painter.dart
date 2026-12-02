@@ -67,16 +67,16 @@ class RealtimePvPainter extends CustomPainter {
     for (var s = 0; s < 4; s++) {
       final index = frame[s * model.stride].toInt();
       if (index < 0) continue;
-      for (final candidate in [
-        index,
-        if (frame[s * model.stride + 14] < 1 &&
-            model.cuts[index].previous != null)
-          model.cuts[index].previous!,
-      ]) {
-        if (!_cache.containsKey(candidate)) {
-          _cache[candidate] = _shape(candidate, palette.$2);
-          shaped = true;
-        }
+      final previous = frame[s * model.stride + 14] < 1
+          ? model.cuts[index].previous
+          : null;
+      if (!_cache.containsKey(index)) {
+        _cache[index] = _shape(index, palette.$2);
+        shaped = true;
+      }
+      if (previous != null && !_cache.containsKey(previous)) {
+        _cache[previous] = _shape(previous, palette.$2);
+        shaped = true;
       }
     }
     if (shaped) {
@@ -127,11 +127,12 @@ class RealtimePvPainter extends CustomPainter {
       primary < 0 ? 0 : frame[9],
     );
     final visible = <int>{};
-    final count = [
-      for (var s = 0; s < 4; s++)
-        if (frame[s * model.stride] >= 0 && frame[s * model.stride + 60] == 0)
-          s,
-    ].length;
+    var count = 0;
+    for (var s = 0; s < 4; s++) {
+      if (frame[s * model.stride] >= 0 && frame[s * model.stride + 60] == 0) {
+        count++;
+      }
+    }
     var voiceSlot = 0;
     for (var slot = 0; slot < 4; slot++) {
       final offset = slot * model.stride;
@@ -167,9 +168,11 @@ class RealtimePvPainter extends CustomPainter {
         palette,
       );
     }
-    for (final index in _cache.keys.toList()) {
-      if (!visible.contains(index)) _cache.remove(index)!.dispose();
-    }
+    _cache.removeWhere((index, text) {
+      if (visible.contains(index)) return false;
+      text.dispose();
+      return true;
+    });
     if (primary < 0) {
       _label(
         canvas,
