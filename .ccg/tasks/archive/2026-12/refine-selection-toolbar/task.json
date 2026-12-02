@@ -1,0 +1,12 @@
+{
+  "complexity": "L",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "id": "refine-selection-toolbar",
+  "status": "completed",
+  "nextAction": "Archived; implementation commit 05a4da3",
+  "title": "Refine inline selection toolbar and repair swipe selection",
+  "risk": "medium",
+  "createdAt": "2026-12-02T08:57:57.2852312Z",
+  "branch": "main"
+}
