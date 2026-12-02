@@ -379,6 +379,17 @@ void main() {
             await tester.pump();
             final builds = playerBuilds;
             final layouts = playerLayouts;
+            double playerInset() =>
+                (tester
+                            .widget<Padding>(
+                              find.byKey(
+                                const ValueKey('expanded-player-inset'),
+                              ),
+                            )
+                            .padding
+                        as EdgeInsets)
+                    .left;
+            expect(playerInset(), expanding ? 56 : 0);
             double alpha(bool expanded) => tester
                 .widget<GlassDockLayer>(
                   find.byKey(
@@ -407,6 +418,7 @@ void main() {
             expect(scale(expanding), closeTo(expanding ? .82 : .84, .0001));
             expect(alpha(!expanding), 1);
             await tester.pump(const Duration(milliseconds: 60));
+            expect(playerInset(), inExclusiveRange(0, 56));
             expect(
               alpha(expanding),
               closeTo(
@@ -452,8 +464,9 @@ void main() {
             }
             expect(
               playerLayouts,
-              layouts,
-              reason: 'expanded player retains its layout during animation',
+              layouts + 1,
+              reason:
+                  'only the player width relayouts to follow its glass inset',
             );
             final previous = [
               alpha(true),
@@ -462,6 +475,7 @@ void main() {
               scale(false),
             ];
             final size = tester.getSize(find.byType(ScrollNavigationDock));
+            final insetBeforeReverse = playerInset();
             controller.value = !expanding;
             await tester.pump();
             expect([
@@ -471,6 +485,7 @@ void main() {
               scale(false),
             ], previous);
             expect(tester.getSize(find.byType(ScrollNavigationDock)), size);
+            expect(playerInset(), insetBeforeReverse);
             controller.value = expanding;
             await tester.pumpAndSettle();
             expect(
@@ -483,6 +498,24 @@ void main() {
               reason: 'outgoing player is retired',
             );
             if (!expanding) {
+              final inset = find.byKey(
+                const ValueKey('collapsed-navigation-inset'),
+              );
+              expect(tester.getSize(inset), const Size(52, 52));
+              expect(
+                find.ancestor(
+                  of: inset,
+                  matching: find.byType(GlassDockSurface),
+                ),
+                findsOneWidget,
+              );
+              final decoration =
+                  tester.widget<DecoratedBox>(inset).decoration
+                      as BoxDecoration;
+              expect(
+                decoration.color!.a,
+                closeTo((dark ? .13 : .08) * .72, .0001),
+              );
               expect(
                 tester.getSize(
                   find.byKey(const ValueKey('collapsed-navigation')),

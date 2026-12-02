@@ -419,9 +419,11 @@ Batch selection keeps artwork and uses full-row/card highlighting without a sepa
 
 Keep expanded/compact player scopes fixed while their outer layers animate.
 Updating inherited progress each frame rebuilds player listeners and artwork.
-Drive size interpolation in the small dock render wrapper with stable child
-constraints, and keep scale/fade children cached. Regress build and layout counts
-separately: compact control width changes legitimately relayout compact text.
+Drive height interpolation in the small dock render wrapper, and keep
+scale/fade children cached. Animate the expanded player's horizontal glass
+insets with a cached child, bounding contraction so progress and controls fit.
+Regress build and layout counts separately: player contraction and compact
+control width changes legitimately relayout text without rebuilding listeners.
 Fence outgoing layers from pointer input, focus and semantics; retire them when
 all transition clocks finish, and snap every clock when reduced motion changes.
 

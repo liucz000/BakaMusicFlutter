@@ -3,6 +3,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import '../../l10n/app_locale.dart';
 import '../../widgets/glass_dock.dart';
@@ -264,7 +265,29 @@ class _ScrollNavigationDockState extends State<ScrollNavigationDock>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                widget.player,
+                LayoutBuilder(
+                  builder: (context, constraints) => AnimatedBuilder(
+                    animation: _compact,
+                    child: widget.player,
+                    builder: (context, child) {
+                      // Halcyon's glass player moves from 16px to 72px side
+                      // insets, independently of the outgoing group's scale.
+                      // Keep room for artwork, controls and our progress bar on
+                      // small windows. The content widget itself stays stable.
+                      final inset = ((constraints.maxWidth - 240) / 2).clamp(
+                        0.0,
+                        56.0,
+                      );
+                      return Padding(
+                        key: const ValueKey('expanded-player-inset'),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: inset * _compact.value.clamp(0.0, 1.0),
+                        ),
+                        child: child,
+                      );
+                    },
+                  ),
+                ),
                 SizedBox(height: 64, child: widget.navigation),
               ],
             ),
@@ -288,20 +311,56 @@ class _ScrollNavigationDockState extends State<ScrollNavigationDock>
                       color: Theme.of(context).colorScheme.primary,
                     ),
                     builder: (context, child) {
+                      final dark =
+                          MiuixTheme.of(context).brightness == Brightness.dark;
                       final progress = _compact.isAnimating
                           ? _compact.value.clamp(0.0, 1.0)
                           : (_expanded ? 0.0 : 1.0);
                       return SizedBox.square(
                         dimension: 64 - 4 * progress,
                         child: GlassDockSurface(
-                          child: IconButton(
-                            key: const ValueKey('collapsed-navigation'),
-                            tooltip: '${tr(widget.label)} · ${tr('展开')}',
-                            onPressed: widget.controller.reveal,
-                            icon: Transform.scale(
-                              scale: 1 - .14 * progress,
-                              child: child,
-                            ),
+                          // The selected inset is separate from the outer
+                          // glass pill, just like the expanded tab indicator.
+                          fadeContent: false,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Positioned.fill(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(4),
+                                  child: DecoratedBox(
+                                    key: const ValueKey(
+                                      'collapsed-navigation-inset',
+                                    ),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(28),
+                                      color:
+                                          (dark ? Colors.white : Colors.black)
+                                              .withValues(
+                                                alpha:
+                                                    (dark ? .13 : .08) *
+                                                    .72 *
+                                                    GlassDockLayer.opacityOf(
+                                                      context,
+                                                    ),
+                                              ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                key: const ValueKey('collapsed-navigation'),
+                                tooltip: '${tr(widget.label)} · ${tr('展开')}',
+                                onPressed: widget.controller.reveal,
+                                icon: Opacity(
+                                  opacity: GlassDockLayer.opacityOf(context),
+                                  child: Transform.scale(
+                                    scale: 1 - .14 * progress,
+                                    child: child,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       );
@@ -321,8 +380,8 @@ class _ScrollNavigationDockState extends State<ScrollNavigationDock>
 }
 
 /// Size ticks relayout this wrapper without rebuilding its children. Expanded
-/// content retains its constraints; compact content only follows the 4px control
-/// shrink. Scale/fade run in compositing layers.
+/// player's inset animates independently; compact content follows the 4px
+/// control shrink. Scale/fade run in compositing layers.
 class _DockLayout extends MultiChildRenderObjectWidget {
   const _DockLayout({
     required this.progress,
