@@ -19,18 +19,30 @@ String? trackQualityBadge(Track track) {
   }
   final q = track.raw['qualities'];
   final source = track.raw['source'];
-  final keys = <String>{
-    if (q is Map) ...q.keys.map((k) => k.toString()),
-    if (source is Map) ...source.keys.map((k) => k.toString()),
-  };
-  if (keys.contains('dolby')) return 'DB';
-  if (keys.contains('vinyl')) return 'VN';
-  if (keys.contains('hires') || keys.contains('flac24bit')) {
-    return 'HR';
+  final qualityRank = _qualityBadgeRank(q);
+  final sourceRank = _qualityBadgeRank(source);
+  final rank = qualityRank < sourceRank ? qualityRank : sourceRank;
+  return rank < 5 ? const ['DB', 'VN', 'HR', 'SQ', 'HQ'][rank] : null;
+}
+
+// Only the strongest known key matters. Avoid building a combined key set for
+// each visible row, but retain key stringification and ignore metadata values.
+int _qualityBadgeRank(Object? metadata) {
+  var best = 5;
+  if (metadata is Map) {
+    for (final key in metadata.keys) {
+      final rank = switch (key.toString()) {
+        'dolby' => 0,
+        'vinyl' => 1,
+        'hires' || 'flac24bit' => 2,
+        'flac' => 3,
+        '320k' => 4,
+        _ => 5,
+      };
+      if (rank < best) best = rank;
+    }
   }
-  if (keys.contains('flac')) return 'SQ';
-  if (keys.contains('320k')) return 'HQ';
-  return null;
+  return best;
 }
 
 class MusicTrackTile extends StatelessWidget {
