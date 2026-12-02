@@ -49,6 +49,7 @@ class CollectionPage extends StatefulWidget {
     this.localRevision,
     this.allowSave = false,
     this.removeTrack,
+    this.initialArtwork,
   });
   final MusicEntity entity;
   final LocalCollectionLoader? localLoader;
@@ -57,6 +58,10 @@ class CollectionPage extends StatefulWidget {
   /// Allow saving a transient imported snapshot, not an existing library list.
   final bool allowSave;
   final Future<void> Function(Track)? removeTrack;
+
+  /// Prewarmed automatic cover while the first member order is being restored.
+  /// This is a seed, never an explicit cover override.
+  final String? initialArtwork;
   @override
   State<CollectionPage> createState() => _CollectionPageState();
 }
@@ -600,7 +605,12 @@ class _CollectionPageState extends State<CollectionPage> {
     final query = _filter.text.trim().toLowerCase();
     _alphabeticSections = {};
     _ordering = false;
-    if (_sort == 'custom' &&
+    final needsCustomOrder =
+        _sort == 'custom' ||
+        (_entity.kind == SearchKind.sheet &&
+            _entity.artwork?.trim().isNotEmpty != true &&
+            _customOrder.isNotEmpty);
+    if (needsCustomOrder &&
         _customTracks == null &&
         (_tracks.length > _synchronousOrderLimit ||
             _customOrder.length > _synchronousOrderLimit)) {
@@ -617,7 +627,7 @@ class _CollectionPageState extends State<CollectionPage> {
             _ordering = false;
             _customOrder = result.order;
             _customTracks = result.tracks;
-            _visible = _trackFilter.filter(result.tracks, query);
+            _reindex();
           });
         } catch (error) {
           if (!mounted || alphaRequest != _alphabeticRequest) return;
@@ -630,7 +640,7 @@ class _CollectionPageState extends State<CollectionPage> {
       }());
       return;
     }
-    if (_sort == 'custom' && _customTracks == null) {
+    if (needsCustomOrder && _customTracks == null) {
       final result = NativeCollectionOrder.resolve(_customOrder, _tracks);
       _customOrder = result.order;
       _customTracks = result.tracks;
@@ -659,6 +669,28 @@ class _CollectionPageState extends State<CollectionPage> {
     }
 
     if (_sort == 'reverse') _visible = _visible.reversed.toList();
+  }
+
+  String? get _collectionArtwork {
+    final explicit = _entity.artwork;
+    if (explicit?.trim().isNotEmpty == true) return explicit!.trim();
+    if (_entity.kind != SearchKind.sheet) {
+      return widget.localLoader == null && _entity.kind == SearchKind.artist
+          ? null
+          : _tracks.firstOrNull?.artwork;
+    }
+    // Cover identity follows the saved member order, independently of the
+    // current display sort or search. Reuse the native order resolved above.
+    if ((_tracks.isEmpty && !_end) || (_ordering && _customTracks == null)) {
+      return widget.initialArtwork;
+    }
+    for (final track in _customTracks ?? _tracks) {
+      final artwork = track.artwork?.trim();
+      if (artwork?.isNotEmpty == true) {
+        return artwork;
+      }
+    }
+    return null;
   }
 
   Future<List<Track>> _downloadTracks(bool Function() cancelled) async {
@@ -794,11 +826,7 @@ class _CollectionPageState extends State<CollectionPage> {
             ? tr('最近听过的歌曲')
             : '${_entity.subtitle} · ${_entity.kind.label}',
         description: _entity.description,
-        artwork:
-            _entity.artwork ??
-            (widget.localLoader == null && _entity.kind == SearchKind.artist
-                ? null
-                : _tracks.firstOrNull?.artwork),
+        artwork: _collectionArtwork,
         count: _showAlbums
             ? _albumCount ?? _entity.albumCount ?? _albums.length
             : (_entity.kind == SearchKind.artist
@@ -1132,6 +1160,13 @@ class _CollectionViewState extends State<CollectionView> {
       _accent = null;
       return;
     }
+    final cachedBytes = peekArtworkBytes(widget.artwork);
+    final cachedAccent = peekCollectionAccent(widget.artwork);
+    if (cachedBytes != null && cachedAccent != null) {
+      _bytes = cachedBytes;
+      _accent = cachedAccent;
+      return;
+    }
     // Keep the Image mounted so gaplessPlayback retains the previous frame
     // while the detail artwork is fetched and decoded.
     try {
@@ -1152,7 +1187,12 @@ class _CollectionViewState extends State<CollectionView> {
         });
       }
     } catch (_) {
-      // Retain the previous cover and tint if the replacement fails to load.
+      if (mounted && gen == _generation) {
+        setState(() {
+          _bytes = null;
+          _accent = null;
+        });
+      }
     }
   }
 

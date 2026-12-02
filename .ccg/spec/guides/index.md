@@ -371,3 +371,14 @@ Fragmented MP4 initialization can carry a rate-1 edit with unknown duration and
 a positive media start that marks coded priming. Once flattening establishes the
 sample timeline, materialize only the remaining edit duration; the decoder must
 omit the priming samples and accept only nearest-movie-tick duration rounding.
+
+## Playlist background identity and prewarming
+
+Generated overview thumbnails must not be passed as explicit playlist artwork.
+Automatic detail backgrounds follow saved member order independently of display
+sort/filter, using the existing native ordering path. Prewarm the exact selected
+hero bytes, decode and palette before navigation, and carry a nonauthoritative
+initial cover while member order restores. Test distinct actual image bytes and
+a cold palette on the first route frame; cached URL assertions alone miss
+incorrect retained frames. Retire pending entry work when its route, tab,
+workspace or newer selection supersedes it.

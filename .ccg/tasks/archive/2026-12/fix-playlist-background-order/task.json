@@ -1,0 +1,12 @@
+{
+  "id": "fix-playlist-background-order",
+  "title": "歌单背景跟随保存的首曲顺序",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "已验证，归档",
+  "createdAt": "2026-12-02T06:15:59.1159693Z",
+  "branch": "main"
+}

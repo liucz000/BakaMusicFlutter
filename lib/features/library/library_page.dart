@@ -11,6 +11,8 @@ import 'package:baka_music/widgets/baka_card.dart';
 import 'dart:async';
 import 'dart:io';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../local_music/android_local_music_page.dart';
 
 import 'package:flutter/material.dart';
@@ -18,6 +20,7 @@ import 'package:flutter_miuix/miuix.dart';
 
 import '../../data/model/models.dart';
 import '../../rust/bridge.dart';
+import '../../rust/collection_order.dart';
 import '../../ui/adaptive/adaptive_dialog.dart';
 import '../../ui/adaptive/adaptive_detail_workspace.dart';
 import '../../widgets/track_artwork.dart';
@@ -30,6 +33,7 @@ import '../../services/plugin_discovery.dart';
 import '../../services/workspace_application.dart';
 import '../../services/workspace_page_requests.dart';
 import '../../services/library_service.dart';
+import '../../services/collection_sort_preferences.dart';
 import '../../services/player_service.dart';
 import 'music_input_page.dart';
 
@@ -75,6 +79,7 @@ class _LibraryPageState extends State<LibraryPage> {
   bool _showDeleteDialog = false;
   bool _showClearHistoryDialog = false;
   int _loadGeneration = 0;
+  int _playlistOpenGeneration = 0;
   late final WorkspacePageRequests _requests;
 
   @override
@@ -100,6 +105,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   void _onTabChanged() {
+    _playlistOpenGeneration++;
     if (widget.tabNotifier.value == 2) unawaited(_reload());
   }
 
@@ -204,32 +210,110 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  CollectionPage _playlistDetail(PlaylistSummary playlist) => CollectionPage(
-    entity: MusicEntity.local(
-      ownerId: playlist.ownerId,
-      kind: SearchKind.sheet,
-      raw: {
-        ...playlist.metadata,
-        'id': playlist.id,
-        'title': playlist.title,
-        'artwork': playlist.artwork,
-        'trackCount': playlist.trackCount,
-        'worksNum': playlist.trackCount,
-        'artist': playlist.metadata['artist'] ?? tr("我的歌单"),
+  CollectionPage _playlistDetail(
+    PlaylistSummary playlist, {
+    List<Track>? initialTracks,
+    String? initialArtwork,
+  }) {
+    var seed = initialTracks;
+    return CollectionPage(
+      initialArtwork: initialArtwork,
+      entity: MusicEntity.local(
+        ownerId: playlist.ownerId,
+        kind: SearchKind.sheet,
+        raw: {
+          ...playlist.metadata,
+          'id': playlist.id,
+          'title': playlist.title,
+          // Generated overview thumbnails are not an explicit playlist cover.
+          // Let the detail resolve its artwork from the saved member order.
+          'artwork': playlist.metadata['artwork'],
+          'trackCount': playlist.trackCount,
+          'worksNum': playlist.trackCount,
+          'artist': playlist.metadata['artist'] ?? tr("我的歌单"),
+        },
+      ),
+      localLoader: () async {
+        final tracks = seed;
+        seed = null;
+        return tracks ??
+            await LibraryService.instance.playlistTracks(playlist.id);
       },
-    ),
-    localLoader: () => LibraryService.instance.playlistTracks(playlist.id),
-    localRevision: LibraryService.instance.playlistsRevision,
-    removeTrack: (track) async {
-      await LibraryService.instance.removeFromPlaylist(playlist.id, track);
-      if (mounted) await _reload();
-    },
-  );
+      localRevision: LibraryService.instance.playlistsRevision,
+      removeTrack: (track) async {
+        await LibraryService.instance.removeFromPlaylist(playlist.id, track);
+        if (mounted) await _reload();
+      },
+    );
+  }
 
   Future<void> _openPlaylist(PlaylistSummary playlist) async {
     final workspace = DetailWorkspaceScope.maybeOf(context);
     if (workspace?.selection == ('playlist', playlist.id)) return;
-    Widget page(BuildContext context) => _playlistDetail(playlist);
+    final request = _requests.capture(needsPlugin: false);
+    if (request == null) return;
+    final generation = ++_playlistOpenGeneration;
+    final origin = ModalRoute.of(context);
+    final selection = workspace?.selection;
+    bool current() =>
+        mounted &&
+        request.current &&
+        generation == _playlistOpenGeneration &&
+        origin?.isCurrent != false &&
+        workspace?.selection == selection;
+    late List<Track> tracks;
+    String? artwork;
+    try {
+      tracks = await LibraryService.instance.playlistTracks(playlist.id);
+      if (!current()) return;
+      final preferences = await SharedPreferences.getInstance();
+      await migrateCollectionSortPreference(
+        preferences,
+        local: true,
+        ownerId: playlist.ownerId,
+        kind: SearchKind.sheet,
+        id: playlist.id,
+      );
+      if (!current()) return;
+      final key = collectionSortKey(
+        local: true,
+        ownerId: playlist.ownerId,
+        kind: SearchKind.sheet,
+        id: playlist.id,
+      );
+      final saved = preferences.getStringList('$key.custom') ?? [];
+      final ordered = saved.isEmpty
+          ? tracks
+          : (await NativeCollectionOrder.resolveAsync(saved, tracks)).tracks;
+      artwork = MusicEntity.local(
+        ownerId: playlist.ownerId,
+        kind: SearchKind.sheet,
+        raw: playlist.metadata,
+      ).artwork?.trim();
+      if (artwork == null) {
+        for (final track in ordered) {
+          if (track.artwork?.trim().isNotEmpty == true) {
+            artwork = track.artwork!.trim();
+            break;
+          }
+        }
+      }
+      if (!mounted || !current()) return;
+      // Prepare the actual saved-order hero bytes, decode and palette before
+      // pushing. Overview thumbnails may represent a different source order.
+      if (artwork != null) await warmCollectionCover(context, artwork);
+    } catch (_) {
+      if (current()) {
+        widget.snackbarHost.showSnackbar(tr('歌单打开失败，请重试'));
+      }
+      return;
+    }
+    if (!mounted || !current()) return;
+    Widget page(BuildContext context) => _playlistDetail(
+      playlist,
+      initialTracks: tracks,
+      initialArtwork: artwork,
+    );
     if (workspace != null) {
       await workspace.open(('playlist', playlist.id), page);
     } else {
@@ -239,6 +323,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _openCollection(_LibraryView view) async {
+    _playlistOpenGeneration++;
     final favorite = view == _LibraryView.favorites;
     final workspace = DetailWorkspaceScope.maybeOf(context);
     if (workspace?.selection == ('library', view.name)) return;
