@@ -1,0 +1,12 @@
+{
+  "branch": "main",
+  "status": "completed",
+  "id": "reuse-duration-patterns",
+  "nextAction": "Archived",
+  "currentPhase": "completed",
+  "domain": "frontend",
+  "complexity": "M",
+  "risk": "medium",
+  "title": "Reuse fixed track duration parsing patterns",
+  "createdAt": "2026-12-02T14:20:28.5048945Z"
+}

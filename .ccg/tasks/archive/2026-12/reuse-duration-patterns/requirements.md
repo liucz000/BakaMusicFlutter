@@ -1,0 +1,1 @@
+Reuse two fixed duration regexes during Track.fromJson. Preserve numeric fast path, syntax, units, field precedence, finite/safe bounds and invalid-field fallback. Add syntax edge vectors and opt-in full-track batch benchmark. No API or public behavior change. External Claude disabled.
