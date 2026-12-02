@@ -12,6 +12,8 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
   LibraryPlaylistManagementMode mode = LibraryPlaylistManagementMode.normal;
   final Set<String> _selected = {};
   final List<String> _draft = [];
+  Set<String>? _selectedSnapshot;
+  List<String>? _draftSnapshot;
   bool _busy = false;
   String? _rangeStart;
   bool _rangeSelecting = true;
@@ -19,8 +21,17 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
   bool get selecting => mode == LibraryPlaylistManagementMode.selecting;
   bool get sorting => mode == LibraryPlaylistManagementMode.sorting;
   bool get busy => _busy;
-  Set<String> get selectedIds => Set.unmodifiable(_selected);
-  List<String> get draftIds => List.unmodifiable(_draft);
+  // Rows and toolbars share one immutable copy per mutation. Old snapshots
+  // remain valid for asynchronous operations after selection/order changes.
+  Set<String> get selectedIds =>
+      _selectedSnapshot ??= Set.unmodifiable(_selected);
+  List<String> get draftIds => _draftSnapshot ??= List.unmodifiable(_draft);
+
+  void _invalidateSnapshots() {
+    _selectedSnapshot = null;
+    _draftSnapshot = null;
+  }
+
   set busy(bool value) {
     if (_busy == value) return;
     _busy = value;
@@ -29,6 +40,7 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
 
   void beginSelection([String? id]) {
     if (busy || sorting) return;
+    _invalidateSnapshots();
     mode = LibraryPlaylistManagementMode.selecting;
     _rangeStart = null;
     _selected.clear();
@@ -38,6 +50,7 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
 
   void beginSorting(Iterable<String> ids) {
     if (busy) return;
+    _invalidateSnapshots();
     mode = LibraryPlaylistManagementMode.sorting;
     _selected.clear();
     _draft
@@ -48,6 +61,7 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
 
   void toggle(String id) {
     if (!selecting || busy) return;
+    _invalidateSnapshots();
     if (!_selected.remove(id)) _selected.add(id);
     notifyListeners();
   }
@@ -55,6 +69,7 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
   /// The start row determines whether both endpoints select or clear the range.
   void selectRange(String id, Iterable<String> ids) {
     if (!selecting || busy) return;
+    _invalidateSnapshots();
     final ordered = ids.toList();
     final end = ordered.indexOf(id);
     if (end < 0) return;
@@ -83,6 +98,7 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
 
   void selectAll(Iterable<String> ids) {
     if (!selecting || busy) return;
+    _invalidateSnapshots();
     _rangeStart = null;
     final all = ids.toSet();
     if (_selected.containsAll(all)) {
@@ -96,6 +112,7 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
   }
 
   void reconcile(Iterable<String> ids) {
+    _invalidateSnapshots();
     final available = ids.toSet();
     _selected.retainAll(available);
     if (!available.contains(_rangeStart)) _rangeStart = null;
@@ -109,6 +126,7 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
 
   void reorder(int oldIndex, int newIndex) {
     if (!sorting || busy) return;
+    _invalidateSnapshots();
     if (newIndex > oldIndex) newIndex--;
     _draft.insert(newIndex, _draft.removeAt(oldIndex));
     notifyListeners();
@@ -116,11 +134,13 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
 
   void reorderItem(int oldIndex, int newIndex) {
     if (!sorting || busy) return;
+    _invalidateSnapshots();
     _draft.insert(newIndex, _draft.removeAt(oldIndex));
     notifyListeners();
   }
 
   void moveToTop(String id) {
+    _invalidateSnapshots();
     if (!sorting || busy || !_draft.remove(id)) return;
     _draft.insert(0, id);
     notifyListeners();
@@ -133,6 +153,7 @@ class LibraryPlaylistManagementController extends ChangeNotifier {
 
   /// Retire a hidden page without cancelling its already-started durable write.
   void retire() {
+    _invalidateSnapshots();
     _rangeStart = null;
     mode = LibraryPlaylistManagementMode.normal;
     _selected.clear();
