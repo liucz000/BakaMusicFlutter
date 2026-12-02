@@ -1,0 +1,12 @@
+{
+  "id": "fix-ios-060-build",
+  "title": "Fix stale iOS ABI inventory regression blocking 0.6.0 build",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "release",
+  "currentPhase": "completed",
+  "nextAction": "Push fix and dispatch fresh all-platform 0.6.0 build",
+  "createdAt": "2026-12-02T23:43:56.1039826Z",
+  "branch": "main"
+}

@@ -1,0 +1,3 @@
+Local review: approved. The failed job stopped before Apple compilation at the stale 57-symbol assertion. The generated header and Swift inventory already match all 61 production symbols. Updated the count and explicitly asserted all four visualization exports, preserving source/signature/archive guards. No production ABI or version change. External Claude review was skipped per user instruction.
+
+Validation: 83 iOS host tests, 31 mobile CI tests, 61-symbol FFI source check and 19 Flutter directory path/picker tests passed. Full Flutter analysis passed with 424 existing informational diagnostics and no errors/warnings. git diff --check passed. Apple compilation and device verification remain pending.
