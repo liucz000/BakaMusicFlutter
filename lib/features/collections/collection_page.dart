@@ -1,3 +1,4 @@
+import '../../widgets/batch_selection.dart';
 import '../../widgets/collection_list_rail.dart';
 
 import 'package:flutter_miuix/miuix.dart'
@@ -76,6 +77,7 @@ class CollectionPage extends StatefulWidget {
 
 class _CollectionPageState extends State<CollectionPage> {
   List<Track>? _selectionTracks;
+  BatchSelectionIndex<String>? _selectionIndex;
   final _selectedIds = <String>{};
   String? _selectionAnchor;
   bool _rangeSelecting = true;
@@ -93,6 +95,9 @@ class _CollectionPageState extends State<CollectionPage> {
       _selectionEpoch++;
       _selectionIntentCurrent = LocalPlaybackIntent.capture(context);
       _selectionTracks = List.unmodifiable(_visible);
+      _selectionIndex = BatchSelectionIndex(
+        _selectionTracks!.map(NativeCollectionOrder.identity),
+      );
       _selectedIds.clear();
       if (initialTrack != null) {
         _selectedIds.add(NativeCollectionOrder.identity(initialTrack));
@@ -104,6 +109,7 @@ class _CollectionPageState extends State<CollectionPage> {
   void _retireSelection() {
     _selectionEpoch++;
     _selectionTracks = null;
+    _selectionIndex = null;
     _selectedIds.clear();
     _selectionAnchor = null;
     _selectionBusy = false;
@@ -124,6 +130,7 @@ class _CollectionPageState extends State<CollectionPage> {
     setState(() {
       _selectionEpoch++;
       _selectionTracks = null;
+      _selectionIndex = null;
       _selectedIds.clear();
       _selectionAnchor = null;
     });
@@ -139,38 +146,31 @@ class _CollectionPageState extends State<CollectionPage> {
 
   void _selectRange(Track track) {
     if (_selectionBusy || !_selecting) return;
-    final tracks = _selectionTracks!;
-    final target = tracks.indexWhere(
-      (item) =>
-          NativeCollectionOrder.identity(item) ==
-          NativeCollectionOrder.identity(track),
-    );
+    final index = _selectionIndex!;
+    final id = NativeCollectionOrder.identity(track);
+    final target = index.indexOf(id);
     if (target < 0) return;
-    final anchor = tracks.indexWhere(
-      (item) => NativeCollectionOrder.identity(item) == _selectionAnchor,
-    );
+    final anchor = _selectionAnchor == null
+        ? -1
+        : index.indexOf(_selectionAnchor!);
     final start = anchor < 0 ? target : anchor;
     setState(() {
       if (anchor < 0) {
-        _rangeSelecting = !_selectedIds.contains(
-          NativeCollectionOrder.identity(track),
-        );
+        _rangeSelecting = !_selectedIds.contains(id);
       }
       for (
         var i = start < target ? start : target;
         i <= (start > target ? start : target);
         i++
       ) {
-        final id = NativeCollectionOrder.identity(tracks[i]);
+        final id = index.keys[i];
         if (_rangeSelecting) {
           _selectedIds.add(id);
         } else {
           _selectedIds.remove(id);
         }
       }
-      _selectionAnchor = anchor < 0
-          ? NativeCollectionOrder.identity(track)
-          : null;
+      _selectionAnchor = anchor < 0 ? id : null;
     });
   }
 
@@ -228,6 +228,9 @@ class _CollectionPageState extends State<CollectionPage> {
                   !removedIds.contains(NativeCollectionOrder.identity(track)),
             )
             .toList();
+        _selectionIndex = BatchSelectionIndex(
+          _selectionTracks!.map(NativeCollectionOrder.identity),
+        );
       });
       await _load(reset: true);
       if (!mounted ||
@@ -572,6 +575,7 @@ class _CollectionPageState extends State<CollectionPage> {
   void _workspaceChanged(bool active) {
     _selectionEpoch++;
     _selectionTracks = null;
+    _selectionIndex = null;
     _selectedIds.clear();
     _selectionAnchor = null;
     _selectionBusy = false;
@@ -1145,12 +1149,9 @@ class _CollectionPageState extends State<CollectionPage> {
         selectionBusy: _selectionBusy,
         selectionLimited: !_end,
         allSelected:
+            _selecting &&
             _displayTracks.isNotEmpty &&
-            _selectedIds.length ==
-                _displayTracks
-                    .map(NativeCollectionOrder.identity)
-                    .toSet()
-                    .length,
+            _selectedIds.length == _selectionIndex!.uniqueCount,
         onSelectionStart: !_showAlbums && !_editingOrder
             ? _startSelection
             : null,
@@ -1158,9 +1159,7 @@ class _CollectionPageState extends State<CollectionPage> {
         onSelectAll: () => setState(() {
           if (_selectionBusy || !_selecting) return;
           _selectionAnchor = null;
-          final ids = _displayTracks
-              .map(NativeCollectionOrder.identity)
-              .toSet();
+          final ids = _selectionIndex!.keys;
           if (_selectedIds.containsAll(ids)) {
             _selectedIds.clear();
           } else {
@@ -1183,9 +1182,9 @@ class _CollectionPageState extends State<CollectionPage> {
                   track: track,
                   selecting: _selecting,
                   selectionEnabled: !_selectionBusy,
-                  selected: _selectedIds.contains(
-                    NativeCollectionOrder.identity(track),
-                  ),
+                  selected:
+                      _selecting &&
+                      _selectedIds.contains(_selectionIndex!.keys[i]),
                   onToggleSelected: () => _toggleSelected(track),
                   onSelectRange: () => _selectRange(track),
                   onLongPress: _editingOrder

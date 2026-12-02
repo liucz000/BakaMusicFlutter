@@ -2,6 +2,24 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+/// Identity lookup for one frozen selection list. Duplicate identities retain
+/// their first position, matching List.indexOf; keys keep visible range order.
+/// Replace the index whenever membership/order changes and release it on exit.
+class BatchSelectionIndex<K> {
+  BatchSelectionIndex(Iterable<K> identities)
+    : keys = List<K>.unmodifiable(identities) {
+    for (var i = 0; i < keys.length; i++) {
+      _firstIndices.putIfAbsent(keys[i], () => i);
+    }
+  }
+
+  final List<K> keys;
+  final Map<K, int> _firstIndices = {};
+
+  int get uniqueCount => _firstIndices.length;
+  int indexOf(K key) => _firstIndices[key] ?? -1;
+}
+
 /// Adds selection gestures without moving the row or taking over its tap.
 class BatchSelectionGesture extends StatefulWidget {
   const BatchSelectionGesture({

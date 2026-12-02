@@ -84,6 +84,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   List<String> _pendingPlaylistDeletes = const [];
   List<LocalPlaylistEntry>? _selectionEntries;
   List<Track>? _selectionTracks;
+  BatchSelectionIndex<(String, String)>? _selectionIndex;
   final Set<(String, String)> _selectedTracks = {};
   bool _trackSelectionBusy = false;
   (String, String)? _trackRangeStart;
@@ -252,6 +253,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       _playlistManagement.retire();
       _selectionEntries = null;
       _selectionTracks = null;
+      _selectionIndex = null;
       _selectedTracks.clear();
       _trackRangeStart = null;
       _managementError = null;
@@ -301,6 +303,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       _showBatchDelete = false;
       _selectionEntries = null;
       _selectionTracks = null;
+      _selectionIndex = null;
       _selectedTracks.clear();
       _trackRangeStart = null;
       _favoriteCountRequest++;
@@ -844,6 +847,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     setState(() {
       _selectionEntries = List.of(snapshot.visibleEntries);
       _selectionTracks = List.of(snapshot.visibleTracks);
+      _selectionIndex = BatchSelectionIndex(_selectionEntries!.map(_entryKey));
       _selectedTracks.clear();
       if (initialEntry != null) {
         _selectedTracks.add(_entryKey(initialEntry));
@@ -858,6 +862,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     setState(() {
       _selectionEntries = null;
       _selectionTracks = null;
+      _selectionIndex = null;
       _selectedTracks.clear();
       _trackRangeStart = null;
       _managementError = null;
@@ -878,13 +883,14 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   void _selectTrackRange(LocalPlaylistEntry entry) {
     final entries = _selectionEntries;
     if (_trackSelectionBusy || entries == null) return;
-    final keys = entries.map(_entryKey).toList();
+    final index = _selectionIndex!;
+    final keys = index.keys;
     final key = _entryKey(entry);
-    final end = keys.indexOf(key);
+    final end = index.indexOf(key);
     if (end < 0) return;
     final start = _trackRangeStart == null
         ? -1
-        : keys.indexOf(_trackRangeStart!);
+        : index.indexOf(_trackRangeStart!);
     setState(() {
       if (start < 0) {
         _trackRangeStart = key;
@@ -897,7 +903,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       } else {
         final low = start < end ? start : end;
         final high = start > end ? start : end;
-        final range = keys.sublist(low, high + 1);
+        final range = keys.getRange(low, high + 1);
         if (_trackRangeSelects) {
           _selectedTracks.addAll(range);
         } else {
@@ -935,6 +941,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       setState(() {
         _selectionEntries = null;
         _selectionTracks = null;
+        _selectionIndex = null;
         _selectedTracks.clear();
         _trackRangeStart = null;
       });
@@ -1090,7 +1097,9 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                 if (_selectedTracks.length == entries.length) {
                   _selectedTracks.clear();
                 } else {
-                  _selectedTracks.addAll(entries.map(_entryKey));
+                  _selectedTracks.addAll(
+                    _selectionIndex?.keys ?? entries.map(_entryKey),
+                  );
                 }
               });
             },
