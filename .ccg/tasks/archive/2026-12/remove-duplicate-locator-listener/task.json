@@ -1,0 +1,12 @@
+{
+  "title": "Remove duplicate current-track locator subscription",
+  "createdAt": "2026-12-02T14:04:29.376348Z",
+  "complexity": "M",
+  "id": "remove-duplicate-locator-listener",
+  "nextAction": "Archived",
+  "branch": "main",
+  "status": "completed",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed"
+}
