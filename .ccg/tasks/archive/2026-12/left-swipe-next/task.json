@@ -1,0 +1,12 @@
+{
+  "id": "left-swipe-next",
+  "title": "切歌手势改为左滑下一首、右滑上一首",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "实现、回归验证和本地审查完成",
+  "createdAt": "2026-12-02T06:51:55.0413027Z",
+  "branch": "main"
+}

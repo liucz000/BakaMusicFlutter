@@ -100,13 +100,13 @@ void main() {
     );
   }
 
-  testWidgets('left goes previous and right goes next once per swipe', (
+  testWidgets('left goes next and right goes previous once per swipe', (
     tester,
   ) async {
     await mount(tester);
     await tester.drag(find.byKey(const Key('player')), const Offset(-100, 0));
-    expect(previous, 1);
-    expect(next, 0);
+    expect(previous, 0);
+    expect(next, 1);
     await tester.drag(find.byKey(const Key('player')), const Offset(100, 0));
     expect(previous, 1);
     expect(next, 1);
@@ -173,8 +173,8 @@ void main() {
       find.byTooltip('Playback control'),
       const Offset(-100, 0),
     );
-    expect(previous, 1);
-    expect(next, 0);
+    expect(previous, 0);
+    expect(next, 1);
     expect(controlTaps, 0);
     expect(taps, 0);
   });
@@ -272,7 +272,7 @@ void main() {
         Offset(direction * 100, 0),
       );
       await tester.pump();
-      expect(find.text('Track ${direction.toInt()}'), findsOneWidget);
+      expect(find.text('Track ${-direction.toInt()}'), findsOneWidget);
       final initial = tester.getTopLeft(content).dx - origin.dx;
       expect(initial * direction, lessThan(0));
       expect(initial.abs(), lessThanOrEqualTo(64));
@@ -314,8 +314,9 @@ void main() {
     expect(tester.getTopLeft(content), origin);
     await gesture.up();
     await tester.pump();
-    expect(next, 1);
-    expect(find.text('Track 1'), findsOneWidget);
+    expect(previous, 1);
+    expect(next, 0);
+    expect(find.text('Track -1'), findsOneWidget);
     expect(tester.getTopLeft(content), origin);
     expect(tester.hasRunningAnimations, isFalse);
   });
@@ -369,13 +370,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Track 0'), findsOneWidget);
     expect(tester.getTopLeft(content), origin);
-    selection.value = 1;
+    selection.value = -1;
     await tester.pump();
-    expect(find.text('Track 1'), findsOneWidget);
+    expect(find.text('Track -1'), findsOneWidget);
     expect(tester.getTopLeft(content).dx, lessThan(origin.dx));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(content), origin);
-    expect(next, 1);
+    expect(previous, 1);
+    expect(next, 0);
   });
 
   testWidgets('external track changes stay still, including after a swipe', (
@@ -405,17 +407,17 @@ void main() {
     await tester.drag(find.byKey(const Key('player')), const Offset(100, 0));
     await tester.pump();
     expect(find.text('Track 0'), findsNothing);
-    expect(find.text('Track 1'), findsOneWidget);
+    expect(find.text('Track -1'), findsOneWidget);
     await tester.pumpAndSettle();
     selection.value = 2;
     await tester.pump();
-    expect(find.text('Track 1'), findsNothing);
+    expect(find.text('Track -1'), findsNothing);
     expect(find.text('Track 2'), findsOneWidget);
     expect(tester.hasRunningAnimations, isTrue);
     await tester.pump(const Duration(milliseconds: 100));
     expect(tester.getTopLeft(control), origin);
     await tester.pumpAndSettle();
-    expect(find.text('Track 1'), findsNothing);
+    expect(find.text('Track -1'), findsNothing);
     expect(find.text('Track 2'), findsOneWidget);
   });
 

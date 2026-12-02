@@ -378,9 +378,9 @@ class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface>
                   _pendingDirection = null;
                 });
                 if (displacement < 0) {
-                  widget.onPrevious();
-                } else {
                   widget.onNext();
+                } else {
+                  widget.onPrevious();
                 }
               }
             }
