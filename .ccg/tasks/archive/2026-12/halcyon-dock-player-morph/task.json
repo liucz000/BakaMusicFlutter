@@ -1,0 +1,13 @@
+{
+  "domain": "frontend",
+  "id": "halcyon-dock-player-morph",
+  "currentPhase": "completed",
+  "risk": "medium",
+  "nextAction": "已完成并归档；真机视觉和帧率待设备验证",
+  "createdAt": "2026-12-02T16:03:31.4725894Z",
+  "title": "补齐底栏播放栏收窄展开与折叠按钮玻璃容器",
+  "branch": "main",
+  "complexity": "M",
+  "status": "completed",
+  "implementationCommit": "03e3d42"
+}
