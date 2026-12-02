@@ -72,14 +72,17 @@ extension _AudioEffectsPanel on _AudioEffectsSheetState {
               enabled: enabled ?? _enabled,
               onChanged: onChanged,
             ),
-            if (onOpen != null) ...[
-              const SizedBox(width: 8),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 19,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ],
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 19,
+              child: onOpen != null
+                  ? Icon(
+                      Icons.chevron_right_rounded,
+                      size: 19,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    )
+                  : null,
+            ),
           ],
         ),
       ),
@@ -224,9 +227,11 @@ extension _AudioEffectsPanel on _AudioEffectsSheetState {
             horizontal: 20,
             vertical: 6,
           ),
-          leading: const Icon(Icons.equalizer_rounded),
+          minLeadingWidth: 27,
+          horizontalTitleGap: 16,
+          leading: const Icon(Icons.equalizer_rounded, size: 27),
           title: Text(tr('系统均衡器')),
-          trailing: const Icon(Icons.chevron_right_rounded),
+          trailing: const Icon(Icons.chevron_right_rounded, size: 19),
           onTap: _busy
               ? null
               : () => _run(() async {
