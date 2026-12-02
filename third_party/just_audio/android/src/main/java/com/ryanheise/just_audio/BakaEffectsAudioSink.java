@@ -83,12 +83,19 @@ final class BakaEffectsAudioSink extends ForwardingAudioSink {
         if (handle==0) {super.configure(config);return;}
         Format processedFormat=config.format.buildUpon().setPcmEncoding(C.ENCODING_PCM_FLOAT).build();
         try {
-            super.configure(new AudioSinkConfig.Builder(processedFormat)
-                .setOutputChannelMapping(config.outputChannelMapping)
-                .setPreferredBufferSizeOverride(config.preferredBufferSizeOverride).setTimeline(config.timeline)
-                .setMediaPeriodId(config.mediaPeriodId).build());
+            super.configure(withProcessedFormat(config, processedFormat));
         } catch (ConfigurationException failure) {clear();throw failure;}
         android.util.Log.i("BakaEffects","Configured rate="+config.format.sampleRate+" channels="+config.format.channelCount);
+    }
+    // Media3 1.11.1 buildUpon() cannot replace the format. Preserve the incoming
+    // legacy buffer override until format replacement is supported by its builder.
+    @SuppressWarnings("deprecation")
+    private static AudioSinkConfig withProcessedFormat(AudioSinkConfig config, Format format) {
+        return new AudioSinkConfig.Builder(format)
+            .setOutputChannelMapping(config.outputChannelMapping)
+            .setPreferredBufferSizeOverride(config.preferredBufferSizeOverride)
+            .setTimeline(config.timeline)
+            .setMediaPeriodId(config.mediaPeriodId).build();
     }
     private void ensureConfigured() throws WriteException {
         if (configurePending && inputConfig!=null) {
