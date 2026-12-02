@@ -16,11 +16,12 @@ enum EmbeddedLyricPart {
 class EmbeddedLyricOptions {
   const EmbeddedLyricOptions({
     this.order = const [
+      EmbeddedLyricPart.romanization,
       EmbeddedLyricPart.original,
       EmbeddedLyricPart.translation,
     ],
-    this.wordByWord = false,
-    this.romanizationWordByWord = false,
+    this.wordByWord = true,
+    this.romanizationWordByWord = true,
   });
 
   static const legacy = EmbeddedLyricOptions(

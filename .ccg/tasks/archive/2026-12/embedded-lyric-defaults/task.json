@@ -1,0 +1,12 @@
+{
+  "id": "embedded-lyric-defaults",
+  "title": "调整首次下载嵌入歌词默认值",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "low",
+  "domain": "download",
+  "currentPhase": "completed",
+  "nextAction": "默认值已调整并验证",
+  "createdAt": "2026-12-02T00:00:00Z",
+  "branch": "main"
+}

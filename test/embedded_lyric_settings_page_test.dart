@@ -13,7 +13,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> _open(
   WidgetTester tester, {
-  EmbeddedLyricOptions options = const EmbeddedLyricOptions(),
+  EmbeddedLyricOptions options = const EmbeddedLyricOptions(
+    order: [EmbeddedLyricPart.original, EmbeddedLyricPart.translation],
+    wordByWord: false,
+    romanizationWordByWord: false,
+  ),
   required Future<void> Function(EmbeddedLyricOptions) save,
   double scale = 1,
   Brightness brightness = Brightness.light,
@@ -68,6 +72,42 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     activeLanguage = 'zh-Hans';
   });
+
+  testWidgets(
+    'fresh defaults select romanization original translation and both timings',
+    (tester) async {
+      EmbeddedLyricOptions? saved;
+      await _open(
+        tester,
+        options: const EmbeddedLyricOptions(),
+        save: (value) async => saved = value,
+      );
+      for (final part in EmbeddedLyricPart.values) {
+        expect(
+          tester.widget<MiuixCheckboxPreference>(_checkbox(part)).value,
+          isTrue,
+        );
+      }
+      for (final key in [
+        'embedded-original-timing',
+        'embedded-romanization-timing',
+      ]) {
+        final timing = tester.widget<MiuixSwitchPreference>(
+          find.byKey(ValueKey(key)),
+        );
+        expect(timing.value, isTrue);
+        expect(timing.enabled, isTrue);
+      }
+      await _tap(tester, find.byKey(const ValueKey('embedded-save')));
+      expect(saved!.order, [
+        EmbeddedLyricPart.romanization,
+        EmbeddedLyricPart.original,
+        EmbeddedLyricPart.translation,
+      ]);
+      expect(saved!.wordByWord, isTrue);
+      expect(saved!.romanizationWordByWord, isTrue);
+    },
+  );
 
   testWidgets(
     'draft selection, accessible reordering and independent timing save together',

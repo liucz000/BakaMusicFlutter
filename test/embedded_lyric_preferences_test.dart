@@ -85,6 +85,15 @@ void main() {
 
   test('fresh preferences persist the new default across restart', () async {
     final fixture = await _Fixture.open({});
+    final postprocess = fixture.service.settingsNotifier.value.postprocess;
+    expect(postprocess.embeddedLyrics!.order, [
+      EmbeddedLyricPart.romanization,
+      EmbeddedLyricPart.original,
+      EmbeddedLyricPart.translation,
+    ]);
+    expect(postprocess.embeddedLyrics!.wordByWord, isTrue);
+    expect(postprocess.embeddedLyrics!.romanizationWordByWord, isTrue);
+    expect(postprocess.writeLyricFile, isFalse);
     expect(
       fixture.service.settingsNotifier.value.postprocess.embeddedLyrics
           ?.toJson(),
@@ -100,6 +109,22 @@ void main() {
           ?.toJson(),
       const EmbeddedLyricOptions().toJson(),
     );
+  });
+
+  test('new defaults preserve saved content timing and LRC choices', () async {
+    const saved = EmbeddedLyricOptions(
+      order: [EmbeddedLyricPart.original, EmbeddedLyricPart.translation],
+      wordByWord: false,
+      romanizationWordByWord: false,
+    );
+    final fixture = await _Fixture.open({
+      _key: jsonEncode(saved.toJson()),
+      'download.writeLyricFile': true,
+    });
+    await fixture.reopen();
+    final options = fixture.service.settingsNotifier.value.postprocess;
+    expect(options.embeddedLyrics!.toJson(), saved.toJson());
+    expect(options.writeLyricFile, isTrue);
   });
 
   for (final legacy in <Map<String, Object>>[

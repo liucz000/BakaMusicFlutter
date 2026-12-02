@@ -37,9 +37,9 @@ void main() {
       }
       expect(EmbeddedLyricOptions.fromJson(null), isNull);
       final original = const EmbeddedLyricOptions();
-      final next = original.copyWith(wordByWord: true);
-      expect(original.wordByWord, isFalse);
-      expect(next.wordByWord, isTrue);
+      final next = original.copyWith(wordByWord: false);
+      expect(original.wordByWord, isTrue);
+      expect(next.wordByWord, isFalse);
     },
   );
 
@@ -70,6 +70,8 @@ void main() {
       expect(text.nativeLines, isNotEmpty);
       final options = const EmbeddedLyricOptions(
         order: [EmbeddedLyricPart.translation, EmbeddedLyricPart.original],
+        wordByWord: false,
+        romanizationWordByWord: false,
       );
       final expected = await bridge.exportEmbeddedLyrics(
         text,

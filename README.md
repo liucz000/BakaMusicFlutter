@@ -116,6 +116,9 @@ In download settings, choose which lyric tracks to embed, arrange original,
 translated and romanized lines, and optionally preserve word timing. These
 choices apply to newly created download tasks; separately saved LRC files keep
 their existing output. Word highlighting depends on the playback application.
+First-time downloads embed romanized, original and translated lines in that
+order, preserve both word-timing tracks when available, and leave separate LRC
+file saving off by default.
 
 Explicit lyric searches preserve the entered keyword, including traditional
 Chinese characters, join multiple artists with `、`, and pass the selected track's
