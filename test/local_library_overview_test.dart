@@ -94,6 +94,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AlphabeticRail), findsNothing);
       expect(find.byIcon(Icons.sort_by_alpha), findsNothing);
+      expect(find.byIcon(Icons.refresh_rounded), findsNothing);
+      expect(find.byTooltip(tr('刷新')), findsNothing);
+      expect(find.byTooltip(tr('创建歌单')), findsOneWidget);
       expect(find.byType(LibraryStatCard), findsWidgets);
       if (populated) {
         await tester.scrollUntilVisible(

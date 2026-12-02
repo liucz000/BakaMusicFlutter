@@ -1,0 +1,12 @@
+{
+  "id": "remove-library-refresh-button",
+  "title": "删除本地音乐库歌单标题刷新按钮",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "已完成并归档",
+  "createdAt": "2026-12-02T07:14:19.7907301Z",
+  "branch": "main"
+}

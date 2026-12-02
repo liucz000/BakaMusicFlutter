@@ -1032,18 +1032,6 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                       },
                       playlistActions: [
                         IconButton(
-                          tooltip: tr('刷新'),
-                          onPressed: disabled
-                              ? null
-                              : () {
-                                  _load(reset: true);
-                                  _loadHistory();
-                                  _loadListeningStats();
-                                  _loadFavoriteCount();
-                                },
-                          icon: const Icon(Icons.refresh_rounded),
-                        ),
-                        IconButton(
                           tooltip: tr('创建歌单'),
                           onPressed: disabled
                               ? null
