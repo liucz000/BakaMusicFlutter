@@ -3,8 +3,77 @@ import 'dart:io';
 
 import 'package:baka_music/data/model/models.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart';
 
 void main() {
+  test(
+    'string duration patterns retain exact syntax and fallback behavior',
+    () {
+      for (final value in [
+        '',
+        ' ',
+        '-1',
+        '+1',
+        '.5',
+        '1.',
+        '1e3',
+        '1:2.5',
+        '1::2',
+        '1: 2',
+        '1:2:3:4',
+        'NaN',
+        'Infinity',
+        '１２:３４',
+        '١:٢',
+      ]) {
+        final track = Track.fromJson({
+          'id': 'invalid',
+          'duration': value,
+          'interval': 7,
+        }, providerId: 'fixture');
+        expect(track.durationMs, 7000, reason: value);
+      }
+      for (final (value, expected) in [
+        (' 01:02 ', 62000),
+        ('1:2:3', 3723000),
+        ('00:00', 0),
+        ('001.250', 1250),
+        ('2:90', 210000),
+      ]) {
+        final track = Track.fromJson({
+          'id': 'valid',
+          'duration': value,
+        }, providerId: 'fixture');
+        expect(track.durationMs, expected, reason: value);
+      }
+    },
+  );
+
+  test('batch string-duration decoding host benchmark', () {
+    final samples = <int>[];
+    final metadata = [
+      {'id': 'a', 'duration': '04:29'},
+      {'id': 'b', 'duration': '1:02:03'},
+      {'id': 'c', 'duration': '269.125'},
+      {'id': 'd', 'duration': 'invalid', 'durationMs': '12345'},
+    ];
+    for (var run = 0; run < 9; run++) {
+      final watch = Stopwatch()..start();
+      var total = 0;
+      for (var i = 0; i < 20000; i++) {
+        total += Track.fromJson(
+          metadata[i % 4],
+          providerId: 'fixture',
+        ).durationMs!;
+      }
+      watch.stop();
+      expect(total, 5000 * (269000 + 3723000 + 269125 + 12345));
+      if (run >= 2) samples.add(watch.elapsedMicroseconds);
+    }
+    samples.sort();
+    debugPrint('20000 string-duration tracks: ${samples[3]} us (median of 7)');
+  }, skip: !const bool.fromEnvironment('BAKA_DURATION_BENCHMARK'));
+
   test(
     'lyric search joins artists with an ideographic comma and preserves titles',
     () {

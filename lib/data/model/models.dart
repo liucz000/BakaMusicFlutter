@@ -177,18 +177,21 @@ int? _validMilliseconds(num value) =>
     ? value.toInt()
     : null;
 
+final _decimalDurationPattern = RegExp(r'^\d+(?:\.\d+)?$');
+final _durationPartPattern = RegExp(r'^\d+$');
+
 num? _parseDuration(Object? value) {
   if (value is num) return value.isFinite && value >= 0 ? value : null;
   if (value is! String) return null;
   final text = value.trim();
-  if (RegExp(r'^\d+(?:\.\d+)?$').hasMatch(text)) {
+  if (_decimalDurationPattern.hasMatch(text)) {
     final number = num.tryParse(text);
     return number != null && number.isFinite ? number : null;
   }
   final parts = text.split(':');
   if (parts.length < 2 ||
       parts.length > 3 ||
-      !parts.every((part) => RegExp(r'^\d+$').hasMatch(part))) {
+      !parts.every(_durationPartPattern.hasMatch)) {
     return null;
   }
   var seconds = 0.0;
