@@ -1,0 +1,12 @@
+{
+  "createdAt": "2026-12-02T13:41:06.3003131Z",
+  "currentPhase": "completed",
+  "complexity": "M",
+  "id": "reuse-playback-position-stream",
+  "domain": "frontend",
+  "status": "completed",
+  "nextAction": "Archived; examine remaining list lookup costs",
+  "title": "Reuse mapped position stream to avoid widget resubscriptions",
+  "branch": "main",
+  "risk": "medium"
+}
