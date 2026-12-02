@@ -1,0 +1,12 @@
+{
+  "id": "implement-plugin-session-crypto",
+  "title": "Generic native crypto and protected plugin session protocol",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "high",
+  "domain": "plugins",
+  "currentPhase": "completed",
+  "nextAction": "Delivered through implement-shared-native-session with approved native protocol ownership",
+  "createdAt": "2026-12-02T15:11:18.6111627Z",
+  "branch": "main"
+}

@@ -119,7 +119,7 @@ Account transitions retire in-flight page results as well as cached cursor token
 Test marked V2 sources in the lean runtime without npm globals. The V2 cutover must reject old Baka/MusicFree execution while preserving original LX script admission and scoped execution, including explicitly selected obfuscated LX input.
 Native host tests do not constitute device evidence.
 
-Provider-specific encrypted packet framing, lyric formatting and custom key-envelope rules remain in independently updatable plugin code. Native SDK additions should be reusable primitives (bytes, text, compression, hash/cipher), not mandatory platform business methods. Test provider protocol vectors in the actual lean host as well as Node fixtures.
+Provider-specific business mapping, lyric formatting and custom media key-envelope rules remain in independently updatable plugin code. The explicitly approved shared authenticated session protocol is implemented in Rust behind optional, plugin-activated session handles; this does not move source business methods into the host. Open/configure/idle never initiates network I/O. Wire platform is android and appVer is supplied from installed package metadata before plugin execution, with no plugin override or fallback. Preserve workspace/call cancellation, proxy policy, per-handle configuration isolation and bounded recovery. Test protocol vectors and real encrypted fixtures in the actual lean host as well as Node authoring fixtures.
 
 ## Canonical V2 cutover contracts
 

@@ -30,6 +30,7 @@ import '../data/model/models.dart';
 import '../data/model/music_video.dart';
 import '../data/model/music_comment.dart';
 import 'native_library.dart';
+import 'installed_app_version.dart';
 import '../plugins/plugin_contract.dart' as contract;
 import '../plugins/plugin_identity_migration.dart';
 import '../plugins/plugin_binding_policy.dart';
@@ -1768,9 +1769,13 @@ class RustBridge {
   static Future<RustBridge>? _initializing;
 
   static Future<RustBridge> _initializeCore() async {
+    final installedVersion = await readInstalledAppVersion();
     final address = await Isolate.run(() {
       final address = _BakaFfi.instance.engineNew({});
       try {
+        _BakaFfi.instance.call(address, '', '__installedAppVersion', [
+          installedVersion,
+        ]);
         // Close native admission before publishing the bridge, even before
         // the device owner starts reading preferences.
         _BakaFfi.instance.call(address, '', '__workspace', [
@@ -1793,7 +1798,19 @@ class RustBridge {
   static Future<RustBridge> _initialize(Map<String, String> sources) async {
     if (sources.isNotEmpty)
       throw ArgumentError('Install manifest packages through importPlugin');
-    final address = await Isolate.run(() => _BakaFfi.instance.engineNew({}));
+    final installedVersion = await readInstalledAppVersion();
+    final address = await Isolate.run(() {
+      final address = _BakaFfi.instance.engineNew({});
+      try {
+        _BakaFfi.instance.call(address, '', '__installedAppVersion', [
+          installedVersion,
+        ]);
+        return address;
+      } catch (_) {
+        _BakaFfi.instance.engineFree(address);
+        rethrow;
+      }
+    });
     final bridge = RustBridge._(address);
     try {
       await bridge.restorePlugins();

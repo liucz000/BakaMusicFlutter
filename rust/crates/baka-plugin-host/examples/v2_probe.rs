@@ -10,6 +10,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("usage: v2_probe SOURCE [CAPABILITY REQUEST_JSON_FILE]".into());
     }
     let source = std::fs::read_to_string(&args[1])?;
+    // Optional trusted probe metadata, separate from plugin settings. Production
+    // bootstrap obtains this value from the installed package instead.
+    if let Ok(path) = std::env::var("BAKA_INSTALLED_APP_VERSION_FILE") {
+        let version: String = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+        baka_plugin_host::app_identity::set_installed_app_version(Some(&version))?;
+    }
     let storage = std::env::var("BAKA_PROVIDER_STORAGE")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir().join("baka-provider-probe"));

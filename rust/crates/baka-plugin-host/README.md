@@ -25,7 +25,8 @@ projection or hidden metadata calls. Successful account changes retire in-flight
 pages. Native HTTP, timers and storage retain call cancellation and lifecycle
 shutdown guards. `plugin_network::PluginNetwork` shares proxy/workspace transport
 policy; probing is an explicit caller operation. Native lyrics retain parsing,
-repair, decryption and export; provider protocol rules remain plugin-owned.
+repair, decryption and export; provider business mapping remains plugin-owned.
+The optional authenticated session service owns its supported wire protocol.
 
 For independent HTTP cancellation, use
 `const transfer = sdk.http.start(options)`, await `transfer.promise`, and call
@@ -35,6 +36,17 @@ before the native future is polled, including immediate abort. Existing
 `sdk.http.request(options)` retains its promise API and call/workspace ownership.
 Tokens are allocated as opaque native strings; stale registration cleanup cannot
 remove a later request reusing a raw internal ID.
+
+For supported authenticated services, feature-detect `sdk.session` before use.
+`sdk.session.open(config)` validates configuration and returns a runtime-local
+handle without making requests. `request(handle, options)` starts the handshake
+on demand and reuses the session; `start` returns a promise and an independent
+abort function. `close(handle)` cancels pending work and releases the handle.
+Close handles when replacing account/configuration state. Handles and session
+keys are never shared between plugin runtimes. Installation, opening a handle
+and idle time do not trigger requests or renewal timers. Native bootstrap supplies
+the installed app version before plugins execute; unavailable metadata rejects
+session requests. Plugins cannot override application identity fields.
 
 Call `configure_storage` with an absolute application-support directory. Native
 storage is bound only after manifest identity validates. Use `examples/v2_probe`

@@ -1,0 +1,12 @@
+{
+  "id": "implement-shared-native-session",
+  "title": "Plugin-activated native session protocol",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "high",
+  "domain": "plugins",
+  "currentPhase": "completed",
+  "nextAction": "Archived; optional device playback verification remains separate",
+  "createdAt": "2026-12-02T16:07:39.5128682Z",
+  "branch": "main"
+}

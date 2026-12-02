@@ -85,3 +85,6 @@ Thumbs.db
 /一键构建ARM64.bat
 /rust/crates/*/DESIGN.md
 /rust/crates/baka-ffi/src/audio_download/DESIGN.md
+
+# Local private provider protocol source and build credentials
+/.private/

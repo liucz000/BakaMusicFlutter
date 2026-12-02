@@ -1035,6 +1035,14 @@ unsafe fn call_impl(
     let args_json = unsafe { read_str(args_json, "args_json")? };
     let (args, plugin_permit) = plugin_call::decode(&platform, &args_json)?;
 
+    if entry == "__installedAppVersion" {
+        if !platform.is_empty() || args.len() != 1 || (!args[0].is_null() && !args[0].is_string()) {
+            return Err("installed_app_version_invalid_envelope".into());
+        }
+        baka_plugin_host::app_identity::set_installed_app_version(args[0].as_str())?;
+        return to_c_string("null".into());
+    }
+
     if entry == "__exportEmbeddedLyrics" {
         if !platform.is_empty() || args.len() != 1 {
             return Err("embedded_lyrics_invalid_envelope".into());

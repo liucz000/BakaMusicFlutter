@@ -16,6 +16,12 @@ pub(super) struct Registration {
 }
 
 impl Cancellations {
+    pub fn cancel_all(&self) {
+        for handle in self.0.lock().unwrap().values() {
+            handle.abort();
+        }
+    }
+
     pub fn register(&self, id: u64) -> (Registration, AbortRegistration) {
         let (handle, registration) = AbortHandle::new_pair();
         let handle = Arc::new(handle);
