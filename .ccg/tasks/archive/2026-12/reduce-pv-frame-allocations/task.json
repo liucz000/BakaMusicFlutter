@@ -1,0 +1,12 @@
+{
+  "branch": "main",
+  "title": "Remove transient PV frame bookkeeping lists",
+  "nextAction": "Archived",
+  "status": "completed",
+  "complexity": "M",
+  "id": "reduce-pv-frame-allocations",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "risk": "medium",
+  "createdAt": "2026-12-02T14:15:24.6351875Z"
+}
