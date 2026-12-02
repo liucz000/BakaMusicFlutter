@@ -107,6 +107,7 @@ class _TrackQualityPickerState extends State<TrackQualityPicker> {
   late Future<(Track, List<TrackQualityChoice>)> _future;
   (Track, List<TrackQualityChoice>)? _lastResult;
   int _generation = 0;
+  bool _loading = true;
   @override
   void initState() {
     super.initState();
@@ -117,15 +118,23 @@ class _TrackQualityPickerState extends State<TrackQualityPicker> {
     bool refresh = false,
   }) async {
     final generation = ++_generation;
-    final result = await (refresh
-        ? widget.refresh ?? widget.load
-        : widget.load)();
-    if (mounted && generation == _generation) _lastResult = result;
-    return result;
+    try {
+      final result = await (refresh
+          ? widget.refresh ?? widget.load
+          : widget.load)();
+      if (mounted && generation == _generation) _lastResult = result;
+      return result;
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   void _refresh() {
+    if (_loading) return;
     setState(() {
+      _loading = true;
       _future = _load(refresh: true);
     });
   }
@@ -144,10 +153,32 @@ class _TrackQualityPickerState extends State<TrackQualityPicker> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      widget.title,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
+                    child: widget.refresh == null
+                        ? Text(
+                            widget.title,
+                            style: Theme.of(context).textTheme.titleLarge,
+                          )
+                        : Semantics(
+                            hint: tr('刷新'),
+                            child: TextButton(
+                              onPressed: _loading ? null : _refresh,
+                              style: TextButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                alignment: AlignmentDirectional.centerStart,
+                                minimumSize: const Size(48, 48),
+                                foregroundColor: Theme.of(context)
+                                    .colorScheme
+                                    .onSurface,
+                                disabledForegroundColor: Theme.of(context)
+                                    .colorScheme
+                                    .onSurface,
+                                textStyle: Theme.of(context)
+                                    .textTheme
+                                    .titleLarge,
+                              ),
+                              child: Text(widget.title),
+                            ),
+                          ),
                   ),
                   if (widget.playbackDetails != null)
                     IconButton.filledTonal(

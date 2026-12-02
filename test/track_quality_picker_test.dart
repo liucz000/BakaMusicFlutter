@@ -39,6 +39,53 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets(
+    'title refresh retains rows, blocks duplicates and recovers after failure',
+    (tester) async {
+      final initial = Completer<(Track, List<TrackQualityChoice>)>();
+      final pending = Completer<(Track, List<TrackQualityChoice>)>();
+      var refreshes = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TrackQualityPicker(
+              title: 'Quality',
+              load: () => initial.future,
+              refresh: () {
+                refreshes++;
+                return refreshes == 1
+                    ? pending.future
+                    : Future.value((
+                        track,
+                        const [TrackQualityChoice('master', '48 MB')],
+                      ));
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Quality'));
+      expect(refreshes, 0);
+      initial.complete((track, const [TrackQualityChoice('flac', '24 MB')]));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Quality'));
+      await tester.pump();
+      expect(find.text('24 MB'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      await tester.tap(find.text('Quality'));
+      expect(refreshes, 1);
+      pending.completeError(StateError('transient failure'));
+      await tester.pumpAndSettle();
+      expect(find.text('24 MB'), findsOneWidget);
+      await tester.tap(find.text('Quality'));
+      await tester.pumpAndSettle();
+      expect(refreshes, 2);
+      expect(find.text('48 MB'), findsOneWidget);
+      expect(find.text('24 MB'), findsNothing);
+      expect(find.byIcon(Icons.refresh_rounded), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
   for (final size in [const Size(320, 640), const Size(720, 360)]) {
     testWidgets('secondary actions remain in title bar at $size', (
       tester,

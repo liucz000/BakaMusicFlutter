@@ -1,0 +1,12 @@
+{
+  "id": "quality-title-refresh",
+  "title": "Refresh quality choices by tapping title",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived",
+  "createdAt": "2026-12-02",
+  "branch": "main"
+}
