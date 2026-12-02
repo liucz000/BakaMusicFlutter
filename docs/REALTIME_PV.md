@@ -334,7 +334,7 @@ Reference paths: `src/08_planner.js` (seeded cuts and timing),
 `src/05_anim.js` and `src/06_layouts.js` (motion and typography).
 This is source inspection, not proof that the reference app was run.
 JIZURA-derived palette material retains its MIT notice in
-[JIZURA-MIT.txt](third_party/licenses/JIZURA-MIT.txt).
+[JIZURA-MIT.txt](../third_party/licenses/JIZURA-MIT.txt).
 
 `rust/crates/baka-ffi/src/realtime_pv.rs` constructs an immutable plan with stable
 track/text seeds, strict timed boundaries and UTF-16 grapheme selections. It

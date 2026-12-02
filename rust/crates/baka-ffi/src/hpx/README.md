@@ -71,4 +71,4 @@ unchanged. No DSP model, mixing, gain or latency change is involved. Frozen
 original conversion tests compare output bits for all nine encodings and five
 input layouts, including signed zero, subnormals, invalid floats and untouched
 output tails. An ignored optimized host benchmark lives beside these tests;
-see `PERFORMANCE_REVIEW.md` for measurements and device limitations.
+see [the performance review](../../../../../docs/PERFORMANCE_REVIEW.md) for measurements and device limitations.

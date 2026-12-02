@@ -158,4 +158,4 @@ ownership, cancellation, backpressure, RIFF headers/padding and ranged source
 transport remain unchanged. `flac_pcm_bytes.rs` includes exhaustive short-range
 and large-packet frozen-original checks; existing original-file/range/seek and
 workspace-revocation integrations cover the whole playback path. Independent
-packing timings and their limits are in the root PERFORMANCE_REVIEW.md.
+packing timings and their limits are in [the performance review](../../../docs/PERFORMANCE_REVIEW.md).

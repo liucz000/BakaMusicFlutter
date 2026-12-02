@@ -128,7 +128,7 @@ create 分支为了判断字节上限执行 `envelope.to_string().len()`，临�
 
 ## 已有保护与本轮验证
 
-不重复列为待办：显示尺寸图片解码、72 项/24 MiB 封面 LRU、保留 tab、懒 sliver、当前曲目定位缓存、歌词字形纹理/快照复用、共享 header 测量、唱片架可见范围、PCM 转换、FLAC scratch、集合借用及队列位置快路径。历史详情见根目录 `PERFORMANCE_REVIEW.md` 和 `BUG_PERFORMANCE_AUDIT.md`。
+不重复列为待办：显示尺寸图片解码、72 项/24 MiB 封面 LRU、保留 tab、懒 sliver、当前曲目定位缓存、歌词字形纹理/快照复用、共享 header 测量、唱片架可见范围、PCM 转换、FLAC scratch、集合借用及队列位置快路径。历史详情见同目录 `PERFORMANCE_REVIEW.md` 和 `BUG_PERFORMANCE_AUDIT.md`。
 
 已运行：
 

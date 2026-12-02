@@ -1,5 +1,5 @@
 // Opt-in raster diagnosis; requires pv.qaFont and pv.qaDirectory.
-// See REALTIME_PV.md for scope, reproduction and device-evidence limits.
+// See docs/REALTIME_PV.md for scope, reproduction and device-evidence limits.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;

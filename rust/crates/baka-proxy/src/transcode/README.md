@@ -35,4 +35,4 @@ per conversion, so scratch reuse does not enlarge every Encoder value on stack.
 `flac_buffer_tests.rs` freezes the prior encoder, compares entire file bytes
 across fragmentation/channel/depth boundaries and counts Rust allocations with
 thread-local test-only System forwarding. No codec parameters or output format
-change accompanies this reuse. See PERFORMANCE_REVIEW.md for measured scope.
+change accompanies this reuse. See [the performance review](../../../../../docs/PERFORMANCE_REVIEW.md) for measured scope.

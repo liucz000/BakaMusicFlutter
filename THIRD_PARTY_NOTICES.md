@@ -9,7 +9,7 @@ notices. This index is not a complete dependency license inventory.
 | --- | --- | --- |
 | AutoEq headphone parametric equalizer profiles | MIT; Copyright (c) 2018-2022 Jaakko Pasanen | [License](third_party/licenses/AutoEq-MIT.txt), [upstream](https://github.com/jaakkopasanen/AutoEq); pinned profile sources retained with the embedded data |
 | Lyricon Provider SDK 0.1.85 | Apache-2.0; Copyright 2026 Proify, Tomakino | [Retained license](third_party/licenses/Lyricon-API-Apache-2.0.txt), [upstream](https://github.com/tomakino/lyricon-api) |
-| JIZURA v0.13.0 palette adaptation and lyric PV reference | MIT, Copyright (c) 2026 hakoniwa | [License](third_party/licenses/JIZURA-MIT.txt), [port scope and exact reference](REALTIME_PV.md) |
+| JIZURA v0.13.0 palette adaptation and lyric PV reference | MIT, Copyright (c) 2026 hakoniwa | [License](third_party/licenses/JIZURA-MIT.txt), [port scope and exact reference](docs/REALTIME_PV.md) |
 | BakaMusic-derived native lyric behavior | GNU AGPL v3; retain upstream notices | [BakaMusic license](third_party/licenses/BakaMusic-AGPL-3.0.txt), [embedded copy](rust/crates/baka-plugin-host/licenses/lyrics/LICENSE-BakaMusic) |
 | Apple Music-like Lyrics parser | Upstream license | [LICENSE-AMLL](rust/crates/baka-plugin-host/licenses/lyrics/LICENSE-AMLL) |
 | xmldom attribution retained from the retired lyric reference bundle | Upstream license | [LICENSE-xmldom](rust/crates/baka-plugin-host/licenses/lyrics/LICENSE-xmldom) |

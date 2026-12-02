@@ -32,7 +32,7 @@ D:/flutter/bin/flutter.bat test --no-pub --concurrency=1 --reporter expanded `
 
 Final full suite: **2,347 passed, 12 skipped, zero failures** with concurrency
 four. The full result is recorded in the 2026-11-25 validation section of
-[PERFORMANCE_REVIEW.md](../PERFORMANCE_REVIEW.md). These are Windows host tests
+[PERFORMANCE_REVIEW.md](PERFORMANCE_REVIEW.md). These are Windows host tests
 using Flutter 3.47.7 / Dart 3.13.5; they do not establish device UI validation.
 
 The first full rerun cleared all seven failures but exposed two intermittent

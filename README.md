@@ -10,7 +10,7 @@ Online discovery supports plugin-owned daily picks. QQ plugin 1.3.0 obtains a us
 
 The new **Live PV** player style turns synchronized lyrics into animated
 landscape compositions while keeping word timings and the current playback
-session. Choose it in Player appearance. [Coverage and lyric strategy](REALTIME_PV.md).
+session. Choose it in Player appearance. [Coverage and lyric strategy](docs/REALTIME_PV.md).
 
 Lyric search defaults to `artist - title`, preserving spaces in both fields.
 Plugins declaring lyric search may accept `search(query, page, 'lyric', context)`;
