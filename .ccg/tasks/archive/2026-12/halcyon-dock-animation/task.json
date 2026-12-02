@@ -1,0 +1,14 @@
+{
+  "title": "Match Halcyon dock transitions and reduce animation rebuilds",
+  "status": "completed",
+  "currentPhase": "completed",
+  "domain": "frontend",
+  "createdAt": "2026-12-02T12:07:57.4469702Z",
+  "branch": "main",
+  "nextAction": "Archived; manual device visual/FPS verification remains separate",
+  "id": "halcyon-dock-animation",
+  "risk": "medium",
+  "complexity": "M",
+  "commit": "9cfb449",
+  "validation": "103 isolated host tests passed; targeted analyze and diff check passed"
+}
