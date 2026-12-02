@@ -1,0 +1,14 @@
+{
+  "id": "fix-audio-effects-alignment",
+  "title": "Fix playback audio effects menu control alignment",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "None",
+  "createdAt": "2026-12-02T04:04:12Z",
+  "branch": "main",
+  "completedAt": "2026-12-02T04:06:55Z",
+  "implementationCommit": "b505c90230874c3480b3194ce8d8d714b2f622c7"
+}
