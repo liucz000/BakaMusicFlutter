@@ -338,9 +338,8 @@ class RealtimePvPainter extends CustomPainter {
             (cut.entrance != 0 && !cut.graphics && frame[offset + 7] > 0));
     if (animated) {
       if (previous != null) {
-        final used = cut.shapes.map((s) => s.$3).toSet();
         for (var i = 0; i < previous.shapeBoxes.length; i++) {
-          if (used.contains(i)) continue;
+          if (text.matchedPreviousShapes.contains(i)) continue;
           final box = previous.shapeBoxes[i];
           if (box == null) continue;
           final oldOrigin = Offset(
@@ -762,6 +761,9 @@ class _SceneText {
     TextDirection direction,
     this.fontFamily,
   ) {
+    // The cut's mapping is fixed for this shaped scene, including duplicate
+    // and unmatched (-1) entries. Reuse it across every morph frame/trail.
+    matchedPreviousShapes = {for (final shape in cut.shapes) shape.$3};
     final timed = cut.glyphs.isNotEmpty;
     main = _make(
       cut.line.text,
@@ -837,6 +839,7 @@ class _SceneText {
   }
 
   late TextPainter main, bright, ghost;
+  late final Set<int> matchedPreviousShapes;
   late final RealtimePvGlyphInk ink;
   final _replacements = <int, TextPainter>{};
   TextPainter replacement(int codepoint) => _replacements.putIfAbsent(
