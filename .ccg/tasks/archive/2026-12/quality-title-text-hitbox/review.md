@@ -1,0 +1,5 @@
+# Local review
+
+Constrained the refresh text button to the title text bounds using a start-aligned loose wrapper, zero padding/minimum size and a shrink-wrapped tap target. Disabled splash and state overlay painting while retaining keyboard activation, refresh semantics and the existing busy guard. No changes to the playback-details control or data loading contract.
+
+Validation: 12 track_quality_picker_test.dart tests passed. New regression taps beside the text and verifies no refresh, compares actual rendered pixels before and during a held title press (identical, no grey block), then releases on the title and verifies one refresh. Existing refresh/retry and layout regressions pass. Targeted flutter analyze --no-fatal-infos passed with two existing deprecated-import infos, no errors/warnings. git diff --check passed. Local review found no remaining Critical/Warning issues; external Claude review skipped per user instruction. No documentation/spec change needed for this targeted interaction correction. No device proof claimed.

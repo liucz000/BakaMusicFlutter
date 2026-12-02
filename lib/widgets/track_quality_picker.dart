@@ -158,25 +158,32 @@ class _TrackQualityPickerState extends State<TrackQualityPicker> {
                             widget.title,
                             style: Theme.of(context).textTheme.titleLarge,
                           )
-                        : Semantics(
-                            hint: tr('刷新'),
-                            child: TextButton(
-                              onPressed: _loading ? null : _refresh,
-                              style: TextButton.styleFrom(
-                                padding: EdgeInsets.zero,
-                                alignment: AlignmentDirectional.centerStart,
-                                minimumSize: const Size(48, 48),
-                                foregroundColor: Theme.of(context)
-                                    .colorScheme
-                                    .onSurface,
-                                disabledForegroundColor: Theme.of(context)
-                                    .colorScheme
-                                    .onSurface,
-                                textStyle: Theme.of(context)
-                                    .textTheme
-                                    .titleLarge,
+                        : Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Semantics(
+                              hint: tr('刷新'),
+                              child: TextButton(
+                                onPressed: _loading ? null : _refresh,
+                                style: TextButton.styleFrom(
+                                  padding: EdgeInsets.zero,
+                                  alignment: AlignmentDirectional.centerStart,
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  splashFactory: NoSplash.splashFactory,
+                                  overlayColor: Colors.transparent,
+                                  foregroundColor: Theme.of(context)
+                                      .colorScheme
+                                      .onSurface,
+                                  disabledForegroundColor: Theme.of(context)
+                                      .colorScheme
+                                      .onSurface,
+                                  textStyle: Theme.of(context)
+                                      .textTheme
+                                      .titleLarge,
+                                ),
+                                child: Text(widget.title),
                               ),
-                              child: Text(widget.title),
                             ),
                           ),
                   ),

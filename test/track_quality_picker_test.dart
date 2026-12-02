@@ -2,6 +2,9 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:baka_music/ui/adaptive/adaptive_sheet.dart';
 
 import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -83,6 +86,58 @@ void main() {
       expect(find.text('48 MB'), findsOneWidget);
       expect(find.text('24 MB'), findsNothing);
       expect(find.byIcon(Icons.refresh_rounded), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'only title text refreshes and pressing it paints no grey block',
+    (tester) async {
+      var refreshes = 0;
+      final boundaryKey = GlobalKey();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RepaintBoundary(
+              key: boundaryKey,
+              child: TrackQualityPicker(
+                title: 'Quality',
+                load: () async =>
+                    (track, const [TrackQualityChoice('flac', '24 MB')]),
+                refresh: () async {
+                  refreshes++;
+                  return (track, const [TrackQualityChoice('flac', '24 MB')]);
+                },
+                playbackDetails: const Text('details'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final title = find.text('Quality');
+      final textBounds = tester.getRect(title);
+      await tester.tapAt(Offset(textBounds.right + 20, textBounds.center.dy));
+      await tester.pumpAndSettle();
+      expect(refreshes, 0);
+      Future<List<int>> pixels() async => (await tester.runAsync(() async {
+        final boundary =
+            boundaryKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final image = await boundary.toImage();
+        final bytes = await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        );
+        final result = bytes!.buffer.asUint8List().toList();
+        image.dispose();
+        return result;
+      }))!;
+      final before = await pixels();
+      final gesture = await tester.startGesture(textBounds.center);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(await pixels(), before);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(refreshes, 1);
       expect(tester.takeException(), isNull);
     },
   );

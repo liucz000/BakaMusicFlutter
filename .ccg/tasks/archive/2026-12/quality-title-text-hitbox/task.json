@@ -1,0 +1,12 @@
+{
+  "id": "quality-title-text-hitbox",
+  "title": "Restrict title refresh to text without ink feedback",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived",
+  "createdAt": "2026-12-02",
+  "branch": "main"
+}
