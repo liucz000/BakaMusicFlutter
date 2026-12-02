@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import '../features/audio_effects/audio_effects_icon.dart';
@@ -91,21 +92,12 @@ class _PlayerBottomActionsState extends State<PlayerBottomActions> {
           ),
         ),
         Expanded(
-          child: Center(
-            child: IconButton(
-              key: const ValueKey('player-audio-effects'),
-              tooltip: tr('音频效果'),
-              onPressed: widget.onEffects,
-              style: IconButton.styleFrom(
-                foregroundColor: Colors.white,
-                backgroundColor: Colors.white.withValues(alpha: .09),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                minimumSize: const Size(48, 48),
-              ),
-              icon: const AudioEffectsIcon(size: 25),
-            ),
+          child: IconButton(
+            key: const ValueKey('player-audio-effects'),
+            tooltip: tr('音频效果'),
+            onPressed: widget.onEffects,
+            color: muted,
+            icon: const AudioEffectsIcon(size: 23),
           ),
         ),
         Expanded(
