@@ -10,7 +10,7 @@ enum TrackActionIconKind {
   searchCover,
 }
 
-/// Action-specific vectors matching the download icons' 24px grid and stroke.
+/// Rounded action glyphs shared with the library and player controls.
 /// The menu label supplies semantics; artwork inherits size, color and opacity.
 class TrackActionIcon extends StatelessWidget {
   const TrackActionIcon(this.kind, {super.key});
@@ -19,6 +19,19 @@ class TrackActionIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final glyph = switch (kind) {
+      TrackActionIconKind.favorite => Icons.favorite_border_rounded,
+      TrackActionIconKind.favoriteFilled => Icons.favorite_rounded,
+      TrackActionIconKind.addToPlaylist => Icons.playlist_add_rounded,
+      TrackActionIconKind.playNext => Icons.playlist_play_rounded,
+      TrackActionIconKind.download => Icons.file_download_rounded,
+      TrackActionIconKind.searchLyrics ||
+      TrackActionIconKind.searchCover => null,
+    };
+    if (glyph != null) {
+      return ExcludeSemantics(child: Icon(glyph));
+    }
+
     final theme = IconTheme.of(context);
     final color = theme.color ?? Theme.of(context).colorScheme.onSurface;
     return ExcludeSemantics(
@@ -53,62 +66,11 @@ class _TrackActionPainter extends CustomPainter {
     switch (kind) {
       case TrackActionIconKind.favorite:
       case TrackActionIconKind.favoriteFilled:
-        final heart = Path()
-          ..moveTo(12, 21)
-          ..cubicTo(9, 18.5, 3, 14, 3, 8)
-          ..cubicTo(3, 2.5, 9, 1.5, 12, 6)
-          ..cubicTo(15, 1.5, 21, 2.5, 21, 8)
-          ..cubicTo(21, 14, 15, 18.5, 12, 21)
-          ..close();
-        if (kind == TrackActionIconKind.favoriteFilled) {
-          canvas.drawPath(heart, Paint()..color = color);
-        }
-        canvas.drawPath(heart, pen);
       case TrackActionIconKind.addToPlaylist:
-        for (final y in [4.0, 10.0, 16.0]) {
-          canvas.drawLine(Offset(3, y), Offset(y == 4 ? 21 : 12, y), pen);
-        }
-        canvas.drawLine(const Offset(17, 13), const Offset(17, 21), pen);
-        canvas.drawLine(const Offset(13, 17), const Offset(21, 17), pen);
-      case TrackActionIconKind.download:
-        canvas.drawPath(
-          Path()
-            ..moveTo(12, 3)
-            ..lineTo(12, 16)
-            ..moveTo(7, 11)
-            ..lineTo(12, 16)
-            ..lineTo(17, 11)
-            ..moveTo(3, 16)
-            ..lineTo(3, 21)
-            ..lineTo(21, 21)
-            ..lineTo(21, 16),
-          pen,
-        );
       case TrackActionIconKind.playNext:
-        // Current playback above two queued tracks. A bent arrow inserts at
-        // the first queued row, rather than implying an immediate skip.
-        canvas.drawPath(
-          Path()
-            ..moveTo(3, 3)
-            ..lineTo(7, 5.5)
-            ..lineTo(3, 8)
-            ..close(),
-          pen,
-        );
-        canvas.drawLine(const Offset(10, 5.5), const Offset(15, 5.5), pen);
-        canvas.drawLine(const Offset(3, 13), const Offset(11, 13), pen);
-        canvas.drawLine(const Offset(3, 20), const Offset(18, 20), pen);
-        canvas.drawPath(
-          Path()
-            ..moveTo(21, 4)
-            ..lineTo(21, 11)
-            ..quadraticBezierTo(21, 13, 19, 13)
-            ..lineTo(15, 13)
-            ..moveTo(18, 10)
-            ..lineTo(15, 13)
-            ..lineTo(18, 16),
-          pen,
-        );
+      case TrackActionIconKind.download:
+        // Quick actions use the shared rounded font glyphs above.
+        break;
       case TrackActionIconKind.searchLyrics:
       case TrackActionIconKind.searchCover:
         // Both search objects reserve the upper-right corner for the same

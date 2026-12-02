@@ -75,9 +75,22 @@ void main() {
               ),
             )
             .toList();
-        expect(paints, hasLength(TrackActionIconKind.values.length));
+        expect(paints, hasLength(2));
         expect(paints[0].painter!.shouldRepaint(paints[1].painter!), isTrue);
         expect(paints[0].painter!.shouldRepaint(paints[0].painter!), isFalse);
+        final icons = tester.widgetList<Icon>(
+          find.descendant(
+            of: find.byType(TrackActionIcon),
+            matching: find.byType(Icon),
+          ),
+        );
+        expect(icons.map((icon) => icon.icon), [
+          Icons.favorite_border_rounded,
+          Icons.favorite_rounded,
+          Icons.playlist_add_rounded,
+          Icons.playlist_play_rounded,
+          Icons.file_download_rounded,
+        ]);
         expect(tester.takeException(), isNull);
       });
     }

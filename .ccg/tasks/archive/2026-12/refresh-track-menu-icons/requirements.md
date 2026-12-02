@@ -1,0 +1,1 @@
+Use the existing Material rounded icon family for favorite, add to playlist, play next and download. Preserve favorite state, inherited theme/size, menu actions and search/download sub-menu artwork. Validate existing icon/menu widget tests and targeted static analysis. External Claude is disabled by user instruction.

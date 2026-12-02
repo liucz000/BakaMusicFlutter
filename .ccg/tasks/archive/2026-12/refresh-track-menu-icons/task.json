@@ -1,0 +1,12 @@
+{
+  "id": "refresh-track-menu-icons",
+  "title": "统一单曲详细菜单快捷操作图标",
+  "status": "completed",
+  "createdAt": "2026-12-02T00:00:42.6062612Z",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived with icon update",
+  "complexity": "M",
+  "branch": "main",
+  "risk": "low"
+}

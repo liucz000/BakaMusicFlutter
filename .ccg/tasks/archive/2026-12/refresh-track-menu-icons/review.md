@@ -1,0 +1,2 @@
+Local review: no blocking findings. Quick actions now use the existing Material rounded glyph family; menu callbacks, favorite state, inherited icon themes and search artwork are preserved. No spec additions needed for this small visual alignment.
+Validation: 29 existing widget tests passed (track_action_icon_test, track_download_icon_test, baka_menu_test). Targeted analysis reports only the two pre-existing material.dart import deprecation infos; no warnings or errors. No device visual verification performed. External Claude review was skipped per user instruction.
