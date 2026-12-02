@@ -1,0 +1,12 @@
+{
+  "createdAt": "2026-12-02T08:06:15.9359173Z",
+  "domain": "frontend",
+  "complexity": "L",
+  "currentPhase": "completed",
+  "risk": "medium",
+  "status": "completed",
+  "nextAction": "Archived; implementation commit 8eec02f",
+  "branch": "main",
+  "title": "Redesign playlist management and range selection",
+  "id": "redesign-batch-selection"
+}
