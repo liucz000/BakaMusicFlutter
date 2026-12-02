@@ -1,0 +1,14 @@
+{
+  "id": "fix-player-effects-icon-style",
+  "title": "Match playback audio effects toolbar icon to sibling controls",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "None",
+  "createdAt": "2026-12-02T04:07:51Z",
+  "branch": "main",
+  "completedAt": "2026-12-02T04:27:19Z",
+  "implementationCommit": "2a4d2b37ec783a843a73b4481f5a406cb74bc7ae"
+}
