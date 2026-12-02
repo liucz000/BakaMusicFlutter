@@ -1,0 +1,12 @@
+{
+  "createdAt": "2026-12-02T14:12:43.9064469Z",
+  "currentPhase": "completed",
+  "nextAction": "Archived",
+  "title": "Avoid per-row quality-key set allocations",
+  "id": "reduce-quality-badge-allocations",
+  "risk": "medium",
+  "branch": "main",
+  "complexity": "M",
+  "domain": "frontend",
+  "status": "completed"
+}
