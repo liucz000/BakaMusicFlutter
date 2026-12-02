@@ -60,6 +60,34 @@ void main() {
   });
 
   test(
+    'unified native play mode preserves current song and wraps all modes',
+    () async {
+      final bridge = await RustBridge.ensure({});
+      bridge.playbackQueue({
+        'command': 'restore',
+        'tracks': [
+          for (var i = 0; i < 4; i++)
+            {'providerId': 'test', 'kind': 'music', 'id': i},
+        ],
+        'index': 2,
+        'shuffle': false,
+        'loopMode': 'off',
+      });
+      for (final mode in [
+        ('all', false),
+        ('one', false),
+        ('all', true),
+        ('off', false),
+      ]) {
+        final result = bridge.playbackQueue({'command': 'playMode'});
+        expect((result['loopMode'], result['shuffle']), mode);
+        expect(result['index'], 2);
+        expect(result['action'], 'none');
+      }
+    },
+  );
+
+  test(
     'native removal preserves selection and stops on the last entry',
     () async {
       SharedPreferences.setMockInitialValues({});

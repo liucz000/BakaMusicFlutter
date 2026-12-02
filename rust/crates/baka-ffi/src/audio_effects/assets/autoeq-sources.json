@@ -1,0 +1,50 @@
+[
+  {
+    "name": "Apple AirPods Max",
+    "url": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/7ae0f56d53074872b028649617a22bbb4232feb7/results/Rtings/Bruel%20%26%20Kjaer%205128%20over-ear/Apple%20AirPods%20Max/Apple%20AirPods%20Max%20ParametricEQ.txt",
+    "revision": "7ae0f56d53074872b028649617a22bbb4232feb7",
+    "source": "Rtings"
+  },
+  {
+    "name": "Apple AirPods Pro 2",
+    "url": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/7ae0f56d53074872b028649617a22bbb4232feb7/results/HypetheSonics/GRAS%20RA0045%20in-ear/Apple%20Airpods%20Pro%202/Apple%20Airpods%20Pro%202%20ParametricEQ.txt",
+    "revision": "7ae0f56d53074872b028649617a22bbb4232feb7",
+    "source": "HypetheSonics"
+  },
+  {
+    "name": "Moondrop Chu 2",
+    "url": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/7ae0f56d53074872b028649617a22bbb4232feb7/results/HypetheSonics/GRAS%20RA0045%20in-ear/Moondrop%20Chu%202/Moondrop%20Chu%202%20ParametricEQ.txt",
+    "revision": "7ae0f56d53074872b028649617a22bbb4232feb7",
+    "source": "HypetheSonics"
+  },
+  {
+    "name": "Moondrop Chu",
+    "url": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/7ae0f56d53074872b028649617a22bbb4232feb7/results/HypetheSonics/GRAS%20RA0045%20in-ear/Moondrop%20Chu/Moondrop%20Chu%20ParametricEQ.txt",
+    "revision": "7ae0f56d53074872b028649617a22bbb4232feb7",
+    "source": "HypetheSonics"
+  },
+  {
+    "name": "Sennheiser HD 600",
+    "url": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/7ae0f56d53074872b028649617a22bbb4232feb7/results/Rtings/Bruel%20%26%20Kjaer%205128%20over-ear/Sennheiser%20HD%20600/Sennheiser%20HD%20600%20ParametricEQ.txt",
+    "revision": "7ae0f56d53074872b028649617a22bbb4232feb7",
+    "source": "Rtings"
+  },
+  {
+    "name": "Sennheiser HD 650",
+    "url": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/7ae0f56d53074872b028649617a22bbb4232feb7/results/Rtings/HMS%20II.3%20over-ear/Sennheiser%20HD%20650/Sennheiser%20HD%20650%20ParametricEQ.txt",
+    "revision": "7ae0f56d53074872b028649617a22bbb4232feb7",
+    "source": "Rtings"
+  },
+  {
+    "name": "Sony WH-1000XM4",
+    "url": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/7ae0f56d53074872b028649617a22bbb4232feb7/results/Rtings/Bruel%20%26%20Kjaer%205128%20over-ear/Sony%20WH-1000XM4/Sony%20WH-1000XM4%20ParametricEQ.txt",
+    "revision": "7ae0f56d53074872b028649617a22bbb4232feb7",
+    "source": "Rtings"
+  },
+  {
+    "name": "Sony WH-1000XM5",
+    "url": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/7ae0f56d53074872b028649617a22bbb4232feb7/results/Rtings/Bruel%20%26%20Kjaer%205128%20over-ear/Sony%20WH-1000XM5/Sony%20WH-1000XM5%20ParametricEQ.txt",
+    "revision": "7ae0f56d53074872b028649617a22bbb4232feb7",
+    "source": "Rtings"
+  }
+]

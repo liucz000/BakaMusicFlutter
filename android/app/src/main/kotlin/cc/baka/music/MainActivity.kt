@@ -52,6 +52,8 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cc.baka.music/audio-effects")
+            .setMethodCallHandler { call, result -> SystemAudioEffects.handle(this, call, result) }
         if (!flutterEngine.plugins.has(LyriconPlugin::class.java)) {
             flutterEngine.plugins.add(LyriconPlugin())
         }

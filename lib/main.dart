@@ -18,6 +18,7 @@ import 'download/download_service.dart';
 import 'services/library_service.dart';
 import 'services/player_service.dart';
 import 'services/hpx_settings.dart';
+import 'services/audio_effects_settings.dart';
 import 'services/workspace_service.dart';
 import 'services/workspace_application.dart';
 import 'ui/shell/workspace_home.dart';
@@ -197,6 +198,7 @@ Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
 
   final readyBridge = bridge!;
   await HpxSettings.instance.initialize();
+  await AudioEffectsSettings.instance.initialize();
   final resolver = application?.resolver ?? QualityResolver(readyBridge);
   PlayerService.init(
     handler!,
@@ -213,6 +215,8 @@ Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
         : null,
   );
   HpxSettings.instance.onApplied = PlayerService.instance.reloadAudioEffects;
+  AudioEffectsSettings.instance.onApplied =
+      PlayerService.instance.reloadAudioEffects;
 
   // Restore required state concurrently; desktop lyrics start afterwards so
   // their first snapshot sees the restored queue, without delaying the app.

@@ -84,6 +84,10 @@ Third-party components retain their own licenses; see [License](#license).
   motion pattern across background styles and reduced-motion support.
 - Playback quality preferences, queue controls, sleep timer and background
   playback with system media controls.
+- Open Audio effects from the player or its song menu for playback speed.
+  Android also offers parametric EQ, headphone presets, room/reverb effects,
+  compression and loudness balance, with AutoEQ text and JSON preset exchange.
+  The system equalizer opens when one is available on the device.
 - Spatial Pro (`atmos_pro` / Galaxy 7.1.4) preserves supported source channels.
   Channel count alone does not establish speaker placement or spatial output.
   Native Vorbis PCM seeking counts decoded frames after its initial Ogg granule

@@ -47,6 +47,8 @@ import '../widgets/music_video_badge.dart';
 import '../widgets/track_actions.dart';
 import '../widgets/baka_menu.dart';
 import 'player_progress.dart';
+import 'player_bottom_actions.dart';
+import '../features/audio_effects/audio_effects_sheet.dart';
 import 'scrolling_song_title.dart';
 import '../services/library_service.dart';
 import 'flowing_background.dart';
@@ -1254,53 +1256,19 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     );
   }
 
-  Widget _bottomActions() => Row(
-    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-    children: [
-      _qualityButton(),
-      ValueListenableBuilder<bool>(
-        valueListenable: _player.shuffleNotifier,
-        builder: (_, active, _) => IconButton(
-          tooltip: active ? tr("关闭随机播放") : tr("随机播放"),
-          onPressed: _player.toggleShuffle,
-          icon: Icon(
-            Icons.shuffle_rounded,
-            color: active ? Colors.white : _actionColor,
-          ),
-        ),
-      ),
-      if (!widget.localWorkspace)
-        IconButton(
-          tooltip: tr("歌曲评论"),
-          constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-          color: _actionColor,
-          disabledColor: _disabledActionColor,
-          onPressed: _player.currentTrack.value == null ? null : _openComments,
-          icon: const Icon(Icons.chat_bubble_outline_rounded, size: 22),
-        ),
-      ValueListenableBuilder<BakaLoopMode>(
-        valueListenable: _player.loopModeNotifier,
-        builder: (_, mode, _) => IconButton(
-          tooltip: switch (mode) {
-            BakaLoopMode.off => tr("顺序播放"),
-            BakaLoopMode.all => tr("列表循环"),
-            BakaLoopMode.one => tr("单曲循环"),
-          },
-          onPressed: _player.cycleLoopMode,
-          icon: Icon(
-            mode == BakaLoopMode.one
-                ? Icons.repeat_one_rounded
-                : Icons.repeat_rounded,
-            color: mode == BakaLoopMode.off ? _actionColor : Colors.white,
-          ),
-        ),
-      ),
-      IconButton(
-        tooltip: tr("播放队列"),
-        onPressed: _openQueue,
-        icon: const Icon(Icons.queue_music_rounded, color: _actionColor),
-      ),
-    ],
+  Widget _bottomActions() => PlayerBottomActions(
+    quality: _qualityButton(),
+    loopMode: _player.loopModeNotifier,
+    shuffle: _player.shuffleNotifier,
+    onCycleMode: _player.cyclePlaybackMode,
+    onEffects: () => showAudioEffectsSheet(context),
+    onSecondary: widget.localWorkspace
+        ? () => openSleepTimerPage(context)
+        : _player.currentTrack.value == null
+        ? null
+        : _openComments,
+    onQueue: _openQueue,
+    localWorkspace: widget.localWorkspace,
   );
 
   // ---- 歌词视口 ----

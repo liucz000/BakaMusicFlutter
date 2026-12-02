@@ -171,6 +171,9 @@ val verifyPluginRuntime by tasks.registering {
                 .none(symbols::contains)) {
                 "Retired or archived FFI packaged in $library. Rebuild with default Cargo features."
             }
+            check(listOf("nativeEnabled", "nativeCreate", "nativeProcess", "nativeRelease").all { method ->
+                symbols.contains("Java_com_ryanheise_just_1audio_BakaEffectsAudioSink_$method")
+            }) { "Audio effects runtime missing from $library. Rebuild Rust Android libraries before packaging." }
         }
     }
 }

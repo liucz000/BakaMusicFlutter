@@ -1744,6 +1744,11 @@ class PlayerService {
     await _applyQueueAction(_queueCommand('repeat'));
   }
 
+  /// Sequential, repeat all, repeat one, then shuffle; native commits both flags.
+  Future<void> cyclePlaybackMode() async {
+    await _applyQueueAction(_queueCommand('playMode'));
+  }
+
   BakaLoopMode get loopMode => _loopMode;
   bool get shuffle => _shuffle;
 
@@ -1775,11 +1780,18 @@ class PlayerService {
         continuingCurrentInLocal) {
       return;
     }
-    await _playCurrent(
+    final loading = _playCurrent(
       seekTo: position,
       autoPlay: isPlaying,
       preferredQuality: activeQualityNotifier.value,
     );
+    final token = _playToken;
+    await loading;
+    // Normal selection failures stay in playbackError. Settings activation must
+    // also fail its awaited operation so the effect panel can offer a retry.
+    if (token == _playToken && playbackError.value != null) {
+      throw StateError(playbackError.value!);
+    }
   }
 
   Future<void> switchQuality(

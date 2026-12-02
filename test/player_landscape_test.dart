@@ -20,6 +20,7 @@ import 'package:baka_music/widgets/audio_playback_details.dart';
 import 'package:baka_music/widgets/track_artwork.dart';
 import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
 import 'package:baka_music/player/player_page.dart';
+import 'package:baka_music/features/audio_effects/audio_effects_sheet.dart';
 import 'package:baka_music/player/realtime_pv_surface.dart';
 import 'package:baka_music/player/scrolling_song_title.dart';
 import 'package:baka_music/player/player_navigation.dart';
@@ -2078,7 +2079,7 @@ lyrics:{get:async({entity:track})=>({rawLrc:track.lyric??Array.from({length:60},
         expect(find.byTooltip('歌曲选项').hitTestable(), findsNothing);
         expect(tools.top, greaterThanOrEqualTo(transport.bottom));
         expect(tools.bottom, lessThanOrEqualTo(size.height - 8));
-        for (final label in ['随机播放', '歌曲评论', '播放队列']) {
+        for (final label in ['顺序播放', '音频效果', '歌曲评论', '播放队列']) {
           expect(find.byTooltip(label).hitTestable(), findsOneWidget);
         }
         expect(find.byIcon(Icons.lyrics_outlined), findsNothing);
@@ -2108,6 +2109,32 @@ lyrics:{get:async({entity:track})=>({rawLrc:track.lyric??Array.from({length:60},
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.byTooltip(toggleLabel).hitTestable(), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  for (final local in [false, true]) {
+    testWidgets(
+      'player audio effects keeps app theme and returns to player: $local',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        await mount(tester, const Size(390, 844), localWorkspace: local);
+        await tester.tap(find.byTooltip('音频效果'));
+        await tester.pumpAndSettle();
+        final effects = find.byType(AudioEffectsSheet);
+        expect(effects, findsOneWidget);
+        final sheetContext = tester.element(effects);
+        expect(
+          Theme.of(sheetContext).brightness,
+          MiuixTheme.of(sheetContext).brightness,
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(effects, findsNothing);
+        expect(find.byType(PlayerPage), findsOneWidget);
+        expect(find.byTooltip('音频效果').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       },
     );

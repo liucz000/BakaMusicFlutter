@@ -52,6 +52,7 @@ use baka_plugin_host::PluginHost;
 mod app_link;
 mod apple_playback;
 mod artwork_request;
+mod audio_effects;
 mod audio_download;
 mod background_download_policy;
 mod cloud_backup;
@@ -1116,6 +1117,13 @@ unsafe fn call_impl(
             return Err("cloud_backup_invalid_envelope".into());
         }
         return to_c_string(cloud_backup::command(engine, args[0].clone())?.to_string());
+    }
+
+    if entry == "__audioEffects" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("audio_effects_invalid_envelope".into());
+        }
+        return to_c_string(audio_effects::command(args[0].clone())?.to_string());
     }
 
     if entry == "__hpxSettings" {

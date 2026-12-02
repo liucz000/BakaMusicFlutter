@@ -514,6 +514,24 @@ impl Queue {
                 }
                 self.repeat = repeat;
             }
+            "playMode" => {
+                // One user action commits both flags. Never expose an interim
+                // shuffle + repeat-one combination or change the selected song.
+                let (repeat, shuffle) = if self.shuffle {
+                    (0, false)
+                } else {
+                    match self.repeat {
+                        0 => (2, false),
+                        2 => (1, false),
+                        _ => (2, true),
+                    }
+                };
+                if self.shuffle != shuffle {
+                    self.shuffle = shuffle;
+                    self.rebuild()?;
+                }
+                self.repeat = repeat;
+            }
             "shuffle" => {
                 let enabled = match input.get("enabled") {
                     None => !self.shuffle,
@@ -574,7 +592,16 @@ impl Queue {
         let name = input["command"].as_str();
         let small = matches!(
             name,
-            Some("play" | "next" | "ended" | "previous" | "shuffle" | "repeat" | "originMode")
+            Some(
+                "play"
+                    | "next"
+                    | "ended"
+                    | "previous"
+                    | "shuffle"
+                    | "repeat"
+                    | "originMode"
+                    | "playMode"
+            )
         ) || (input["compact"] == true
             && matches!(name, Some("lyricOffset" | "lyricSource")));
         // Covers are already materialized in retained tracks. Navigation and
@@ -657,6 +684,39 @@ mod tests {
             );
             assert_eq!(q.snapshot("none", true), before);
         }
+    }
+
+    #[test]
+    fn unified_play_mode_cycles_both_flags_and_restores_without_changing_selection() {
+        let mut q = queue();
+        let selected = q.index;
+        q.shuffle = false;
+        q.repeat = 0;
+        for _ in 0..2 {
+            for (repeat, shuffle) in [(2, false), (1, false), (2, true), (0, false)] {
+                let state = q.command(&json!({"command":"playMode"})).unwrap();
+                assert_eq!((q.repeat, q.shuffle, q.index), (repeat, shuffle, selected));
+                assert_eq!(state["action"], "none");
+                let order = q.order.as_ref();
+                assert_eq!(order.len(), q.tracks.len());
+                let mut sorted = order.to_vec();
+                sorted.sort_unstable();
+                assert_eq!(sorted, (0..q.tracks.len()).collect::<Vec<_>>());
+                let mut restored = Queue::default();
+                restored.command(&json!({"command":"restore", "tracks":q.tracks.as_ref(),
+                    "index":state["index"],"shuffle":state["shuffle"],"loopMode":state["loopMode"]})).unwrap();
+                assert_eq!(
+                    (restored.repeat, restored.shuffle, restored.index),
+                    (repeat, shuffle, selected)
+                );
+            }
+        }
+        // A previously persisted independent shuffle/repeat-one combination
+        // still exits shuffle in one activation.
+        q.shuffle = true;
+        q.repeat = 1;
+        q.command(&json!({"command":"playMode"})).unwrap();
+        assert_eq!((q.repeat, q.shuffle, q.index), (0, false, selected));
     }
 
     #[test]

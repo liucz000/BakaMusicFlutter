@@ -837,7 +837,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                     }
                     @Override protected androidx.media3.exoplayer.audio.AudioSink buildAudioSink(
                             Context sinkContext, boolean floatOutput, boolean playbackParams) {
-                        return new BakaHpxAudioSink(new BakaPvAudioSink(pcmAudioSinkBuilder(sinkContext).build()));
+                        return new BakaEffectsAudioSink(new BakaHpxAudioSink(new BakaPvAudioSink(pcmAudioSinkBuilder(sinkContext).build())));
                     }
                 }
                     .createRenderers(eventHandler, videoListener, audioListener, textOutput, metadataOutput);
@@ -849,9 +849,9 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 Renderer[] allRenderers = Arrays.copyOf(defaultRenderers, defaultRenderers.length + 3);
                 ac4RendererIndex = defaultRenderers.length;
                 allRenderers[ac4RendererIndex] = new BakaAc4AudioRenderer(context, eventHandler, audioListener,
-                    new BakaHpxAudioSink(new BakaPvAudioSink(pcmAudioSinkBuilder(context).build())), ac4Policy);
+                    new BakaEffectsAudioSink(new BakaHpxAudioSink(new BakaPvAudioSink(pcmAudioSinkBuilder(context).build()))), ac4Policy);
                 allRenderers[defaultRenderers.length + 1] = new BakaAv3aAudioRenderer(context, eventHandler, audioListener,
-                    new BakaHpxAudioSink(new BakaPvAudioSink(pcmAudioSinkBuilder(context).build())));
+                    new BakaEffectsAudioSink(new BakaHpxAudioSink(new BakaPvAudioSink(pcmAudioSinkBuilder(context).build()))));
                 allRenderers[defaultRenderers.length + 2] = new ObserverRenderer();
                 return allRenderers;
             };

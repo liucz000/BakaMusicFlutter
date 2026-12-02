@@ -85,6 +85,7 @@ flutter:
     - assets/about/usdt-evm.png
     - assets/about/usdt-tron.png
     - third_party/licenses/Lyricon-API-Apache-2.0.txt
+    - third_party/licenses/AutoEq-MIT.txt
   shaders:
     - shaders/about_os3.frag
     - shaders/player_flowing.frag

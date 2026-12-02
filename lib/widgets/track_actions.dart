@@ -13,6 +13,8 @@ import 'saved_track_artwork.dart';
 import 'track_download_icon.dart';
 import 'track_action_icon.dart';
 import 'lyric_offset_sheet.dart';
+import '../features/audio_effects/audio_effects_sheet.dart';
+import '../features/audio_effects/audio_effects_icon.dart';
 
 import 'baka_menu.dart';
 import 'track_quality_picker.dart';
@@ -180,9 +182,9 @@ Future<void> showTrackActions(
           ),
         ),
         BakaMenuItem(
-          'speed',
-          tr("倍速调整"),
-          icon: Icons.speed_rounded,
+          'audioEffects',
+          tr('音频效果'),
+          iconWidget: const AudioEffectsIcon(),
           summary: '${PlayerService.instance.handler.player.speed}x',
         ),
       ],
@@ -221,22 +223,8 @@ Future<void> showTrackActions(
         );
         if (offset != null) await player.setLyricOffset(track, offset);
         return;
-      case 'speed':
-        final player = PlayerService.instance.handler.player;
-        final speed = await showBakaChoices<double>(
-          context,
-          title: tr("倍速调整"),
-          selected: player.speed,
-          items: [
-            for (final speed in [.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0])
-              BakaMenuItem(
-                speed,
-                '${speed}x',
-                summary: speed == 1 ? tr("正常速度") : null,
-              ),
-          ],
-        );
-        if (speed != null) await player.setSpeed(speed);
+      case 'audioEffects':
+        await showAudioEffectsSheet(context);
         return;
       case 'search':
       case 'cover':

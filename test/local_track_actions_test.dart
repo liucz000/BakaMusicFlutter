@@ -27,6 +27,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:baka_music/features/audio_effects/audio_effects_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -219,6 +220,26 @@ void main() {
     );
   }
 
+  actionsTest('song audio effects returns to its owner when dismissed', (
+    tester,
+  ) async {
+    await openMenu(tester);
+    await tester.scrollUntilVisible(
+      find.text('音频效果'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tap(tester, '音频效果');
+    await waitFor(tester, find.byType(AudioEffectsSheet));
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 600));
+    await finishAction(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(AudioEffectsSheet), findsNothing);
+    expect(find.text('Actions').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   actionsTest(
     'shared local song actions exclude remote operations and favorite in native library',
     (tester) async {
@@ -228,11 +249,11 @@ void main() {
         expect(find.text(label), findsNothing);
       }
       await tester.scrollUntilVisible(
-        find.text('倍速调整'),
+        find.text('音频效果'),
         200,
         scrollable: find.byType(Scrollable).last,
       );
-      expect(find.text('倍速调整'), findsOneWidget);
+      expect(find.text('音频效果'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('歌词偏移'),
         -200,

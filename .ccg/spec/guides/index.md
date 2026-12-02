@@ -334,3 +334,18 @@ output. Regressions must inspect the underlying AudioTrack speed and pitch for
 slow/fast/normal playback and speeds selected before initialization; a player
 clock or UI speed value alone does not prove audio output changed. Host shadow
 tests do not establish real-device speed support or audible behavior.
+
+
+## Shared audio-effects controls
+
+Commit shuffle and repeat changes together in the native queue for the unified
+playback-mode control. Effects menus in the player and song actions use the same
+application-themed adaptive sheet and consume editor/preset back navigation before
+dismissal. Preserve a selected preset only while its gain/filter values match.
+
+Persist validated effect settings before publishing them. Keep first activation
+retryable after a source-reload failure; raw PCM sinks must also admit enablement
+at a complete buffer boundary. Slider changes must not restart the source. Verify
+actual sample counts, timestamps, mapping, partial writes and Android JNI exports,
+not only the settings values. AutoEQ text cannot retain nonzero postamp; offer JSON
+without silently discarding it. Register bundled profile licenses in the app.
