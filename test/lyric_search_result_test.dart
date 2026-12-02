@@ -39,6 +39,137 @@ LyricText lyrics({bool word = true}) => LyricText(
 );
 
 void main() {
+  test(
+    'single-pass badges match independent scans for distributed features',
+    () {
+      final word = LyricWord(
+        startTime: Duration.zero,
+        duration: Duration.zero,
+        text: 'word',
+        romanWord: 'roman',
+      );
+      final variants = [
+        LyricLine(startTime: Duration.zero, text: 'plain'),
+        LyricLine(startTime: const Duration(seconds: 1), text: 'timed'),
+        LyricLine(
+          startTime: Duration.zero,
+          text: 'duration',
+          lineDuration: const Duration(seconds: 1),
+        ),
+        LyricLine(
+          startTime: Duration.zero,
+          text: 'translated',
+          translation: 'translation',
+        ),
+        LyricLine(
+          startTime: Duration.zero,
+          text: 'line roman',
+          romanization: 'roman',
+        ),
+        LyricLine(startTime: Duration.zero, text: 'word roman', words: [word]),
+        LyricLine(
+          startTime: Duration.zero,
+          text: 'separate roman',
+          romanizationWords: [word],
+        ),
+        LyricLine(
+          startTime: const Duration(seconds: -1),
+          text: 'blank',
+          lineDuration: const Duration(seconds: -1),
+          translation: ' \t',
+          romanization: '\n',
+          words: [],
+          romanizationWords: [],
+        ),
+      ];
+      for (var mask = 0; mask < 1 << variants.length; mask++) {
+        final lines = [
+          for (var i = 0; i < variants.length; i++)
+            if (mask & (1 << i) != 0) variants[i],
+        ];
+        final expected = (
+          word: lines.any((line) => line.hasWordByWord),
+          timed: lines.any(
+            (line) =>
+                line.startTime > Duration.zero ||
+                (line.lineDuration ?? Duration.zero) > Duration.zero,
+          ),
+          translation: lines.any(
+            (line) => line.translation?.trim().isNotEmpty == true,
+          ),
+          roman: lines.any(
+            (line) =>
+                line.romanization?.trim().isNotEmpty == true ||
+                line.romanizationWords.isNotEmpty ||
+                (line.words?.any(
+                      (word) => word.romanWord?.trim().isNotEmpty == true,
+                    ) ??
+                    false),
+          ),
+          wordRoman: lines.any(
+            (line) =>
+                line.romanizationWords.isNotEmpty ||
+                (line.words?.any(
+                      (word) => word.romanWord?.trim().isNotEmpty == true,
+                    ) ??
+                    false),
+          ),
+        );
+        expect(lyricSearchFeatures(lines), expected, reason: 'mask=$mask');
+        expect(
+          lyricSearchFeatures(lines.reversed),
+          expected,
+          reason: 'reversed mask=$mask',
+        );
+      }
+    },
+  );
+
+  test('feature scans observe in-place word metadata changes', () {
+    final words = <LyricWord>[];
+    final lines = [
+      LyricLine(startTime: Duration.zero, text: 'line', words: words),
+    ];
+    expect(lyricSearchFeatures(lines).wordRoman, isFalse);
+    words.add(
+      LyricWord(
+        startTime: Duration.zero,
+        duration: Duration.zero,
+        text: 'word',
+        romanWord: 'roman',
+      ),
+    );
+    expect(lyricSearchFeatures(lines).word, isTrue);
+    expect(lyricSearchFeatures(lines).wordRoman, isTrue);
+    expect(lyricSearchFeatures(lines).roman, isTrue);
+    words.clear();
+    expect(lyricSearchFeatures(lines).word, isFalse);
+    expect(lyricSearchFeatures(lines).roman, isFalse);
+  });
+
+  test('feature aggregation visits long plain lyrics only once', () {
+    var visits = 0;
+    final lines = List.generate(
+      10000,
+      (_) => LyricLine(startTime: Duration.zero, text: 'plain'),
+    );
+    final counted = lines.map((line) {
+      visits++;
+      return line;
+    });
+    expect(lyricSearchFeatures(counted), (
+      word: false,
+      timed: false,
+      translation: false,
+      roman: false,
+      wordRoman: false,
+    ));
+    expect(visits, 10000);
+    debugPrint(
+      'lyric badge scans: 10000 line visits; previous five scans require 50000',
+    );
+  });
+
   testWidgets(
     'retirement drops stale results and queued probes without freeing reads',
     (tester) async {

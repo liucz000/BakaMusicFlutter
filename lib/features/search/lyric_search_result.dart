@@ -4,11 +4,42 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../data/lyric/lyric_line.dart';
 import '../../data/model/models.dart';
 import '../../l10n/app_locale.dart';
 import '../../rust/bridge.dart';
 import '../../widgets/music_track_row.dart';
 import '../../widgets/track_artwork.dart';
+
+/// Aggregate the existing display badges without repeatedly walking the same
+/// lines or word romanization. Inspect live data; no metadata cache is retained.
+({bool word, bool timed, bool translation, bool roman, bool wordRoman})
+lyricSearchFeatures(Iterable<LyricLine> lines) {
+  var word = false, timed = false, translation = false;
+  var roman = false, wordRoman = false;
+  for (final line in lines) {
+    word = word || line.hasWordByWord;
+    timed =
+        timed ||
+        line.startTime > Duration.zero ||
+        (line.lineDuration ?? Duration.zero) > Duration.zero;
+    translation = translation || line.translation?.trim().isNotEmpty == true;
+    wordRoman =
+        wordRoman ||
+        line.romanizationWords.isNotEmpty ||
+        (line.words?.any((word) => word.romanWord?.trim().isNotEmpty == true) ??
+            false);
+    roman = roman || wordRoman || line.romanization?.trim().isNotEmpty == true;
+    if (word && timed && translation && roman && wordRoman) break;
+  }
+  return (
+    word: word,
+    timed: timed,
+    translation: translation,
+    roman: roman,
+    wordRoman: wordRoman,
+  );
+}
 
 /// Page-scoped reads. Parsing and result caching stay in Rust.
 class LyricSearchProbes {
@@ -260,38 +291,21 @@ class _LyricSearchResultState extends State<LyricSearchResult> {
                 }
                 final lines = lyric.parsedLines ?? [];
                 if (lines.isEmpty) return badges([_badge('暂无可用歌词')]);
-                final word = lines.any((line) => line.hasWordByWord);
-                final timed = lines.any(
-                  (line) =>
-                      line.startTime > Duration.zero ||
-                      (line.lineDuration ?? Duration.zero) > Duration.zero,
-                );
-                final translation = lines.any(
-                  (line) => line.translation?.trim().isNotEmpty == true,
-                );
-                final roman = lines.any(
-                  (line) =>
-                      line.romanization?.trim().isNotEmpty == true ||
-                      line.romanizationWords.isNotEmpty ||
-                      (line.words?.any(
-                            (word) => word.romanWord?.trim().isNotEmpty == true,
-                          ) ??
-                          false),
-                );
-                final wordRoman = lines.any(
-                  (line) =>
-                      line.romanizationWords.isNotEmpty ||
-                      (line.words?.any(
-                            (word) => word.romanWord?.trim().isNotEmpty == true,
-                          ) ??
-                          false),
-                );
+                final features = lyricSearchFeatures(lines);
                 return badges([
-                  _badge(word ? '逐字' : (timed ? '逐行' : '纯文本'), prominent: true),
-                  _badge(translation ? '翻译' : '无翻译', prominent: translation),
                   _badge(
-                    wordRoman ? '逐字罗马音' : (roman ? '罗马音' : '无罗马音'),
-                    prominent: roman,
+                    features.word ? '逐字' : (features.timed ? '逐行' : '纯文本'),
+                    prominent: true,
+                  ),
+                  _badge(
+                    features.translation ? '翻译' : '无翻译',
+                    prominent: features.translation,
+                  ),
+                  _badge(
+                    features.wordRoman
+                        ? '逐字罗马音'
+                        : (features.roman ? '罗马音' : '无罗马音'),
+                    prominent: features.roman,
                   ),
                 ]);
               },
