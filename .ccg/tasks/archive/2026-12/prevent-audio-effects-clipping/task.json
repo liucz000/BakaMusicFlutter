@@ -1,0 +1,14 @@
+{
+  "id": "prevent-audio-effects-clipping",
+  "title": "Prevent distortion when all audio effects are enabled",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "audio",
+  "currentPhase": "completed",
+  "nextAction": "None",
+  "createdAt": "2026-12-02T05:03:16Z",
+  "branch": "main",
+  "completedAt": "2026-12-02T05:18:28Z",
+  "implementationCommit": "d6f0998040f97146840ff02fbda0a1d480d54e40"
+}
