@@ -1,0 +1,13 @@
+{
+  "risk": "high",
+  "title": "System-first E-AC-3 and JOC native fallback",
+  "id": "add-eac3-joc-decoder",
+  "branch": "main",
+  "complexity": "L",
+  "status": "completed",
+  "domain": "native-audio",
+  "nextAction": "Archived; Apple/device playback-route and listening verification remain separate",
+  "currentPhase": "completed",
+  "createdAt": "2026-12-02T00:55:54.6672342Z",
+  "commit": "b51b703"
+}
