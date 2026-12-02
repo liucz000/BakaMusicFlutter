@@ -1,0 +1,12 @@
+{
+  "id": "embedded-lyrics-settings-design",
+  "title": "评估嵌入歌词内容、顺序和逐字选项并设计设置文案",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "low",
+  "domain": "product-design",
+  "currentPhase": "completed",
+  "nextAction": "设计已交付，待用户决定是否实施",
+  "createdAt": "2026-12-02T00:00:00Z",
+  "branch": "main"
+}
