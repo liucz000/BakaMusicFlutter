@@ -2440,7 +2440,9 @@ class PlayerService {
       ? _desiredPlaying
       : !_needsSelectedSource && handler.player.playing;
   Stream<bool> get playingStream => _playingChanges.stream;
-  Stream<Duration> get positionStream =>
+  // Keep stream identity stable across UI rebuilds. Read the resume override
+  // for each event so restore/stop updates do not require a new subscription.
+  late final Stream<Duration> positionStream =
       handler.player.positionStream.map((value) => _resumePositionMs ?? value);
   Stream<Duration?> get durationStream => handler.player.durationStream;
   Duration get position => _resumePositionMs ?? handler.player.position;
