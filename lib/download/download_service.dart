@@ -229,6 +229,17 @@ class DownloadTask {
   double get progress =>
       totalBytes <= 0 ? 0 : (receivedBytes / totalBytes).clamp(0.0, 1.0);
 
+  /// Same resource identity as admission; audio quality is not part of the key.
+  bool matchesResource(
+    Track candidate, {
+    String kind = 'audio',
+    String? quality,
+  }) =>
+      track.providerId == candidate.providerId &&
+      normalizeEntityId(track.id) == normalizeEntityId(candidate.id) &&
+      (isVideo ? 'video' : 'audio') == kind &&
+      (!isVideo || requestedQuality == quality);
+
   bool get canRetry =>
       filePath.isNotEmpty &&
       (state == DownloadTaskState.failed ||
@@ -813,28 +824,15 @@ class DownloadService {
     return service;
   }
 
-  String _resourceKey(Track track, {String kind = 'audio', String? quality}) =>
-      jsonEncode([
-        track.providerId,
-        normalizeEntityId(track.id),
-        kind,
-        if (kind == 'video') quality,
-      ]);
-
   DownloadTask? _taskFor(
     Track track, {
     String kind = 'audio',
     String? quality,
   }) {
-    final key = _resourceKey(track, kind: kind, quality: quality);
     for (final task in _tasks.values) {
-      if (_resourceKey(
-            task.track,
-            kind: task.isVideo ? 'video' : 'audio',
-            quality: task.requestedQuality,
-          ) ==
-          key)
+      if (task.matchesResource(track, kind: kind, quality: quality)) {
         return task;
+      }
     }
     return null;
   }
