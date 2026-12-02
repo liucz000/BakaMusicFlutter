@@ -242,75 +242,71 @@ class _CurrentTrackLocatorState extends State<CurrentTrackLocator> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
+    // _currentChanged already owns the subscription and updates this State.
+    final current = widget.currentTrack?.value;
     return widget.currentTrack == null
         ? widget.child
-        : ValueListenableBuilder<Track?>(
-            valueListenable: widget.currentTrack!,
-            builder: (context, current, _) =>
-                NotificationListener<ScrollNotification>(
-                  onNotification: (notification) {
-                    if (notification.depth == 0 &&
-                        notification is ScrollUpdateNotification &&
-                        _index(current) >= 0 &&
-                        !_locating) {
-                      if (!_visible) setState(() => _visible = true);
-                      _scheduleHide();
-                    }
-                    return false;
-                  },
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (widget.highlightCurrentTrack)
-                        CurrentTrackPresentation(
-                          currentTrack: current,
-                          locatedTrack: _locatedTrack,
-                          child: widget.child,
-                        )
-                      else
-                        widget.child,
-                      if (_visible && _index(current) >= 0)
-                        Positioned(
-                          right: 16 + MediaQuery.paddingOf(context).right,
-                          bottom:
-                              widget.bottom +
-                              MediaQuery.paddingOf(context).bottom,
-                          child: MouseRegion(
-                            onEnter: (_) {
-                              _hovered = true;
-                              _hideTimer?.cancel();
-                            },
-                            onExit: (_) {
-                              _hovered = false;
-                              _scheduleHide();
-                            },
-                            child: Focus(
-                              onFocusChange: (focused) {
-                                _focused = focused;
-                                _scheduleHide();
-                              },
-                              child: IconButton.filledTonal(
-                                tooltip: tr("定位当前播放歌曲"),
-                                onPressed: _locating ? null : _locate,
-                                style:
-                                    (widget.buttonStyle ?? const ButtonStyle())
-                                        .merge(
-                                          IconButton.styleFrom(
-                                            minimumSize: const Size(48, 48),
-                                            elevation: 3,
-                                            shadowColor: Theme.of(context)
-                                                .colorScheme
-                                                .shadow,
-                                          ),
-                                        ),
-                                icon: const Icon(Icons.my_location_rounded),
+        : NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              if (notification.depth == 0 &&
+                  notification is ScrollUpdateNotification &&
+                  _index(current) >= 0 &&
+                  !_locating) {
+                if (!_visible) setState(() => _visible = true);
+                _scheduleHide();
+              }
+              return false;
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (widget.highlightCurrentTrack)
+                  CurrentTrackPresentation(
+                    currentTrack: current,
+                    locatedTrack: _locatedTrack,
+                    child: widget.child,
+                  )
+                else
+                  widget.child,
+                if (_visible && _index(current) >= 0)
+                  Positioned(
+                    right: 16 + MediaQuery.paddingOf(context).right,
+                    bottom:
+                        widget.bottom + MediaQuery.paddingOf(context).bottom,
+                    child: MouseRegion(
+                      onEnter: (_) {
+                        _hovered = true;
+                        _hideTimer?.cancel();
+                      },
+                      onExit: (_) {
+                        _hovered = false;
+                        _scheduleHide();
+                      },
+                      child: Focus(
+                        onFocusChange: (focused) {
+                          _focused = focused;
+                          _scheduleHide();
+                        },
+                        child: IconButton.filledTonal(
+                          tooltip: tr("定位当前播放歌曲"),
+                          onPressed: _locating ? null : _locate,
+                          style: (widget.buttonStyle ?? const ButtonStyle())
+                              .merge(
+                                IconButton.styleFrom(
+                                  minimumSize: const Size(48, 48),
+                                  elevation: 3,
+                                  shadowColor: Theme.of(context)
+                                      .colorScheme
+                                      .shadow,
+                                ),
                               ),
-                            ),
-                          ),
+                          icon: const Icon(Icons.my_location_rounded),
                         ),
-                    ],
+                      ),
+                    ),
                   ),
-                ),
+              ],
+            ),
           );
   }
 }

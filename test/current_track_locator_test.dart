@@ -4,6 +4,7 @@ import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/collections/collection_page.dart';
 import 'package:baka_music/widgets/current_track_locator.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scroll_to_index/scroll_to_index.dart';
 
@@ -28,6 +29,23 @@ class _CountingTracks extends ListBase<Track> {
   }
 }
 
+class _CountingCurrent extends ValueNotifier<Track?> {
+  _CountingCurrent(super.value);
+  int listeners = 0;
+
+  @override
+  void addListener(VoidCallback listener) {
+    listeners++;
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    listeners--;
+    super.removeListener(listener);
+  }
+}
+
 void main() {
   final current = ValueNotifier<Track?>(null);
   final tracks = List.generate(
@@ -35,6 +53,73 @@ void main() {
     (i) => Track(providerId: 'test', id: i, title: 'Song $i'),
   );
   final button = find.byTooltip('定位当前播放歌曲');
+
+  testWidgets(
+    'locator owns one current listener and transfers it on replacement',
+    (tester) async {
+      final first = _CountingCurrent(tracks.first);
+      final second = _CountingCurrent(tracks.last);
+      final scroll = AutoScrollController();
+      addTearDown(first.dispose);
+      addTearDown(second.dispose);
+      addTearDown(scroll.dispose);
+      Future<void> show(ValueListenable<Track?>? value) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: CurrentTrackLocator(
+              controller: scroll,
+              tracks: tracks,
+              currentTrack: value,
+              highlightCurrentTrack: true,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        );
+      }
+
+      await show(first);
+      expect(first.listeners, 1);
+      first.value = tracks[10];
+      await tester.pump();
+      expect(
+        tester
+            .widget<CurrentTrackPresentation>(
+              find.byType(CurrentTrackPresentation),
+            )
+            .isCurrent(tracks[10]),
+        isTrue,
+      );
+      await show(second);
+      expect(first.listeners, 0);
+      expect(second.listeners, 1);
+      expect(
+        tester
+            .widget<CurrentTrackPresentation>(
+              find.byType(CurrentTrackPresentation),
+            )
+            .isCurrent(tracks.last),
+        isTrue,
+      );
+      second.value = null;
+      await tester.pump();
+      expect(
+        tester
+            .widget<CurrentTrackPresentation>(
+              find.byType(CurrentTrackPresentation),
+            )
+            .currentTrack,
+        isNull,
+      );
+      await show(null);
+      expect(second.listeners, 0);
+      expect(find.byType(CurrentTrackPresentation), findsNothing);
+      await show(first);
+      expect(first.listeners, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(first.listeners, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   tearDown(() => current.value = null);
 
