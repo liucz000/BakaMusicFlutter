@@ -15,6 +15,10 @@ use std::{
 
 const BYTE_BUDGET: usize = 8 * 1024 * 1024;
 const OP_BUDGET: usize = 16_384;
+// Some real-world MP3 covers are larger than the old 4096px gate while still
+// remaining within the shared artwork byte and decode budgets.
+const MAX_ARTWORK_DIMENSION: u32 = 8192;
+const MAX_ARTWORK_ALLOC: u64 = 64 * 1024 * 1024;
 /// One bounded tag read supplies both lyrics and artist context for vocal rules.
 pub(super) fn embedded_lyrics(path: &Path) -> (Vec<String>, Option<String>) {
     baka_original_io::with_read(path, |actual| Ok(embedded_lyrics_file(File::open(actual))))
@@ -489,9 +493,9 @@ fn cache_artwork(bytes: &[u8], cache: &Path) -> Option<String> {
     };
     let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
     let mut limits = Limits::default();
-    limits.max_image_width = Some(4096);
-    limits.max_image_height = Some(4096);
-    limits.max_alloc = Some(64 * 1024 * 1024);
+    limits.max_image_width = Some(MAX_ARTWORK_DIMENSION);
+    limits.max_image_height = Some(MAX_ARTWORK_DIMENSION);
+    limits.max_alloc = Some(MAX_ARTWORK_ALLOC);
     reader.limits(limits);
     reader.decode().ok()?;
     std::fs::create_dir_all(cache).ok()?;
@@ -909,6 +913,22 @@ mod tests {
         );
         assert!(existing.is_file());
     }
+    #[test]
+    fn large_valid_cover_dimensions_are_accepted() {
+        use image::{ExtendedColorType, codecs::jpeg::JpegEncoder};
+
+        let width = 4481;
+        let height = 3496;
+        let pixels = vec![128_u8; width as usize * height as usize * 3];
+        let mut encoded = Vec::new();
+        JpegEncoder::new_with_quality(&mut encoded, 85)
+            .encode(&pixels, width, height, ExtendedColorType::Rgb8)
+            .unwrap();
+
+        let temp = tempfile::tempdir().unwrap();
+        assert!(cache_artwork(&encoded, temp.path()).is_some());
+    }
+
     #[test]
     fn artwork_rejects_invalid_and_oversized_images() {
         let temp = tempfile::tempdir().unwrap();

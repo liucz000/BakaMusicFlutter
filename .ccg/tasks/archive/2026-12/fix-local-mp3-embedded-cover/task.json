@@ -1,0 +1,12 @@
+{
+  "id": "fix-local-mp3-embedded-cover",
+  "title": "修复本地 MP3 内嵌封面识别并验证 Android 真机",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "native",
+  "currentPhase": "completed",
+  "nextAction": "已修复、真机验证并归档",
+  "createdAt": "2026-12-02T09:49:02.7480842Z",
+  "branch": "main"
+}
