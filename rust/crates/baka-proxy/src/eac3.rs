@@ -48,6 +48,8 @@ pub struct Eac3Reader {
     position: u64,
     decoded_frames: u64,
     packet_frames: u64,
+    coded_frames: u64,
+    edit_start: u64,
     trim: u64,
     finished: bool,
     verified_end: bool,
@@ -97,13 +99,9 @@ impl Eac3Reader {
         {
             return Err(invalid("Unsupported E-AC-3 time base"));
         }
-        for duration in edits.durations {
-            if u128::from(duration) * u128::from(rate)
-                != u128::from(frames) * u128::from(edits.timescale)
-            {
-                return Err(invalid("E-AC-3 MP4 timeline edits are unsupported"));
-            }
-        }
+        edits.validate_duration(rate, frames)?;
+        let edit_start = edits.media_start;
+        let presentation_frames = frames - edit_start;
         let track_id = track.id;
         let mut reader = Self {
             format,
@@ -113,7 +111,7 @@ impl Eac3Reader {
             metadata: Eac3Metadata {
                 sample_rate: rate,
                 channels: 0,
-                sample_frames: frames,
+                sample_frames: presentation_frames,
                 speakers: vec![],
                 channel_mask: 0,
                 is_joc: config.joc,
@@ -126,6 +124,8 @@ impl Eac3Reader {
             position: 0,
             decoded_frames: 0,
             packet_frames: 0,
+            coded_frames: frames,
+            edit_start,
             trim: 0,
             finished: false,
             verified_end: false,
@@ -178,7 +178,7 @@ impl Eac3Reader {
         // Base synthesis overlap is part of the ordinary codec PCM timeline.
         // The QMF timeline already aligns reconstruction. Only the linked-gain
         // output delay (and matching EOS tail) is trimmed, never causal609.
-        self.trim = info.presentation_trim_samples as u64;
+        self.trim = self.edit_start + info.presentation_trim_samples as u64;
         Ok(())
     }
 
@@ -206,7 +206,7 @@ impl Eac3Reader {
                 .checked_sub(1)
                 .ok_or_else(|| invalid("E-AC-3 decode progress exceeds packet bound"))?;
             let Some(packet) = self.format.next_packet().map_err(io::Error::other)? else {
-                if self.packet_frames != self.metadata.sample_frames {
+                if self.packet_frames != self.coded_frames {
                     return Err(io::Error::new(
                         io::ErrorKind::UnexpectedEof,
                         "E-AC-3 ended before declared duration",
@@ -235,7 +235,7 @@ impl Eac3Reader {
             self.packet_frames = self
                 .packet_frames
                 .checked_add(duration)
-                .filter(|n| *n <= self.metadata.sample_frames)
+                .filter(|n| *n <= self.coded_frames)
                 .ok_or_else(|| invalid("E-AC-3 packet exceeds declared duration"))?;
             self.decoder
                 .push_bytes(&packet.data)
@@ -475,6 +475,35 @@ fn probe_source(mut source: SharedSource) -> io::Result<Box<dyn FormatReader>> {
 struct Edits {
     timescale: u32,
     durations: Vec<u64>,
+    media_start: u64,
+}
+impl Edits {
+    fn validate_duration(&self, rate: u32, frames: u64) -> io::Result<()> {
+        if self.durations.is_empty() {
+            return Ok(());
+        }
+        if self.timescale == 0 || rate == 0 || frames == 0 || self.media_start >= frames {
+            return Err(invalid("Invalid MP4 edit timescale or sample count"));
+        }
+        if self.durations.len() != 1 {
+            return Err(invalid("Multiple MP4 edits are unsupported"));
+        }
+        let frames = frames - self.media_start;
+        for &duration in &self.durations {
+            if duration == 0 {
+                return Err(invalid("Invalid MP4 edit duration"));
+            }
+            // Edit durations use the coarser movie clock. Admit nearest-tick
+            // rounding (including exact half ticks), preserving the audio's
+            // precise sample count rather than trimming or extending its PCM.
+            let movie = u128::from(duration) * u128::from(rate);
+            let audio = u128::from(frames) * u128::from(self.timescale);
+            if movie.abs_diff(audio) * 2 > u128::from(rate) {
+                return Err(invalid("E-AC-3 MP4 timeline edits are unsupported"));
+            }
+        }
+        Ok(())
+    }
 }
 fn inspect_edits(source: &mut SharedSource) -> io::Result<Edits> {
     let length = source
@@ -551,11 +580,17 @@ fn inspect_edits(source: &mut SharedSource) -> io::Result<Edits> {
                     {
                         return Err(invalid("Unsupported MP4 edit list"));
                     }
-                    let identity = match (version, length) {
-                        (0, 20) => edit[12..16] == [0; 4] && edit[16..20] == [0, 1, 0, 0],
-                        (1, 28) => edit[16..24] == [0; 8] && edit[24..28] == [0, 1, 0, 0],
-                        _ => false,
+                    let media_start = match (version, length) {
+                        (0, 20) if edit[16..20] == [0, 1, 0, 0] => {
+                            i64::from(i32::from_be_bytes(edit[12..16].try_into().unwrap()))
+                        }
+                        (1, 28) if edit[24..28] == [0, 1, 0, 0] => {
+                            i64::from_be_bytes(edit[16..24].try_into().unwrap())
+                        }
+                        _ => return Err(invalid("E-AC-3 MP4 timeline edits are unsupported")),
                     };
+                    let media_start = u64::try_from(media_start)
+                        .map_err(|_| invalid("E-AC-3 MP4 gap edits are unsupported"))?;
                     let duration = if version == 0 {
                         u64::from(u32::from_be_bytes(edit[8..12].try_into().unwrap()))
                     } else {
@@ -564,10 +599,11 @@ fn inspect_edits(source: &mut SharedSource) -> io::Result<Edits> {
                     if duration == 0 {
                         return Err(invalid("Invalid MP4 edit duration"));
                     }
-                    edits.durations.push(duration);
-                    if !identity {
-                        return Err(invalid("E-AC-3 MP4 timeline edits are unsupported"));
+                    if !edits.durations.is_empty() {
+                        return Err(invalid("Multiple MP4 edits are unsupported"));
                     }
+                    edits.media_start = media_start;
+                    edits.durations.push(duration);
                 }
                 _ => {}
             }

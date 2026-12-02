@@ -1,0 +1,12 @@
+{
+  "id": "verify-eac3-forced-device",
+  "title": "Validate forced E-AC-3 Rust fallback on device",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "native-audio",
+  "currentPhase": "completed",
+  "nextAction": "Archived after the forced fallback fix and system-first package restoration",
+  "createdAt": "2026-12-02",
+  "branch": "main"
+}

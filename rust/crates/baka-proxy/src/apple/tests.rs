@@ -147,6 +147,10 @@ struct Fixture {
     init: u64,
 }
 fn fixture(name: &str, group: usize) -> Fixture {
+    fixture_with_edit_offset(name, group, 0)
+}
+
+fn fixture_with_edit_offset(name: &str, group: usize, edit_offset: i32) -> Fixture {
     let bytes = std::fs::read(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/alac")
@@ -191,6 +195,39 @@ fn fixture(name: &str, group: usize) -> Fixture {
         })
         .collect::<Vec<_>>();
     let mut media = encrypted_init(&bytes);
+    if name == "tone-eac3.m4a" {
+        // Real fragmented E-AC-3 initialization has an unknown-duration edit.
+        // Keep its media offset and materialize the remaining duration.
+        let root = b(&media, b"moov");
+        let trak = b(root.body, b"trak");
+        let edit = full(
+            b"elst",
+            0,
+            [1u32, 0, edit_offset as u32, 0x10000]
+                .into_iter()
+                .flat_map(u32::to_be_bytes)
+                .collect(),
+        );
+        let track = mp4::atom(
+            b"trak",
+            [trak.body.to_vec(), mp4::atom(b"edts", edit)].concat(),
+        );
+        let moov = mp4::atom(
+            b"moov",
+            mp4::boxes(root.body)
+                .unwrap()
+                .into_iter()
+                .flat_map(|part| {
+                    if part.kind == b"trak" {
+                        track.clone()
+                    } else {
+                        part.bytes.to_vec()
+                    }
+                })
+                .collect::<Vec<_>>(),
+        );
+        media = [b(&media, b"ftyp").bytes.to_vec(), moov].concat();
+    }
     let init = media.len() as u64;
     let mut tick = 0;
     let mut ranges = vec![];
@@ -637,7 +674,9 @@ async fn apple_eac3_prefers_system_with_native_fallback_ranges_and_revocation() 
         crate::eac3::Eac3Reader::open_media(Box::new(Cursor::new(original))).unwrap();
     let mut expected = vec![0; reference.len() as usize];
     assert_eq!(reference.read_at(0, &mut expected).unwrap(), expected.len());
-    let server = server(fixture("tone-eac3.m4a", 4)).await;
+    let channels = reference.metadata().channels as usize;
+    let edit_offset_bytes = 2048 * channels * 4;
+    let server = server(fixture_with_edit_offset("tone-eac3.m4a", 4, 2048)).await;
     let proxy = MediaProxy::start().await.unwrap();
     let provider = provider(&server);
     let guard = guard();
@@ -677,9 +716,10 @@ async fn apple_eac3_prefers_system_with_native_fallback_ranges_and_revocation() 
         .bytes()
         .await
         .unwrap();
-    assert_eq!(actual.as_ref(), expected);
-    for start in [0, 67, 71, 9219, expected.len() - 1, 103] {
-        let end = (start + 117).min(expected.len() - 1);
+    assert_eq!(actual.len(), expected.len() - edit_offset_bytes);
+    assert_eq!(&actual[68..], &expected[68 + edit_offset_bytes..]);
+    for start in [0, 67, 71, 9219, actual.len() - 1, 103] {
+        let end = (start + 117).min(actual.len() - 1);
         let response = client
             .get(url)
             .header("Range", format!("bytes={start}-{end}"))
@@ -689,7 +729,7 @@ async fn apple_eac3_prefers_system_with_native_fallback_ranges_and_revocation() 
         assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
         assert_eq!(
             response.bytes().await.unwrap().as_ref(),
-            &expected[start..=end]
+            &actual[start..=end]
         );
     }
     provider.active.store(false, Ordering::SeqCst);

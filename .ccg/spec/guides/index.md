@@ -364,3 +364,8 @@ failures and stale requests do not authorize a second playback attempt.
 Separate causal codec delay from additional renderer presentation delay. Validate
 container EOF length and unaligned replayed ranges against the core PCM rather
 than trimming the entire reported processing latency.
+
+Fragmented MP4 initialization can carry a rate-1 edit with unknown duration and
+a positive media start that marks coded priming. Once flattening establishes the
+sample timeline, materialize only the remaining edit duration; the decoder must
+omit the priming samples and accept only nearest-movie-tick duration rounding.

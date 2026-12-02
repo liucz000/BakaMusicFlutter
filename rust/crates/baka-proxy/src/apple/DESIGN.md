@@ -30,7 +30,10 @@ system decoding. Ordinary programmes preserve channel locations; supported JOC
 programmes reconstruct 7.1.4 speaker feeds. Nonsequential ranges replay from the
 beginning to preserve inherited metadata and overlap, so seek work grows with
 the target time. No full-track PCM cache is created. Container edit lists must
-be identity mappings; shifted or shortened edits fail explicitly. Downloads
+use one rate-1 entry; a leading media priming interval is preserved and the edit
+duration must match the remaining PCM to the nearest movie tick. Flattened
+fragmented sources materialize zero-duration edits while preserving that offset.
+Other timeline edits fail explicitly. Downloads
 retain clear encoded MP4 with the original codec rather than generating PCM.
 Workers and channels are bounded; dropped consumers cancel pending virtual reads.
 Workspace revocation cancels bodies through existing admission guards. Removing

@@ -768,7 +768,16 @@ async fn serve(
     };
     let session = match eac3_source::materialize(shared.clone(), session).await {
         Ok(session) => session,
-        Err(_) => return (StatusCode::BAD_GATEWAY, "E-AC-3 source unavailable").into_response(),
+        Err(error) => {
+            baka_logging::record(
+                "ERROR",
+                "playback",
+                "Eac3Fallback",
+                "Native fallback preparation failed",
+                &error,
+            );
+            return (StatusCode::BAD_GATEWAY, "E-AC-3 source unavailable").into_response();
+        }
     };
     let range = headers.get("range");
     let parsed = if range.is_some_and(|v| v.to_str().is_err()) {

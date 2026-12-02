@@ -120,13 +120,21 @@ fn edit_lists_cannot_silently_change_the_pcm_timeline() {
     let atom = |name: &[u8], data: &[u8]| {
         [(data.len() as u32 + 8).to_be_bytes().as_slice(), name, data].concat()
     };
+    let mut movie_header = [0u8; 24];
+    movie_header[12..16].copy_from_slice(&1000u32.to_be_bytes());
     let input = atom(
         b"moov",
-        &atom(b"trak", &atom(b"edts", &atom(b"elst", &payload))),
+        &[
+            atom(b"mvhd", &movie_header),
+            atom(b"trak", &atom(b"edts", &atom(b"elst", &payload))),
+        ]
+        .concat(),
     );
     let mut source = SharedSource(Arc::new(Mutex::new(Box::new(Cursor::new(input)))));
+    let edits = inspect_edits(&mut source).unwrap();
     assert!(
-        inspect_edits(&mut source)
+        edits
+            .validate_duration(48000, 48000)
             .unwrap_err()
             .to_string()
             .contains("timeline edits")
@@ -258,5 +266,70 @@ fn synthetic_joc_mp4_preserves_layout_trim_tail_and_replay() {
             &range[..count],
             &wav[offset..(offset + size).min(wav.len())]
         );
+    }
+}
+
+#[test]
+fn identity_edit_duration_admits_only_nearest_movie_tick_rounding() {
+    let edits = |scale, duration| Edits {
+        timescale: scale,
+        durations: vec![duration],
+        media_start: 0,
+    };
+    // 48 kHz audio whose exact duration lies half way between 1 ms ticks.
+    // Rounding either way is valid, without modifying the 4824 PCM frames.
+    assert!(edits(1000, 100).validate_duration(48000, 4824).is_ok());
+    assert!(edits(1000, 101).validate_duration(48000, 4824).is_ok());
+    assert!(edits(1000, 99).validate_duration(48000, 4824).is_err());
+    assert!(edits(1000, 102).validate_duration(48000, 4824).is_err());
+    // One additional PCM sample crosses the half-tick boundary.
+    assert!(edits(1000, 100).validate_duration(48000, 4825).is_err());
+    assert!(edits(1000, 101).validate_duration(48000, 4823).is_err());
+    assert!(edits(48000, 4824).validate_duration(48000, 4824).is_ok());
+    assert!(edits(48000, 4823).validate_duration(48000, 4824).is_err());
+    assert!(edits(0, 100).validate_duration(48000, 4824).is_err());
+    assert!(edits(1000, 0).validate_duration(48000, 4824).is_err());
+    assert!(edits(1000, 100).validate_duration(0, 4824).is_err());
+}
+
+#[test]
+fn rounded_identity_edit_preserves_exact_pcm_and_rejects_shortening() {
+    fn with_edit(duration: u32) -> Vec<u8> {
+        let mut source = SOURCE.to_vec();
+        let locate =
+            |bytes: &[u8], name: &[u8]| bytes.windows(4).position(|v| v == name).unwrap() - 4;
+        let movie = locate(&source, b"moov");
+        let track = locate(&source, b"trak");
+        let header = locate(&source, b"mvhd");
+        source[header + 20..header + 24].copy_from_slice(&1001u32.to_be_bytes());
+        let track_size = u32::from_be_bytes(source[track..track + 4].try_into().unwrap());
+        let movie_size = u32::from_be_bytes(source[movie..movie + 4].try_into().unwrap());
+        let mut edit = vec![];
+        edit.extend_from_slice(&36u32.to_be_bytes());
+        edit.extend_from_slice(b"edts");
+        edit.extend_from_slice(&28u32.to_be_bytes());
+        edit.extend_from_slice(b"elst");
+        edit.extend_from_slice(&0u32.to_be_bytes());
+        edit.extend_from_slice(&1u32.to_be_bytes());
+        edit.extend_from_slice(&duration.to_be_bytes());
+        edit.extend_from_slice(&0u32.to_be_bytes());
+        edit.extend_from_slice(&[0, 1, 0, 0]);
+        source.splice(
+            track + track_size as usize..track + track_size as usize,
+            edit,
+        );
+        source[track..track + 4].copy_from_slice(&(track_size + 36).to_be_bytes());
+        source[movie..movie + 4].copy_from_slice(&(movie_size + 36).to_be_bytes());
+        source
+    }
+    // 4608 audio samples = 96.096 ticks at movie scale1001, rounded to96.
+    let expected = decode();
+    let mut reader = Eac3Reader::open_media(Box::new(Cursor::new(with_edit(96)))).unwrap();
+    assert_eq!(reader.metadata().sample_frames, 4608);
+    let mut actual = vec![0; reader.len() as usize];
+    reader.read_at(0, &mut actual).unwrap();
+    assert_eq!(actual, expected);
+    for duration in [0, 95, 97] {
+        assert!(Eac3Reader::open_media(Box::new(Cursor::new(with_edit(duration)))).is_err());
     }
 }
