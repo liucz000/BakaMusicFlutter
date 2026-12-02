@@ -1,0 +1,12 @@
+{
+  "title": "Reuse compiled native duet lyric pattern",
+  "risk": "medium",
+  "currentPhase": "completed",
+  "status": "completed",
+  "id": "reuse-native-duet-pattern",
+  "domain": "native",
+  "complexity": "S",
+  "branch": "main",
+  "nextAction": "Archived",
+  "createdAt": "2026-12-02T14:01:12.3407504Z"
+}
