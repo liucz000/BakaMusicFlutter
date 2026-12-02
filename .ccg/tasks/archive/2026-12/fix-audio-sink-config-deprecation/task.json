@@ -1,0 +1,1 @@
+{"id":"fix-audio-sink-config-deprecation","title":"消除音效音频输出配置的过时接口警告","status":"completed","complexity":"S","risk":"low","domain":"android","currentPhase":"completed","nextAction":"已归档","createdAt":"2026-12-02T00:00:00Z","commit":"4f98437"}
