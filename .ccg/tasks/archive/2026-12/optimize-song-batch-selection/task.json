@@ -1,0 +1,12 @@
+{
+  "risk": "medium",
+  "complexity": "M",
+  "branch": "main",
+  "title": "Index frozen song batch selections without changing gestures or identities",
+  "id": "optimize-song-batch-selection",
+  "status": "completed",
+  "createdAt": "2026-12-02T13:36:57.9288677Z",
+  "nextAction": "Archived; continue looking for independent hotspots",
+  "currentPhase": "completed",
+  "domain": "frontend"
+}
