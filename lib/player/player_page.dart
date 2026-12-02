@@ -15,6 +15,7 @@ import '../ui/system_bars.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:just_audio/just_audio.dart' show PositionDiscontinuityReason;
 
 import '../data/lyric/lyric_line.dart';
 import '../lyric/karaoke_text.dart';
@@ -80,7 +81,9 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   static const _actionColor = Colors.white60;
   static const _disabledActionColor = Colors.white38;
 
-  final LyricClock _clock = LyricClock();
+  late final LyricClock _clock = LyricClock(
+    onDiscontinuity: _onLyricTimingChanged,
+  );
   final ValueNotifier<int> _activeLine = ValueNotifier(-1);
   final ValueNotifier<int> _previewLine = ValueNotifier(-1);
   final _controls = ImmersiveControlsController();
@@ -395,6 +398,9 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       speedStream: _player.handler.player.speedStream,
       initialSpeed: _player.handler.player.speed,
       positionStream: _player.positionStream,
+      seekStream: _player.handler.player.positionDiscontinuityStream
+          .where((event) => event.reason == PositionDiscontinuityReason.seek)
+          .map((event) => event.event.updatePosition),
       playingStream: _player.playingStream,
       initialPosition: _player.position,
       initialPlaying: _player.isPlaying,
@@ -1110,8 +1116,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   );
 
   void _seekFromProgress(Duration position) {
-    _needsLyricTimelineSeek = true;
-    _interludeRestartRequested = true;
+    _onLyricTimingChanged();
     unawaited(
       _player.handler.seek(position).then((_) {
         if (!mounted) return;
@@ -1120,6 +1125,20 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
         if (_clock.lyricsVisible) _onLyricTick();
       }),
     );
+  }
+
+  void _onLyricTimingChanged() {
+    if (!mounted) return;
+    _needsLyricTimelineSeek = true;
+    _interludeRestartRequested = true;
+    _lyricSpring.stop();
+    _manualExitTimer?.cancel();
+    _autoScrollRevision++;
+    _measurementCorrection?.cancel();
+    setState(() {
+      _manualMode = false;
+      _lastAutoScrollIndex = -1;
+    });
   }
 
   Widget _playbackControls({bool compact = false}) => Row(

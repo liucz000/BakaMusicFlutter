@@ -40,10 +40,11 @@ Duration extrapolatePosition({
 }
 
 class LyricClock {
-  LyricClock() {
+  LyricClock({this.onDiscontinuity}) {
     position.addListener(_syncLyricPosition);
   }
 
+  final VoidCallback? onDiscontinuity;
   final ValueNotifier<Duration> position = ValueNotifier(Duration.zero);
   final ValueNotifier<Duration> lyricPosition = ValueNotifier(Duration.zero);
   ValueListenable<int>? _offset;
@@ -70,6 +71,19 @@ class LyricClock {
     );
   }
 
+  void _onOffsetChanged() {
+    onDiscontinuity?.call();
+    _syncLyricPosition();
+  }
+
+  void _onSeek(Duration next) {
+    onDiscontinuity?.call();
+    _sampleCorrection = Duration.zero;
+    _lastPlayerPosition = next;
+    _lastSync = DateTime.now();
+    position.value = next;
+  }
+
   Duration audioPositionForLyric(Duration lyricTime) => Duration(
     microseconds: NativeLyricMath.offsetPosition(
       lyricTime.inMicroseconds,
@@ -84,6 +98,7 @@ class LyricClock {
   bool _isPlaying = false;
   Duration _sampleCorrection = Duration.zero;
   StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<Duration>? _seekSub;
   StreamSubscription<bool>? _playingSub;
   StreamSubscription<double>? _speedSub;
   double _speed = 1;
@@ -95,13 +110,15 @@ class LyricClock {
     Duration initialPosition = Duration.zero,
     bool initialPlaying = false,
     Stream<double>? speedStream,
+    Stream<Duration>? seekStream,
     double initialSpeed = 1,
     ValueListenable<int>? offsetMs,
   }) {
-    _offset?.removeListener(_syncLyricPosition);
+    _offset?.removeListener(_onOffsetChanged);
     _offset = offsetMs;
-    _offset?.addListener(_syncLyricPosition);
+    _offset?.addListener(_onOffsetChanged);
     _positionSub?.cancel();
+    _seekSub?.cancel();
     _playingSub?.cancel();
     _speedSub?.cancel();
     _speed = initialSpeed;
@@ -118,6 +135,9 @@ class LyricClock {
     _lastSync = DateTime.now();
     position.value = initialPosition;
     _syncLyricPosition();
+    // Seek events precede periodic samples, including while paused or while
+    // AVPlayer is completing a seek. Small seeks must bypass jitter blending.
+    _seekSub = seekStream?.listen(_onSeek);
     _positionSub = positionStream.listen((p) {
       final now = DateTime.now();
       final delta = position.value - p;
@@ -149,12 +169,13 @@ class LyricClock {
   }
 
   void dispose() {
-    _offset?.removeListener(_syncLyricPosition);
+    _offset?.removeListener(_onOffsetChanged);
     position.removeListener(_syncLyricPosition);
     lyricPosition.dispose();
     _speedSub?.cancel();
     _ticker?.dispose();
     _positionSub?.cancel();
+    _seekSub?.cancel();
     _playingSub?.cancel();
     position.dispose();
   }

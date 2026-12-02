@@ -1,0 +1,13 @@
+{
+  "id": "fix-ios-lyric-seek-offset",
+  "title": "Fix iOS lyric synchronization after seeking and lyric offset changes",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "playback",
+  "currentPhase": "completed",
+  "nextAction": "Verify the committed repair on an affected iPhone; Apple build/device evidence pending",
+  "createdAt": "2026-12-02T10:10:07.0082512Z",
+  "branch": "main",
+  "completedAt": "2026-12-02T10:28:28.3429268Z"
+}
