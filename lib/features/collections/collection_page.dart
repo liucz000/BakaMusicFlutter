@@ -1759,17 +1759,27 @@ class _CollectionViewState extends State<CollectionView> {
                     tooltip: tr('更多操作'),
                     onSelected: _selectAction,
                     items: [
-                      if (landscape) BakaMenuItem('details', tr('详情')),
+                      if (landscape)
+                        BakaMenuItem(
+                          'details',
+                          tr('详情'),
+                          icon: Icons.info_outline_rounded,
+                        ),
                       if (!widget.albumMode && widget.showDownload)
                         BakaMenuItem(
                           'download',
                           tr('批量下载'),
+                          icon: Icons.file_download_outlined,
                           enabled:
                               widget.downloadLoader != null ||
                               widget.tracks.isNotEmpty,
                         ),
                       if (widget.onSave != null)
-                        BakaMenuItem('save', tr('保存到我的歌单')),
+                        BakaMenuItem(
+                          'save',
+                          tr('保存到我的歌单'),
+                          icon: Icons.playlist_add_rounded,
+                        ),
                       BakaMenuItem(
                         'refresh',
                         tr('刷新'),
