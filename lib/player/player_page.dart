@@ -53,13 +53,15 @@ import '../features/audio_effects/audio_effects_sheet.dart';
 import 'scrolling_song_title.dart';
 import '../services/library_service.dart';
 import 'flowing_background.dart';
-import 'player_particles.dart';
+import 'player_visualization.dart';
+import 'player_visualization_settings.dart';
 import 'player_appearance_settings.dart';
 import 'immersive_player_cover.dart';
 import 'immersive_lyrics_header.dart';
 import 'artwork_network.dart';
 import '../features/settings/player_cover_preferences.dart';
 import '../features/settings/player_background_preferences.dart';
+import '../features/settings/player_visualization_preferences.dart';
 import 'lyric_palette.dart';
 import 'lyric_display_settings.dart';
 import 'now_playing_layout.dart';
@@ -92,6 +94,9 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   bool _playerPanelOpen = false;
   Color _particleColor = const Color(0xff392d4b);
   bool _landscapeQueueOpen = false;
+  bool _landscapeArtworkVisible = true;
+  bool get _coverVisualizationVisible =>
+      _landscape ? _landscapeArtworkVisible : !_showLyrics;
   bool get _immersiveCover =>
       PlayerCoverSettings.instance.value == PlayerCoverStyle.immersive;
   bool get _realtimePv =>
@@ -169,6 +174,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                                 PlayerCoverPreferences(embedded: true),
                                 Divider(height: 32),
                                 PlayerBackgroundPreferences(embedded: true),
+                                Divider(height: 32),
+                                PlayerVisualizationPreferences(embedded: true),
                               ],
                             ),
                             options: _lyricDisplay,
@@ -363,6 +370,13 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    unawaited(
+      PlayerVisualizationSettings.instance.initialize().catchError((
+        Object error,
+      ) {
+        debugPrint('Player visualization preference unavailable: $error');
+      }),
+    );
     unawaited(_restoreLyricDisplay());
     PlayerCoverSettings.instance.addListener(_onCoverChanged);
     PlayerControlsSettings.instance.addListener(_syncControlsPolicy);
@@ -690,16 +704,24 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                   ),
                 ),
                 const ColoredBox(color: Color(0x66000000)),
+                _bottomVisualization(),
                 SafeArea(
                   top:
                       !_immersiveCover ||
                       NowPlayingLayout.usesSplit(MediaQuery.of(context)),
                   child: NowPlayingLayout(
+                    onArtworkVisibilityChanged: (visible) {
+                      if (mounted && _landscapeArtworkVisible != visible) {
+                        setState(() => _landscapeArtworkVisible = visible);
+                      }
+                    },
                     immersiveCover: _immersiveCover
-                        ? ImmersivePlayerCover(
-                            artworkUrl: track == null
-                                ? null
-                                : artworkUrlForTrack(track),
+                        ? _withCoverVisualization(
+                            ImmersivePlayerCover(
+                              artworkUrl: track == null
+                                  ? null
+                                  : artworkUrlForTrack(track),
+                            ),
                           )
                         : null,
                     coverPreview:
@@ -923,7 +945,9 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       scale: _landscape || playing.data == true ? 1 : .9,
       duration: const Duration(milliseconds: 500),
       curve: Curves.easeOutCubic,
-      child: TrackArtwork(url: track?.artwork, size: size, radius: 18),
+      child: _withCoverVisualization(
+        TrackArtwork(url: track?.artwork, size: size, radius: 18),
+      ),
     ),
   );
 
@@ -1059,36 +1083,130 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
         },
       );
 
-  Widget _withParticles(Widget child) =>
-      ValueListenableBuilder<PlayerBackgroundStyle>(
-        valueListenable: PlayerAppearanceSettings.instance,
-        child: child,
-        builder: (context, style, child) => LayoutBuilder(
-          builder: (context, bounds) => Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: (bounds.maxWidth * 400 / 750).clamp(80, 168),
-                child: StreamBuilder<bool>(
-                  stream: _player.playingStream,
-                  initialData: _player.isPlaying,
-                  builder: (context, snapshot) => PlayerParticles(
-                    isPlaying:
-                        (snapshot.data ?? false) &&
-                        (_immersiveCover || _controls.visible),
-                    color: _particleColor,
-                    style: style,
-                  ),
-                ),
-              ),
-              child!,
-            ],
+  Widget _visualization(PlayerVisualizationOptions options) =>
+      StreamBuilder<bool>(
+        stream: _player.playingStream,
+        initialData: _player.isPlaying,
+        builder: (context, playing) => StreamBuilder<int?>(
+          stream: _player.handler.player.androidAudioSessionIdStream,
+          initialData: _player.handler.player.androidAudioSessionId,
+          builder: (context, session) => PlayerVisualization(
+            options: options,
+            isPlaying: playing.data ?? false,
+            session: session.data,
+            color: Colors.white,
+            background: PlayerAppearanceSettings.instance.value,
           ),
         ),
       );
+
+  Widget _bottomVisualization() =>
+      ValueListenableBuilder<PlayerVisualizationOptions>(
+        valueListenable: PlayerVisualizationSettings.instance,
+        builder: (context, options, _) {
+          if (options.style == PlayerVisualizationStyle.off ||
+              options.style == PlayerVisualizationStyle.wave ||
+              (options.style == PlayerVisualizationStyle.cover &&
+                  _coverVisualizationVisible)) {
+            return const SizedBox.shrink();
+          }
+          return Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height:
+                MediaQuery.sizeOf(context).height * .25 * options.height / 100,
+            child: _visualization(options),
+          );
+        },
+      );
+
+  Widget _withCoverVisualization(Widget child) =>
+      ValueListenableBuilder<PlayerVisualizationOptions>(
+        valueListenable: PlayerVisualizationSettings.instance,
+        child: child,
+        builder: (context, options, child) => Stack(
+          fit: StackFit.passthrough,
+          children: [
+            child!,
+            if (options.style == PlayerVisualizationStyle.cover &&
+                _coverVisualizationVisible)
+              Positioned.fill(
+                child: LayoutBuilder(
+                  builder: (context, bounds) => Align(
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: bounds.maxWidth,
+                      height: bounds.maxWidth.clamp(0.0, bounds.maxHeight),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(
+                          _immersiveCover ? 0 : 18,
+                        ),
+                        child: _visualization(options),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+
+  Widget _withParticles(
+    Widget child,
+  ) => ValueListenableBuilder<PlayerBackgroundStyle>(
+    valueListenable: PlayerAppearanceSettings.instance,
+    child: child,
+    builder: (context, style, child) =>
+        ValueListenableBuilder<PlayerVisualizationOptions>(
+          valueListenable: PlayerVisualizationSettings.instance,
+          builder: (context, options, _) => LayoutBuilder(
+            builder: (context, bounds) => Stack(
+              clipBehavior: Clip.none,
+              children: [
+                if (options.style == PlayerVisualizationStyle.wave)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height:
+                        (bounds.maxWidth * 400 / 750).clamp(80, 168) *
+                        options.height /
+                        100,
+                    child: StreamBuilder<bool>(
+                      stream: _player.playingStream,
+                      initialData: _player.isPlaying,
+                      builder: (context, snapshot) => TickerMode(
+                        enabled:
+                            (_immersiveCover || _controls.visible) &&
+                            (!_immersiveCover || _landscape || !_showLyrics),
+                        child: StreamBuilder<int?>(
+                          stream: _player
+                              .handler
+                              .player
+                              .androidAudioSessionIdStream,
+                          initialData:
+                              _player.handler.player.androidAudioSessionId,
+                          builder: (context, session) => PlayerVisualization(
+                            options: options,
+                            isPlaying: snapshot.data ?? false,
+                            session: session.data,
+                            color:
+                                options.style == PlayerVisualizationStyle.wave
+                                ? _particleColor
+                                : Colors.white,
+                            background: style,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                child!,
+              ],
+            ),
+          ),
+        ),
+  );
 
   Widget _transport({bool compact = false}) => _withParticles(
     Column(

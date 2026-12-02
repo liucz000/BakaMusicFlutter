@@ -424,3 +424,7 @@ constraints, and keep scale/fade children cached. Regress build and layout count
 separately: compact control width changes legitimately relayout compact text.
 Fence outgoing layers from pointer input, focus and semantics; retire them when
 all transition clocks finish, and snap every clock when reduced motion changes.
+
+## Playback visualization ownership
+
+Serialize EventChannel cancellation across changing artwork/control surfaces; per-widget cancellation alone cannot prevent an old owner from cancelling a successor. Stop capture on pause and retire display-only release motion when hidden, even when its capture key is already null. Native borrowed buffers mutate in place, so paint invalidation cannot rely on list identity. Preserve physical-pixel motion coefficients through explicit device-pixel-ratio conversion.

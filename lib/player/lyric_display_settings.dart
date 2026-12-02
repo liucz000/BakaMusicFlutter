@@ -178,6 +178,7 @@ class LyricDisplayPanel extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   Slider(
+                    key: const ValueKey('lyric-font-size'),
                     value: options.fontSize,
                     min: LyricDisplayOptions.minFontSize,
                     max: LyricDisplayOptions.maxFontSize,

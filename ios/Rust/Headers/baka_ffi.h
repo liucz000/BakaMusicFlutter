@@ -70,6 +70,10 @@ char * baka_restore_plugins(BakaEngine * engine, const char * plugins_json);
 char * baka_search_text(const char * input);
 int64_t baka_sleep_timer(int32_t minutes);
 void baka_string_free(char * s);
+void baka_visualization_free(uint8_t * handle);
+uint8_t * baka_visualization_new(void);
+void baka_visualization_reset(uint8_t * handle);
+int32_t baka_visualization_update(uint8_t * handle, const uint8_t * fft, size_t fft_len, int32_t rate, uint32_t style, double seconds, double width, double height, bool playing, bool capture, double * output, size_t output_len);
 char * baka_wallpaper(const char * input);
 char * baka_write_download_tags(const char * json);
 

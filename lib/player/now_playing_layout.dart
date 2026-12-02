@@ -29,6 +29,7 @@ class NowPlayingLayout extends StatefulWidget {
     this.controlsVisible = true,
     this.onPageChanged,
     this.onLyricsVisibilityChanged,
+    this.onArtworkVisibilityChanged,
     this.immersiveCover,
     this.coverPreview,
     this.landscapeDetailsBuilder,
@@ -60,6 +61,7 @@ class NowPlayingLayout extends StatefulWidget {
   /// Presentation visibility, not page selection: any exposed lyric pixels
   /// keep animating, including both directions of a partially completed swipe.
   final ValueChanged<bool>? onLyricsVisibilityChanged;
+  final ValueChanged<bool>? onArtworkVisibilityChanged;
 
   // 240 dp controls + 16 dp gap + 272 dp lyrics + 32 dp gutters.
   static const splitMinWidth = 560.0;
@@ -401,6 +403,8 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
             child: PageView(
               key: const PageStorageKey('landscape-artwork-pages'),
               controller: _artworkPages,
+              onPageChanged: (page) =>
+                  widget.onArtworkVisibilityChanged?.call(page == 0),
               allowImplicitScrolling: true,
               children: [
                 _RetainedPage(
@@ -455,6 +459,13 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
           availableWidth: bounds.maxWidth,
         );
         _wide = wide;
+        if (wide && widget.onArtworkVisibilityChanged != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || !_wide || !_artworkPages.hasClients) return;
+            final page = _artworkPages.page ?? 0;
+            widget.onArtworkVisibilityChanged?.call(page < .5);
+          });
+        }
         final needsScroll =
             bounds.maxHeight <
                 (widget.immersiveCover != null && !wide ? 680 : 460) ||

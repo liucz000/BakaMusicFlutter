@@ -2254,7 +2254,7 @@ lyrics:{get:async({entity:track})=>({rawLrc:track.lyric??Array.from({length:60},
       expect(find.text('歌词显示'), findsOneWidget);
       expect(find.text('显示歌词'), findsNothing);
       expect(find.byIcon(Icons.lyrics_outlined), findsNothing);
-      final fontSize = find.byType(Slider).last;
+      final fontSize = find.byKey(const ValueKey('lyric-font-size'));
       tester.widget<Slider>(fontSize).onChanged!(32);
       await tester.pump();
       expect(find.text('32'), findsOneWidget);

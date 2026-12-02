@@ -108,6 +108,7 @@ mod sleep_timer;
 mod upgrade_notice;
 mod video_download;
 mod video_request;
+mod visualization;
 mod wallpaper;
 mod webdav;
 

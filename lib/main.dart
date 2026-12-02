@@ -10,6 +10,7 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
+import 'services/player_visualization_capture.dart';
 
 import 'player/player_appearance_settings.dart';
 
@@ -63,6 +64,7 @@ Future<void> main() async {
   // Flutter 绑定先就位，assets/通道才可用。
   WidgetsFlutterBinding.ensureInitialized();
   installAppLogHooks();
+  PlayerVisualizationCapture.registerLicense();
   try {
     // Restore branding before the first Flutter frame, avoiding a flash of the
     // bundled logo followed by the custom image. These reads and inbox setup

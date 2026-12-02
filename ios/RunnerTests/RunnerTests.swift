@@ -406,6 +406,10 @@ class RunnerTests: XCTestCase {
     "baka_search_text",
     "baka_sleep_timer",
     "baka_string_free",
+    "baka_visualization_free",
+    "baka_visualization_new",
+    "baka_visualization_reset",
+    "baka_visualization_update",
     "baka_wallpaper",
     "baka_write_download_tags",
   ]

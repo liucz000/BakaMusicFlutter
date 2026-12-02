@@ -81,8 +81,9 @@ Third-party components retain their own licenses; see [License](#license).
 ### Make listening feel personal
 
 - Light and dark themes, configurable wallpaper, and custom in-app branding.
-- An artwork-tinted perspective wave behind the player controls, with a shared
-  motion pattern across background styles and reduced-motion support.
+- Choose or turn off music visualization in Player appearance. Keep the decorative
+  perspective wave, or choose an Android audio-reactive spectrum with adjustable
+  height, color, blur and opacity. Audio-reactive styles require audio permission.
 - Playback quality preferences, queue controls, sleep timer and background
   playback with system media controls.
 - Open Audio effects from the player or its song menu for playback speed.
