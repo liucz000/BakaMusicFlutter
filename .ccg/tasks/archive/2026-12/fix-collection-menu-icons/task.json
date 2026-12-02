@@ -1,0 +1,12 @@
+{
+  "nextAction": "Archived; no new spec convention needed",
+  "createdAt": "2026-12-02T09:01:19.6246716Z",
+  "title": "Complete shared collection overflow icons",
+  "currentPhase": "completed",
+  "branch": "main",
+  "complexity": "M",
+  "status": "completed",
+  "id": "fix-collection-menu-icons",
+  "domain": "frontend",
+  "risk": "medium"
+}
