@@ -135,6 +135,7 @@ pub(super) struct Session {
     reference_energy: f64,
     gain: f64,
     compressor: f64,
+    limiter_gain: f64,
     transition: f64,
     previous: Vec<f64>,
 }
@@ -177,6 +178,7 @@ impl Session {
             reference_energy: 0.,
             gain: 1.,
             compressor: 1.,
+            limiter_gain: 1.,
             transition: 1.,
             previous: vec![0.; channels],
         };
@@ -222,6 +224,7 @@ impl Session {
             self.transition = 0.;
         }
         if !p.enabled() {
+            self.limiter_gain = 1.;
             if let Some(last) = samples.chunks_exact(self.channels).last() {
                 for (previous, sample) in self.previous.iter_mut().zip(last) {
                     *previous = *sample as f64;
@@ -234,6 +237,8 @@ impl Session {
         let makeup = 10f64.powf(5. / 20.);
         let energy_alpha = 1. - (-1. / (self.rate as f64 * 0.4)).exp();
         let smooth = 1. - (-1. / (self.rate as f64 * 0.5)).exp();
+        let limiter_ceiling = 10f64.powf(-1. / 20.);
+        let limiter_release = 1. - (-1. / (self.rate as f64 * 0.08)).exp();
         for frame in samples.chunks_exact_mut(self.channels) {
             for (ch, x) in frame.iter_mut().enumerate() {
                 let original = *x as f64;
@@ -298,14 +303,29 @@ impl Session {
                 self.gain += (wanted - self.gain) * smooth;
             }
             self.transition = (self.transition + 1. / (self.rate as f64 * 0.01)).min(1.);
+            let mut peak = 0_f64;
             for (ch, x) in frame.iter_mut().enumerate() {
                 let mut y = *x as f64;
                 y *= if p.loudness_enabled { self.gain } else { 1. };
                 if !y.is_finite() {
                     y = 0.;
                 }
-                y = y.clamp(-1., 1.);
                 y = self.previous[ch] * (1. - self.transition) + y * self.transition;
+                *x = y as f32;
+                peak = peak.max(y.abs());
+            }
+            let target_limiter_gain = if peak > limiter_ceiling {
+                limiter_ceiling / peak
+            } else {
+                1.
+            };
+            if target_limiter_gain < self.limiter_gain {
+                self.limiter_gain = target_limiter_gain;
+            } else {
+                self.limiter_gain += (target_limiter_gain - self.limiter_gain) * limiter_release;
+            }
+            for (ch, x) in frame.iter_mut().enumerate() {
+                let y = (*x as f64 * self.limiter_gain).clamp(-1., 1.);
                 self.previous[ch] = y;
                 *x = y as f32;
             }

@@ -423,3 +423,41 @@ fn response_supports_actual_sample_rate_and_bounds_nyquist() {
         .is_err()
     );
 }
+
+#[test]
+fn all_effects_enabled_avoids_hard_clipping_and_is_chunk_invariant() {
+    const RATE: u32 = 48_000;
+    let mut p = Preferences::default();
+    p.equalizer_enabled = true;
+    p.bands[0].gain_db = 5.;
+    p.bands[2].gain_db = 3.;
+    p.hall_enabled = true;
+    p.reverb_enabled = true;
+    p.compressor_enabled = true;
+    p.loudness_enabled = true;
+
+    let source: Vec<f32> = (0..RATE as usize * 2)
+        .map(|i| {
+            let phase = 2. * std::f64::consts::PI * 997. * i as f64 / RATE as f64;
+            (phase.sin() * 0.98) as f32
+        })
+        .collect();
+    let mut whole = source.clone();
+    let mut one_session = dsp::Session::new(RATE, 2, p.clone()).unwrap();
+    one_session.process(&mut whole, &p);
+    let peak = whole.iter().map(|sample| sample.abs()).fold(0., f32::max);
+    assert!(
+        whole
+            .iter()
+            .all(|sample| sample.is_finite() && sample.abs() < 0.999_999)
+    );
+    assert!(peak <= 10_f32.powf(-1. / 20.) + 1e-6);
+    assert!(whole.iter().any(|sample| sample.abs() > 0.5));
+
+    let mut segmented = source;
+    let mut chunked_session = dsp::Session::new(RATE, 2, p.clone()).unwrap();
+    for chunk in segmented.chunks_mut(514) {
+        chunked_session.process(chunk, &p);
+    }
+    assert_eq!(whole, segmented);
+}
