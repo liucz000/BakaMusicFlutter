@@ -1,0 +1,12 @@
+{
+  "id": "remove-settings-spatial-audio",
+  "title": "移除本地与在线设置页的耳机空间音效选项，保留播放页入口",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "已验证并归档",
+  "createdAt": "2026-12-02T13:14:41.921277+00:00",
+  "branch": "main"
+}
