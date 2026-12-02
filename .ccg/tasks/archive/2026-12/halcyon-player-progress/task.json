@@ -1,0 +1,13 @@
+{
+  "id": "halcyon-player-progress",
+  "title": "Replace playback progress with Halcyon default glow seek bar",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived; optional device visual/FPS verification remains separately pending",
+  "branch": "main",
+  "validation": "111 merged host tests passed; scoped analysis 0 errors/warnings; shader SkSL/GLES/Vulkan compile; local review accepted",
+  "commit": "545089b"
+}
