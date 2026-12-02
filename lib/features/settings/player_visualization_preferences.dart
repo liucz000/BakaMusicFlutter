@@ -164,16 +164,28 @@ class _PlayerVisualizationPreferencesState
               ),
               style: Theme.of(context).textTheme.bodySmall,
             ),
-            if (options.style != PlayerVisualizationStyle.wave)
-              SwitchListTile.adaptive(
-                key: const ValueKey('player-visualization-rainbow'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(tr('彩虹色彩')),
-                value: options.rainbow,
-                onChanged: _busy
-                    ? null
-                    : (value) =>
-                          _save(_settings.value.copyWith(rainbow: value)),
+            SwitchListTile.adaptive(
+              key: const ValueKey('player-visualization-blur-enabled'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(tr('模糊')),
+              value: options.blurEnabled,
+              onChanged: _busy
+                  ? null
+                  : (enabled) => _save(
+                      _settings.value.copyWith(
+                        blurEnabled: enabled,
+                        blur: enabled && options.blur == 0 ? 8 : options.blur,
+                      ),
+                    ),
+            ),
+            if (options.blurEnabled)
+              _slider(
+                '模糊强度',
+                'blur',
+                options.blur,
+                0,
+                40,
+                (v) => _settings.value.copyWith(blur: v),
               ),
             _slider(
               '高度',
@@ -182,14 +194,6 @@ class _PlayerVisualizationPreferencesState
               50,
               200,
               (v) => _settings.value.copyWith(height: v),
-            ),
-            _slider(
-              '模糊',
-              'blur',
-              options.blur,
-              0,
-              40,
-              (v) => _settings.value.copyWith(blur: v),
             ),
             _slider(
               '不透明度',
@@ -237,18 +241,84 @@ class _PlayerVisualizationPreferencesState
     double min,
     double max,
     PlayerVisualizationOptions Function(double) update,
-  ) => Column(
+  ) => _VisualizationSlider(
+    key: ValueKey(
+      'player-visualization-${_settings.value.style.name}-$key-row',
+    ),
+    label: label,
+    controlKey: key,
+    value: value,
+    min: min,
+    max: max,
+    enabled: !_busy,
+    onCommitted: (value) => _save(update(value)),
+  );
+}
+
+/// Drag updates stay within this row. Persistence and the player are notified
+/// exactly once on release, rather than at pointer-event frequency.
+class _VisualizationSlider extends StatefulWidget {
+  const _VisualizationSlider({
+    super.key,
+    required this.label,
+    required this.controlKey,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.enabled,
+    required this.onCommitted,
+  });
+  final String label, controlKey;
+  final double value, min, max;
+  final bool enabled;
+  final Future<void> Function(double) onCommitted;
+
+  @override
+  State<_VisualizationSlider> createState() => _VisualizationSliderState();
+}
+
+class _VisualizationSliderState extends State<_VisualizationSlider> {
+  double? _draft;
+  bool _committing = false;
+
+  @override
+  void didUpdateWidget(_VisualizationSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value ||
+        (!_committing && oldWidget.enabled != widget.enabled)) {
+      _draft = null;
+    }
+  }
+
+  Future<void> _commit(double value) async {
+    if (!mounted || _committing) return;
+    _committing = true;
+    try {
+      await widget.onCommitted(value);
+    } finally {
+      _committing = false;
+      if (mounted) setState(() => _draft = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       const SizedBox(height: 12),
-      Text('${tr(label)} · ${value.round()}${key == 'blur' ? '' : '%'}'),
+      Text(
+        '${tr(widget.label)} · ${(_draft ?? widget.value).round()}${widget.controlKey == 'blur' ? '' : '%'}',
+      ),
       Slider(
-        key: ValueKey('player-visualization-$key'),
-        value: value,
-        min: min,
-        max: max,
-        divisions: (max - min).round(),
-        onChanged: _busy ? null : (value) => _save(update(value)),
+        key: ValueKey('player-visualization-${widget.controlKey}'),
+        value: _draft ?? widget.value,
+        min: widget.min,
+        max: widget.max,
+        divisions: (widget.max - widget.min).round(),
+        onChanged: widget.enabled
+            ? (value) => setState(() => _draft = value)
+            : null,
+        onChangeEnd: widget.enabled ? _commit : null,
       ),
     ],
   );
@@ -290,12 +360,10 @@ class _PreviewPainter extends CustomPainter {
       }
       return;
     }
-    if (style == PlayerVisualizationStyle.cover) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(6)),
-        Paint()..color = color,
-      );
-    }
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(6)),
+      Paint()..color = Color.lerp(color, const Color(0xff17191d), .78)!,
+    );
     PlayerVisualizationPainter(
       style: style,
       color: color,

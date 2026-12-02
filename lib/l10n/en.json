@@ -1579,10 +1579,10 @@
   "当前未允许音频可视化，请在系统设置中允许麦克风权限": "Allow microphone permission in system settings to enable audio visualization.",
   "装饰动效，不随音乐变化": "Decorative motion; does not follow the music",
   "启用频谱需要系统音频权限，仅用于分析当前播放声音": "Spectrum requires audio permission to analyze the current playback only.",
-  "彩虹色彩": "Rainbow colors",
   "高度": "Height",
   "模糊": "Blur",
   "不透明度": "Opacity",
   "当前音频输出无法显示频谱，请检查音频权限或切换输出设备": "Spectrum is unavailable for this output. Check audio permission or switch output devices.",
-  "音乐可视化暂不可用，请切换其他样式后重试": "Music visualization is unavailable. Please select a style again."
+  "音乐可视化暂不可用，请切换其他样式后重试": "Music visualization is unavailable. Please select a style again.",
+  "模糊强度": "Blur strength"
 }

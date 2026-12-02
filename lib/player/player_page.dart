@@ -1094,7 +1094,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             options: options,
             isPlaying: playing.data ?? false,
             session: session.data,
-            color: Colors.white,
+            color: _particleColor,
             background: PlayerAppearanceSettings.instance.value,
           ),
         ),
@@ -1190,10 +1190,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                             options: options,
                             isPlaying: snapshot.data ?? false,
                             session: session.data,
-                            color:
-                                options.style == PlayerVisualizationStyle.wave
-                                ? _particleColor
-                                : Colors.white,
+                            color: _particleColor,
                             background: style,
                           ),
                         ),

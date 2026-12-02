@@ -58,13 +58,7 @@ void main() {
         await settings.initialize();
         expect(
           settings.value,
-          PlayerVisualizationOptions(
-            style: style,
-            rainbow: true,
-            height: 200,
-            blur: 0,
-            opacity: 20,
-          ),
+          PlayerVisualizationOptions(style: style, height: 200, opacity: 20),
         );
         expect(
           (await SharedPreferences.getInstance()).getString('unrelated'),
@@ -72,6 +66,82 @@ void main() {
         );
         settings.dispose();
       }
+    },
+  );
+
+  test(
+    'legacy blur survives while retired rainbow is omitted on next save',
+    () async {
+      final stored = jsonEncode({
+        'version': 1,
+        'style': 'segmented',
+        'rainbow': true,
+        'height': 135,
+        'blur': 40,
+        'opacity': 65,
+      });
+      SharedPreferences.setMockInitialValues({
+        PlayerVisualizationSettings.preferenceKey: stored,
+      });
+      final settings = PlayerVisualizationSettings();
+      await settings.initialize();
+      expect(
+        settings.value,
+        const PlayerVisualizationOptions(
+          style: PlayerVisualizationStyle.segmented,
+          height: 135,
+          blurEnabled: true,
+          blur: 40,
+          opacity: 65,
+        ),
+      );
+      final preferences = await SharedPreferences.getInstance();
+      expect(
+        preferences.getString(PlayerVisualizationSettings.preferenceKey),
+        stored,
+      );
+      await settings.update(settings.value.copyWith(opacity: 70));
+      expect(
+        jsonDecode(
+          preferences.getString(PlayerVisualizationSettings.preferenceKey)!,
+        ),
+        {
+          'version': 1,
+          'style': 'segmented',
+          'height': 135,
+          'blurEnabled': true,
+          'blur': 40,
+          'opacity': 70,
+        },
+      );
+      settings.dispose();
+    },
+  );
+
+  test(
+    'explicit blur disable preserves strength across restore and save',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        PlayerVisualizationSettings.preferenceKey: jsonEncode({
+          'version': 1,
+          'style': 'wave',
+          'blurEnabled': false,
+          'blur': 18,
+        }),
+      });
+      final settings = PlayerVisualizationSettings();
+      await settings.initialize();
+      expect(settings.value.blurEnabled, isFalse);
+      expect(settings.value.blur, 18);
+      await settings.update(settings.value.copyWith(blurEnabled: true));
+      final restored = PlayerVisualizationSettings();
+      await restored.initialize();
+      expect(restored.value.blurEnabled, isTrue);
+      expect(restored.value.blur, 18);
+      expect(const PlayerVisualizationOptions(blur: 80).blur, 40);
+      expect(const PlayerVisualizationOptions(blur: -1).blur, 0);
+      settings.dispose();
+      restored.dispose();
     },
   );
 
@@ -115,7 +185,6 @@ void main() {
     final last = settings.update(
       const PlayerVisualizationOptions(
         style: PlayerVisualizationStyle.ripple,
-        rainbow: true,
         height: 125,
       ),
     );
@@ -130,8 +199,15 @@ void main() {
     expect(
       jsonDecode(
         preferences.getString(PlayerVisualizationSettings.preferenceKey)!,
-      )['rainbow'],
-      isTrue,
+      ),
+      {
+        'version': 1,
+        'style': 'ripple',
+        'height': 125,
+        'blurEnabled': false,
+        'blur': 0,
+        'opacity': 100,
+      },
     );
     settings.dispose();
     restored.dispose();

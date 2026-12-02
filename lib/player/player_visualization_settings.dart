@@ -20,7 +20,7 @@ enum PlayerVisualizationStyle {
 class PlayerVisualizationOptions {
   const PlayerVisualizationOptions({
     this.style = PlayerVisualizationStyle.wave,
-    this.rainbow = false,
+    this.blurEnabled = false,
     double height = 100,
     double blur = 0,
     double opacity = 100,
@@ -29,20 +29,20 @@ class PlayerVisualizationOptions {
        opacity = opacity >= 20 ? (opacity <= 100 ? opacity : 100) : 20;
 
   final PlayerVisualizationStyle style;
-  final bool rainbow;
+  final bool blurEnabled;
   final double height;
   final double blur;
   final double opacity;
 
   PlayerVisualizationOptions copyWith({
     PlayerVisualizationStyle? style,
-    bool? rainbow,
+    bool? blurEnabled,
     double? height,
     double? blur,
     double? opacity,
   }) => PlayerVisualizationOptions(
     style: style ?? this.style,
-    rainbow: rainbow ?? this.rainbow,
+    blurEnabled: blurEnabled ?? this.blurEnabled,
     height: height ?? this.height,
     blur: blur ?? this.blur,
     opacity: opacity ?? this.opacity,
@@ -51,7 +51,7 @@ class PlayerVisualizationOptions {
   Map<String, Object> toJson() => {
     'version': 1,
     'style': style.name,
-    'rainbow': rainbow,
+    'blurEnabled': blurEnabled,
     'height': height,
     'blur': blur,
     'opacity': opacity,
@@ -70,8 +70,11 @@ class PlayerVisualizationOptions {
               .where((s) => s.name == json['style'])
               .firstOrNull ??
           PlayerVisualizationStyle.wave,
-      rainbow: json['rainbow'] is bool ? json['rainbow'] as bool : false,
       height: number('height', 100),
+      // Earlier records only stored a radius. Preserve an explicit old choice.
+      blurEnabled: json['blurEnabled'] is bool
+          ? json['blurEnabled'] as bool
+          : number('blur', 0) > 0,
       blur: number('blur', 0),
       opacity: number('opacity', 100),
     );
@@ -81,12 +84,12 @@ class PlayerVisualizationOptions {
   bool operator ==(Object other) =>
       other is PlayerVisualizationOptions &&
       style == other.style &&
-      rainbow == other.rainbow &&
+      blurEnabled == other.blurEnabled &&
       height == other.height &&
       blur == other.blur &&
       opacity == other.opacity;
   @override
-  int get hashCode => Object.hash(style, rainbow, height, blur, opacity);
+  int get hashCode => Object.hash(style, blurEnabled, height, blur, opacity);
 }
 
 class PlayerVisualizationSettings

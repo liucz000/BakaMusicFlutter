@@ -211,14 +211,9 @@ class _PlayerVisualizationState extends State<PlayerVisualization>
       return const SizedBox.shrink();
     }
     if (options.style == PlayerVisualizationStyle.wave) {
-      return Opacity(
-        opacity: options.opacity / 100,
-        child: ImageFiltered(
-          imageFilter: ui.ImageFilter.blur(
-            sigmaX: options.blur.toDouble(),
-            sigmaY: options.blur.toDouble(),
-          ),
-          enabled: options.blur > 0,
+      return _withBlur(
+        Opacity(
+          opacity: options.opacity / 100,
           child: PlayerParticles(
             isPlaying: _active,
             color: widget.color,
@@ -227,40 +222,40 @@ class _PlayerVisualizationState extends State<PlayerVisualization>
         ),
       );
     }
-    return IgnorePointer(
-      child: ExcludeSemantics(
-        child: RepaintBoundary(
-          child: Opacity(
-            opacity: options.opacity / 100 * (widget.isPlaying ? 1 : .42),
-            child: ImageFiltered(
-              imageFilter: ui.ImageFilter.blur(
-                sigmaX: options.blur.toDouble(),
-                sigmaY: options.blur.toDouble(),
-              ),
-              enabled: options.blur > 0,
-              child: LayoutBuilder(
-                builder: (context, bounds) {
-                  _size = bounds.biggest;
-                  return ValueListenableBuilder<int>(
-                    valueListenable: _repaint,
-                    builder: (context, _, _) => CustomPaint(
-                      painter: PlayerVisualizationPainter(
-                        levels: _motion?.levels ?? const [],
-                        strings: _motion?.strings ?? const [],
-                        particles: _motion?.particles ?? const [],
-                        peaks: _motion?.peaks ?? const [],
-                        style: options.style,
-                        color: widget.color,
-                        rainbow: options.rainbow,
-                        devicePixelRatio: MediaQuery.devicePixelRatioOf(
-                          context,
+    return _withBlur(
+      IgnorePointer(
+        child: ExcludeSemantics(
+          child: RepaintBoundary(
+            child: Opacity(
+              opacity: options.opacity / 100 * (widget.isPlaying ? 1 : .42),
+              child: TweenAnimationBuilder<Color?>(
+                tween: ColorTween(end: widget.color),
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 600),
+                builder: (context, artwork, _) => LayoutBuilder(
+                  builder: (context, bounds) {
+                    _size = bounds.biggest;
+                    return ValueListenableBuilder<int>(
+                      valueListenable: _repaint,
+                      builder: (context, _, _) => CustomPaint(
+                        painter: PlayerVisualizationPainter(
+                          levels: _motion?.levels ?? const [],
+                          strings: _motion?.strings ?? const [],
+                          particles: _motion?.particles ?? const [],
+                          peaks: _motion?.peaks ?? const [],
+                          style: options.style,
+                          color: artwork ?? widget.color,
+                          devicePixelRatio: MediaQuery.devicePixelRatioOf(
+                            context,
+                          ),
+                          heightScale: options.height / 100,
                         ),
-                        heightScale: options.height / 100,
+                        child: const SizedBox.expand(),
                       ),
-                      child: const SizedBox.expand(),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -268,4 +263,13 @@ class _PlayerVisualizationState extends State<PlayerVisualization>
       ),
     );
   }
+
+  Widget _withBlur(Widget child) => ImageFiltered(
+    enabled: widget.options.blurEnabled && widget.options.blur > 0,
+    imageFilter: ui.ImageFilter.blur(
+      sigmaX: widget.options.blur,
+      sigmaY: widget.options.blur,
+    ),
+    child: child,
+  );
 }

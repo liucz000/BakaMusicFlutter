@@ -3,17 +3,17 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 
 import 'player_visualization_settings.dart';
+import 'player_particles.dart';
 
 /// Paints native spectrum/motion output. Particle and string positions are pixels.
 class PlayerVisualizationPainter extends CustomPainter {
-  const PlayerVisualizationPainter({
+  PlayerVisualizationPainter({
     required this.levels,
     required this.style,
     required this.color,
     this.strings = const [],
     this.particles = const [],
     this.peaks = const [],
-    this.rainbow = false,
     this.phase = 0,
     this.devicePixelRatio = 1,
     this.heightScale = 1,
@@ -25,7 +25,6 @@ class PlayerVisualizationPainter extends CustomPainter {
   final List<double> strings;
   final List<double> particles;
   final List<double> peaks;
-  final bool rainbow;
   final double phase;
   final double devicePixelRatio;
   final double heightScale;
@@ -33,12 +32,27 @@ class PlayerVisualizationPainter extends CustomPainter {
   double _level(int i) =>
       i < levels.length && levels[i].isFinite ? levels[i].clamp(0.0, 1.0) : 0;
   double get _dpr => devicePixelRatio > 0 ? devicePixelRatio : 1;
-  Color _alpha(Color c, double a) => c.withValues(alpha: c.a * a);
+  // Artwork owns the hue; luminous low-chroma marks sit behind the controls.
+  static Color colorFor(Color artwork, PlayerVisualizationStyle style) =>
+      style == PlayerVisualizationStyle.cover
+      ? const Color(0xfff4f3f0)
+      : PlayerParticlePainter.tintFor(artwork);
+
+  static double strengthFor(PlayerVisualizationStyle style) => switch (style) {
+    PlayerVisualizationStyle.flow => .55,
+    PlayerVisualizationStyle.particles => .62,
+    PlayerVisualizationStyle.ripple => .72,
+    PlayerVisualizationStyle.cover => .82,
+    _ => .86,
+  };
+
+  late final Color _tone = colorFor(color, style);
+  Color _alpha(Color c, double a) =>
+      c.withValues(alpha: c.a * a * strengthFor(style));
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty || levels.isEmpty) return;
-    if (rainbow) canvas.saveLayer(Offset.zero & size, Paint());
     switch (style) {
       case PlayerVisualizationStyle.flow:
         _flow(canvas, size);
@@ -49,7 +63,7 @@ class PlayerVisualizationPainter extends CustomPainter {
           canvas.drawCircle(
             Offset(particles[i] / _dpr, particles[i + 1] / _dpr),
             particles[i + 2] / _dpr,
-            Paint()..color = _alpha(color, particles[i + 3].clamp(0, 1)),
+            Paint()..color = _alpha(_tone, particles[i + 3].clamp(0, 1)),
           );
         }
       case PlayerVisualizationStyle.strings:
@@ -63,25 +77,6 @@ class PlayerVisualizationPainter extends CustomPainter {
       case PlayerVisualizationStyle.off:
       case PlayerVisualizationStyle.wave:
         break;
-    }
-    if (rainbow) {
-      canvas.drawRect(
-        Offset.zero & size,
-        Paint()
-          ..blendMode = BlendMode.srcIn
-          ..shader = const LinearGradient(
-            colors: [
-              Color(0xffff5252),
-              Color(0xffffa726),
-              Color(0xffffee58),
-              Color(0xff66bb6a),
-              Color(0xff26c6da),
-              Color(0xff5c6bc0),
-              Color(0xffab47bc),
-            ],
-          ).createShader(Offset.zero & size),
-      );
-      canvas.restore();
     }
   }
 
@@ -111,7 +106,7 @@ class PlayerVisualizationPainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [_alpha(color, 0), _alpha(color, .65)],
+          colors: [_alpha(_tone, 0), _alpha(_tone, .65)],
         ).createShader(Offset.zero & size),
     );
   }
@@ -126,9 +121,9 @@ class PlayerVisualizationPainter extends CustomPainter {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              _alpha(color, .62),
-              const Color(0xffffffff).withValues(alpha: .86),
-              _alpha(color, .62),
+              _alpha(_tone, .62),
+              _alpha(_tone, .86),
+              _alpha(_tone, .62),
             ],
             stops: const [0, .5, 1],
           ).createShader(
@@ -147,7 +142,7 @@ class PlayerVisualizationPainter extends CustomPainter {
           ),
           Radius.circular(width / 2),
         ),
-        Paint()..color = _alpha(color, .12),
+        Paint()..color = _alpha(_tone, .12),
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(
@@ -161,7 +156,7 @@ class PlayerVisualizationPainter extends CustomPainter {
 
   void _columns(Canvas canvas, Size size) {
     final slot = size.width / 64, width = size.width / 64 / 1.3;
-    final paint = Paint()..color = _alpha(color, 180 / 255);
+    final paint = Paint()..color = _alpha(_tone, 180 / 255);
     for (var i = 0; i < 64; i++) {
       final x = i * slot + (slot - width) / 2;
       if (style == PlayerVisualizationStyle.strings) {
@@ -193,7 +188,7 @@ class PlayerVisualizationPainter extends CustomPainter {
               Rect.fromLTWH(x, y, width, math.min(thickness, size.height - y)),
               Radius.circular(5 / _dpr),
             ),
-            Paint()..color = color,
+            Paint()..color = _alpha(_tone, 1),
           );
         }
       } else {
@@ -228,7 +223,7 @@ class PlayerVisualizationPainter extends CustomPainter {
     canvas.drawPath(
       path,
       Paint()
-        ..color = _alpha(color, 180 / 255)
+        ..color = _alpha(_tone, 180 / 255)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 5 / _dpr
         ..strokeCap = StrokeCap.round
@@ -254,8 +249,7 @@ class PlayerVisualizationPainter extends CustomPainter {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              for (final a in [.70, .88, .98, .88, .70])
-                const Color(0xffffffff).withValues(alpha: a * .96),
+              for (final a in [.70, .88, .98, .88, .70]) _alpha(_tone, a * .96),
             ],
             stops: const [0, .37, .5, .63, 1],
           ).createShader(
@@ -286,7 +280,7 @@ class PlayerVisualizationPainter extends CustomPainter {
             Rect.fromLTWH(x - halo / 2, axis - half - .5, halo, half * 2 + 1),
             Radius.circular(halo / 2),
           ),
-          Paint()..color = const Color(0xffffffff).withValues(alpha: .07 * .96),
+          Paint()..color = _alpha(_tone, .07 * .96),
         );
       }
       canvas.drawRRect(
@@ -301,7 +295,7 @@ class PlayerVisualizationPainter extends CustomPainter {
       Offset(0, axis),
       Offset(size.width, axis),
       Paint()
-        ..color = const Color(0xffffffff).withValues(alpha: .16)
+        ..color = _alpha(_tone, .16)
         ..strokeWidth = .7
         ..strokeCap = StrokeCap.round,
     );

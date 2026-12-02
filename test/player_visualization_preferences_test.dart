@@ -23,6 +23,15 @@ class _FailingSettings extends PlayerVisualizationSettings {
   }
 }
 
+class _CountingSettings extends PlayerVisualizationSettings {
+  int updates = 0;
+  @override
+  Future<void> update(PlayerVisualizationOptions options) async {
+    updates++;
+    await super.update(options);
+  }
+}
+
 void main() {
   const qaDirectory = String.fromEnvironment('player.qaDirectory');
   if (qaDirectory.isNotEmpty) {
@@ -164,17 +173,164 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('player-visualization-rainbow')),
-      findsOneWidget,
+      findsNothing,
     );
     final slider = tester.widget<Slider>(
       find.byKey(const ValueKey('player-visualization-height')),
     );
     slider.onChanged!(135);
     await tester.pumpAndSettle();
+    expect(settings.value.height, 100);
+    slider.onChangeEnd!(135);
+    await tester.pumpAndSettle();
     expect(settings.value.height, 135);
     PlayerVisualizationCapture.status.value = '音乐可视化暂不可用，请重新选择样式';
     await tester.pump();
     expect(find.text('音乐可视化暂不可用，请重新选择样式'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    settings.dispose();
+  });
+
+  testWidgets('every active style exposes optional blur controls', (
+    tester,
+  ) async {
+    final settings = PlayerVisualizationSettings();
+    await settings.initialize();
+    await mount(tester, settings);
+    for (final style in PlayerVisualizationStyle.values) {
+      await settings.update(PlayerVisualizationOptions(style: style));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('player-visualization-rainbow')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('player-visualization-blur')),
+        findsNothing,
+      );
+      final active = style != PlayerVisualizationStyle.off;
+      expect(
+        find.byKey(const ValueKey('player-visualization-blur-enabled')),
+        active ? findsOneWidget : findsNothing,
+      );
+      expect(find.byType(Slider), active ? findsNWidgets(2) : findsNothing);
+      for (final key in ['height', 'opacity']) {
+        expect(
+          find.byKey(ValueKey('player-visualization-$key')),
+          active ? findsOneWidget : findsNothing,
+        );
+      }
+      await settings.update(
+        settings.value.copyWith(blurEnabled: true, blur: 12),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(Slider), active ? findsNWidgets(3) : findsNothing);
+      expect(
+        find.byKey(const ValueKey('player-visualization-blur')),
+        active ? findsOneWidget : findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    settings.dispose();
+  });
+
+  for (final field in ['height', 'opacity', 'blur']) {
+    testWidgets('$field drag stays local until one end commit', (tester) async {
+      final settings = _CountingSettings();
+      await settings.initialize();
+      await settings.update(
+        const PlayerVisualizationOptions(blurEnabled: true, blur: 12),
+      );
+      settings.updates = 0;
+      var published = 0;
+      settings.addListener(() => published++);
+      final before = settings.value;
+      await mount(tester, settings);
+      await tester.pumpAndSettle();
+      final finder = find.byKey(ValueKey('player-visualization-$field'));
+      final values = switch (field) {
+        'height' => [110.0, 125.0, 140.0],
+        'opacity' => [90.0, 75.0, 60.0],
+        _ => [15.0, 20.0, 25.0],
+      };
+      for (final value in values) {
+        tester.widget<Slider>(finder).onChanged!(value);
+        await tester.pumpAndSettle();
+        expect(tester.widget<Slider>(finder).value, value);
+        expect(settings.value, before);
+        expect(settings.updates, 0);
+        expect(published, 0);
+      }
+      tester.widget<Slider>(finder).onChangeEnd!(values.last);
+      await tester.pumpAndSettle();
+      expect(settings.updates, 1);
+      expect(published, 1);
+      expect(settings.value, switch (field) {
+        'height' => before.copyWith(height: values.last),
+        'opacity' => before.copyWith(opacity: values.last),
+        _ => before.copyWith(blur: values.last),
+      });
+      await tester.pumpWidget(const SizedBox.shrink());
+      settings.dispose();
+    });
+  }
+
+  testWidgets('first blur enable chooses a visible strength', (tester) async {
+    final settings = PlayerVisualizationSettings();
+    await mount(tester, settings);
+    await tester.pumpAndSettle();
+    expect(settings.value.blurEnabled, isFalse);
+    expect(settings.value.blur, 0);
+    tester
+        .widget<SwitchListTile>(
+          find.byKey(const ValueKey('player-visualization-blur-enabled')),
+        )
+        .onChanged!(true);
+    await tester.pumpAndSettle();
+    expect(settings.value.blurEnabled, isTrue);
+    expect(settings.value.blur, 8);
+    expect(
+      tester
+          .widget<Slider>(
+            find.byKey(const ValueKey('player-visualization-blur')),
+          )
+          .value,
+      8,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    settings.dispose();
+  });
+
+  testWidgets('blur toggle preserves its chosen strength', (tester) async {
+    final settings = PlayerVisualizationSettings();
+    await settings.update(
+      const PlayerVisualizationOptions(blurEnabled: true, blur: 18),
+    );
+    await mount(tester, settings);
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(
+      const ValueKey('player-visualization-blur-enabled'),
+    );
+    tester.widget<SwitchListTile>(toggle).onChanged!(false);
+    await tester.pumpAndSettle();
+    expect(settings.value.blurEnabled, isFalse);
+    expect(settings.value.blur, 18);
+    expect(
+      find.byKey(const ValueKey('player-visualization-blur')),
+      findsNothing,
+    );
+    tester.widget<SwitchListTile>(toggle).onChanged!(true);
+    await tester.pumpAndSettle();
+    expect(settings.value.blurEnabled, isTrue);
+    expect(
+      tester
+          .widget<Slider>(
+            find.byKey(const ValueKey('player-visualization-blur')),
+          )
+          .value,
+      18,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     settings.dispose();
   });
