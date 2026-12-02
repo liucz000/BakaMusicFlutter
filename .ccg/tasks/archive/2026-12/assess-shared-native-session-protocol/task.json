@@ -1,0 +1,12 @@
+{
+  "id": "assess-shared-native-session-protocol",
+  "title": "Assess shared native session protocol versus per-plugin implementation",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "architecture",
+  "currentPhase": "completed",
+  "nextAction": "Await implementation scope decision",
+  "createdAt": "2026-12-02T16:03:27.8773453Z",
+  "branch": "main"
+}
