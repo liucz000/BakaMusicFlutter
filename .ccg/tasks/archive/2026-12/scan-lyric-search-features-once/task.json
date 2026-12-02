@@ -1,0 +1,12 @@
+{
+  "domain": "frontend",
+  "complexity": "M",
+  "title": "Scan lyric search display features in one pass",
+  "branch": "main",
+  "createdAt": "2026-12-02T13:55:28.118079Z",
+  "risk": "medium",
+  "nextAction": "Archived",
+  "status": "completed",
+  "currentPhase": "completed",
+  "id": "scan-lyric-search-features-once"
+}
