@@ -34,6 +34,8 @@ import 'package:baka_music/widgets/baka_card.dart';
 import 'package:baka_music/player/player_appearance_settings.dart';
 import 'package:baka_music/player/flowing_background.dart';
 import 'package:baka_music/player/player_particles.dart';
+import 'package:baka_music/player/player_visualization.dart';
+import 'package:baka_music/player/player_visualization_settings.dart';
 import 'package:baka_music/player/player_seek_slider.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/library_service.dart';
@@ -174,6 +176,7 @@ void main() {
     await PlayerAppearanceSettings.instance.initialize();
     await PlayerCoverSettings.instance.initialize();
     await PlayerControlsSettings.instance.initialize();
+    await PlayerVisualizationSettings.instance.initialize();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('com.ryanheise.audio_session'),
@@ -1740,6 +1743,84 @@ lyrics:{get:async({entity:track})=>({rawLrc:track.lyric??Array.from({length:60},
         },
       );
     }
+  }
+
+  for (final coverStyle in [
+    PlayerCoverStyle.classic,
+    PlayerCoverStyle.immersive,
+  ]) {
+    testWidgets('cover spectrum never moves to lyrics bottom: $coverStyle', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      final previous = PlayerVisualizationSettings.instance.value;
+      final previousCover = PlayerCoverSettings.instance.value;
+      addTearDown(() {
+        PlayerVisualizationSettings.instance.value = previous;
+        PlayerCoverSettings.instance.value = previousCover;
+      });
+      PlayerCoverSettings.instance.value = coverStyle;
+      PlayerVisualizationSettings.instance.value =
+          const PlayerVisualizationOptions(
+            style: PlayerVisualizationStyle.cover,
+          );
+      await mount(tester, const Size(390, 844));
+      expect(find.byType(PlayerVisualization), findsOneWidget);
+      final coverEffect = tester.getRect(find.byType(PlayerVisualization));
+      expect(coverEffect.bottom, lessThan(700));
+      final pager = find.byType(PageView).first;
+      await tester.drag(pager, const Offset(-360, 0));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        tester
+            .widget<NowPlayingLayout>(find.byType(NowPlayingLayout))
+            .showLyrics,
+        isTrue,
+      );
+      expect(
+        find.byType(PlayerVisualization, skipOffstage: false),
+        findsNothing,
+      );
+      // Intentional bottom effects still work while lyrics are shown.
+      PlayerVisualizationSettings.instance.value =
+          const PlayerVisualizationOptions(
+            style: PlayerVisualizationStyle.bars,
+          );
+      await tester.pump();
+      expect(find.byType(PlayerVisualization), findsOneWidget);
+      expect(tester.getRect(find.byType(PlayerVisualization)).bottom, 844);
+      PlayerVisualizationSettings.instance.value =
+          const PlayerVisualizationOptions(
+            style: PlayerVisualizationStyle.cover,
+          );
+      await tester.pump();
+      expect(
+        find.byType(PlayerVisualization, skipOffstage: false),
+        findsNothing,
+      );
+      await tester.drag(pager, const Offset(360, 0));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        tester
+            .widget<NowPlayingLayout>(find.byType(NowPlayingLayout))
+            .showLyrics,
+        isFalse,
+      );
+      expect(find.byType(PlayerVisualization), findsOneWidget);
+      expect(
+        tester.getRect(find.byType(PlayerVisualization)).bottom,
+        closeTo(coverEffect.bottom, 1),
+      );
+      await mount(tester, const Size(1000, 600));
+      expect(find.byType(PlayerVisualization), findsOneWidget);
+      await showDetails(tester);
+      expect(
+        find.byType(PlayerVisualization, skipOffstage: false),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   }
 
   testWidgets('real hidden lyrics catch up before swipe and split-mode paint', (

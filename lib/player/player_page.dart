@@ -1106,8 +1106,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
         builder: (context, options, _) {
           if (options.style == PlayerVisualizationStyle.off ||
               options.style == PlayerVisualizationStyle.wave ||
-              (options.style == PlayerVisualizationStyle.cover &&
-                  _coverVisualizationVisible)) {
+              options.style == PlayerVisualizationStyle.cover) {
             return const SizedBox.shrink();
           }
           return Positioned(
