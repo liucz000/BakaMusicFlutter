@@ -324,3 +324,13 @@ Static shortcut drawables must use explicit day/night color resources and shared
 Receiver normalization can rebuild an entire lyric line from its nonempty word list. Export word timing only when concatenated word text preserves the full original line; otherwise retain full text with line timing rather than lose untimed prefixes/tails or invent clocks. Background secondary channels need compatible containment/alignment and must not discard independent timing or auxiliary text. Preserve signed native lyric-clock offsets through the app boundary while observing receiver nonnegative-clock limits explicitly.
 
 Durable lyric documents can predate derived export fields. Hydrate missing exports from the saved repaired model within the existing request-cache fence, retaining unreadable documents as-is. Hydration must not force a network refresh or write before the caller's publication fence.
+
+## Float PCM playback speed
+
+Android float/high-resolution PCM sinks must enable AudioOutput playback
+parameters: float output bypasses the software speed processor. Share that
+configuration across platform and native decoder sinks, including DSP float
+output. Regressions must inspect the underlying AudioTrack speed and pitch for
+slow/fast/normal playback and speeds selected before initialization; a player
+clock or UI speed value alone does not prove audio output changed. Host shadow
+tests do not establish real-device speed support or audible behavior.

@@ -820,6 +820,14 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         player.prepare();
     }
 
+    static androidx.media3.exoplayer.audio.DefaultAudioSink.Builder pcmAudioSinkBuilder(Context context) {
+        // Float PCM bypasses Sonic. Apply speed/pitch at the AudioOutput instead,
+        // including float PCM produced by the native decoders and spatial DSP.
+        return new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(true)
+            .setEnableAudioOutputPlaybackParameters(true);
+    }
+
     private void ensurePlayerInitialized() {
         if (player == null) {
             RenderersFactory renderersFactory = (eventHandler, videoListener, audioListener, textOutput, metadataOutput) -> {
@@ -829,8 +837,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                     }
                     @Override protected androidx.media3.exoplayer.audio.AudioSink buildAudioSink(
                             Context sinkContext, boolean floatOutput, boolean playbackParams) {
-                        androidx.media3.exoplayer.audio.AudioSink sink = super.buildAudioSink(sinkContext, true, playbackParams);
-                        return sink == null ? null : new BakaHpxAudioSink(new BakaPvAudioSink(sink));
+                        return new BakaHpxAudioSink(new BakaPvAudioSink(pcmAudioSinkBuilder(sinkContext).build()));
                     }
                 }
                     .createRenderers(eventHandler, videoListener, audioListener, textOutput, metadataOutput);
@@ -842,11 +849,9 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 Renderer[] allRenderers = Arrays.copyOf(defaultRenderers, defaultRenderers.length + 3);
                 ac4RendererIndex = defaultRenderers.length;
                 allRenderers[ac4RendererIndex] = new BakaAc4AudioRenderer(context, eventHandler, audioListener,
-                    new BakaHpxAudioSink(new BakaPvAudioSink(new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                        .setEnableFloatOutput(true).build())), ac4Policy);
+                    new BakaHpxAudioSink(new BakaPvAudioSink(pcmAudioSinkBuilder(context).build())), ac4Policy);
                 allRenderers[defaultRenderers.length + 1] = new BakaAv3aAudioRenderer(context, eventHandler, audioListener,
-                    new BakaHpxAudioSink(new BakaPvAudioSink(new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                        .setEnableFloatOutput(true).build())));
+                    new BakaHpxAudioSink(new BakaPvAudioSink(pcmAudioSinkBuilder(context).build())));
                 allRenderers[defaultRenderers.length + 2] = new ObserverRenderer();
                 return allRenderers;
             };
