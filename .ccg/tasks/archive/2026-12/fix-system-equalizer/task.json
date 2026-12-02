@@ -1,0 +1,14 @@
+{
+  "id": "fix-system-equalizer",
+  "title": "Repair Android system equalizer launch and session registration",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "high",
+  "domain": "android",
+  "currentPhase": "completed",
+  "nextAction": "None",
+  "createdAt": "2026-12-02T04:43:10Z",
+  "branch": "main",
+  "completedAt": "2026-12-02T04:57:29Z",
+  "implementationCommit": "04dac782a2c3aa4c998c7b177aca3a4a044ce0df"
+}
