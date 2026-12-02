@@ -27,10 +27,12 @@ class LibraryOverviewSections extends StatelessWidget {
     required this.playlistActions,
     required this.playlists,
     this.playlistCount,
+    this.playlistHeading,
     this.favoritesSelected = false,
     this.historySelected = false,
     this.onCreatePlaylist,
   });
+  final Widget? playlistHeading;
   final int? favoriteCount;
   final int historyCount;
   final int? playlistCount;
@@ -116,12 +118,16 @@ class LibraryOverviewSections extends StatelessWidget {
       ),
       Padding(
         padding: const EdgeInsets.fromLTRB(8, 24, 4, 10),
-        child: Row(
-          children: [
-            Expanded(child: Text(tr("我的歌单"), style: theme.textStyles.title3)),
-            ...playlistActions,
-          ],
-        ),
+        child:
+            playlistHeading ??
+            Row(
+              children: [
+                Expanded(
+                  child: Text(tr("我的歌单"), style: theme.textStyles.title3),
+                ),
+                ...playlistActions,
+              ],
+            ),
       ),
       if ((playlistCount ?? playlists.length) == 0)
         BakaCard(

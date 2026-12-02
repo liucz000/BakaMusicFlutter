@@ -919,15 +919,64 @@ class LibraryService {
     );
   }
 
-  Future<void> deletePlaylist(String playlistId) async {
+  Future<void> deletePlaylist(String playlistId) =>
+      deletePlaylists([playlistId]);
+
+  /// Atomic relationship removal; audio files, favorites and queues are separate.
+  Future<void> deletePlaylists(List<String> playlistIds) async {
+    final ids = List<String>.of(playlistIds);
+    final unique = ids.toSet();
+    if (unique.length != ids.length) {
+      throw ArgumentError('Duplicate playlist IDs');
+    }
+    if (ids.isEmpty) return;
     await _database.transaction((txn) async {
-      await txn.delete(
-        'playlist_tracks',
-        where: 'playlist_id = ?',
-        whereArgs: [playlistId],
-      );
-      await txn.delete('playlists', where: 'id = ?', whereArgs: [playlistId]);
+      for (final id in ids) {
+        final rows = await txn.query(
+          'playlists',
+          columns: ['id'],
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        if (rows.isEmpty) {
+          throw StateError('Playlist list changed; refresh and retry');
+        }
+      }
+      for (final id in ids) {
+        await txn.delete(
+          'playlist_tracks',
+          where: 'playlist_id = ?',
+          whereArgs: [id],
+        );
+        await txn.delete('playlists', where: 'id = ?', whereArgs: [id]);
+      }
     });
+    playlistsRevision.value++;
+  }
+
+  /// Reject a stale snapshot rather than silently displacing a new playlist.
+  Future<void> savePlaylistOrder(List<String> playlistIds) async {
+    final ids = List<String>.of(playlistIds);
+    final unique = ids.toSet();
+    if (unique.length != ids.length) {
+      throw ArgumentError('Duplicate playlist IDs');
+    }
+    await _database.transaction((txn) async {
+      final rows = await txn.query('playlists', columns: ['id']);
+      final current = rows.map((row) => row['id'] as String).toSet();
+      if (current.length != ids.length || !current.containsAll(unique)) {
+        throw StateError('Playlist list changed; refresh and retry');
+      }
+      for (var i = 0; i < ids.length; i++) {
+        await txn.update(
+          'playlists',
+          {'sort': i},
+          where: 'id = ?',
+          whereArgs: [ids[i]],
+        );
+      }
+    });
+    playlistsRevision.value++;
   }
 
   // ---- 备份 v3 ----

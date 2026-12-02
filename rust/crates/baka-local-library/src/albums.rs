@@ -388,7 +388,7 @@ mod tests {
                 )
                 .unwrap();
             lib.db
-                .execute_batch("DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; DROP TABLE directory_roots; DROP TABLE asset_directories; DROP TABLE album_memberships; PRAGMA user_version=7;")
+                .execute_batch("DROP INDEX playlists_library_order; ALTER TABLE playlists DROP COLUMN library_position; DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; DROP TABLE directory_roots; DROP TABLE asset_directories; DROP TABLE album_memberships; PRAGMA user_version=7;")
                 .unwrap();
             if corrupt {
                 lib.db.execute("UPDATE track_metadata SET payload='null' WHERE asset_id=(SELECT MAX(id) FROM assets)", []).unwrap();
@@ -852,7 +852,7 @@ mod tests {
             .unwrap();
         // Fail after earlier keyset pages have been rebuilt: the whole migration
         // must roll back, including its version, not leave a partially merged UI.
-        lib.db.execute_batch("DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; DROP TABLE directory_roots;").unwrap();
+        lib.db.execute_batch("DROP INDEX playlists_library_order; ALTER TABLE playlists DROP COLUMN library_position; DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; DROP TABLE directory_roots;").unwrap();
         lib.db.pragma_update(None, "user_version", 9).unwrap();
         lib.db.execute_batch("CREATE TRIGGER deny_last BEFORE UPDATE ON album_memberships WHEN NEW.asset_id=(SELECT MAX(id) FROM assets) BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
         drop(lib);
@@ -879,7 +879,7 @@ mod tests {
             lib.db
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            13
+            14
         );
         assert_eq!(lib.page(&source, None, 256).unwrap(), before);
         let groups = lib.album_groups_page(&source, None, 10).unwrap();
@@ -925,7 +925,7 @@ mod tests {
             )
             .unwrap();
         }
-        lib.db.execute_batch("DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; DROP TABLE directory_roots;").unwrap();
+        lib.db.execute_batch("DROP INDEX playlists_library_order; ALTER TABLE playlists DROP COLUMN library_position; DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; DROP TABLE directory_roots;").unwrap();
         lib.db.pragma_update(None, "user_version", 9).unwrap();
         drop(lib);
         let lib = Library::open(&path).unwrap();

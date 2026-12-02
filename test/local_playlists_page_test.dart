@@ -19,6 +19,7 @@ import 'package:baka_music/features/library/library_stat_card.dart';
 import 'package:baka_music/features/local_music/local_track_list.dart';
 import 'package:baka_music/features/local_music/local_playlist_track_picker.dart';
 import 'package:baka_music/features/library/library_playlist_card.dart';
+import 'package:baka_music/features/library/library_playlist_editor.dart';
 import 'package:baka_music/features/local_music/local_workspace_shell.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
@@ -767,7 +768,10 @@ void main() {
           expect(
             tester
                 .widget<AdaptiveOverlayDialog>(
-                  find.byType(AdaptiveOverlayDialog),
+                  find.descendant(
+                    of: find.byType(LibraryPlaylistEditor),
+                    matching: find.byType(AdaptiveOverlayDialog),
+                  ),
                 )
                 .show,
             false,

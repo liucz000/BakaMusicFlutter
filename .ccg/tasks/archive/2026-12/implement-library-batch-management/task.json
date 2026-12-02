@@ -1,0 +1,12 @@
+{
+  "id": "implement-library-batch-management",
+  "title": "实现双模式歌单排序与批量管理",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "high",
+  "domain": "frontend-native",
+  "currentPhase": "completed",
+  "nextAction": "Archived after implementation, local review and passing host validation",
+  "createdAt": "2026-12-02T07:18:09.2278879Z",
+  "branch": "main"
+}

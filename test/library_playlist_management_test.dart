@@ -1,0 +1,171 @@
+import 'package:baka_music/features/library/library_playlist_management.dart';
+import 'package:baka_music/features/local_music/local_workspace_shell.dart';
+import 'package:baka_music/ui/adaptive/adaptive_dialog.dart';
+import 'package:baka_music/widgets/baka_menu.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'workspace_shell_test.dart' show Harness;
+
+class _ManagementFixture extends StatefulWidget {
+  const _ManagementFixture(this.controller);
+  final LibraryPlaylistManagementController controller;
+  @override
+  State<_ManagementFixture> createState() => _ManagementFixtureState();
+}
+
+class _ManagementFixtureState extends State<_ManagementFixture> {
+  bool popup = false;
+  @override
+  Widget build(BuildContext context) => LibraryPlaylistManagementBackBoundary(
+    controller: widget.controller,
+    child: Stack(
+      children: [
+        Column(
+          children: [
+            TextButton(
+              onPressed: () => widget.controller.beginSelection('a'),
+              child: const Text('Select playlist'),
+            ),
+            BakaMenu<String>(
+              tooltip: 'Playlist test more',
+              items: const [BakaMenuItem('delete', 'Test delete playlists')],
+              onSelected: (_) {},
+            ),
+            TextButton(
+              onPressed: () => setState(() => popup = true),
+              child: const Text('Confirm removal'),
+            ),
+          ],
+        ),
+        AdaptiveOverlayDialog(
+          show: popup,
+          title: 'Removal dialog',
+          onDismissRequest: () => setState(() => popup = false),
+          content: const Text('Confirmation content'),
+        ),
+      ],
+    ),
+  );
+}
+
+void main() {
+  test('selection keys and sorting drafts survive reconciliation and cancel safely', () {
+    final c = LibraryPlaylistManagementController();
+    addTearDown(c.dispose);
+    c.beginSelection('b');
+    c.reconcile(['c', 'b', 'a']);
+    expect(c.selectedIds, {'b'});
+    c.selectAll(['c', 'b', 'a']);
+    expect(c.selectedIds, {'a', 'b', 'c'});
+    c.selectAll(['c', 'b', 'a']);
+    expect(c.selectedIds, isEmpty);
+    c.beginSorting(['c', 'b', 'a']);
+    c.reorder(2, 0);
+    expect(c.draftIds, ['a', 'c', 'b']);
+    c.reconcile(['new', 'c', 'a']);
+    expect(c.draftIds, ['new', 'a', 'c']);
+    c.busy = true;
+    c.cancel();
+    expect(c.sorting, true);
+    c.retire();
+    expect(c.active, false);
+    expect(c.busy, true);
+  });
+  testWidgets(
+    'real workspace back closes popup then selection then tab history',
+    (tester) async {
+      final c = LibraryPlaylistManagementController();
+      final owner = Harness();
+      await owner.mount(
+        tester,
+        wrap: (child) => MiuixSystemTheme(child: child),
+        localBuilder: (_) => LocalWorkspaceShell(
+          miniPlayer: const SizedBox.shrink(),
+          pageBuilder: (_, index, _) =>
+              index == 2 ? _ManagementFixture(c) : Text('Tab $index'),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('local-navigation-rail-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Select playlist'));
+      await tester.pumpAndSettle();
+      expect(c.selecting, true);
+      await tester.tap(find.byTooltip('Playlist test more'));
+      await tester.pumpAndSettle();
+      expect(find.text('Test delete playlists'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Test delete playlists'), findsNothing);
+      expect(c.selecting, true);
+      await tester.tap(find.text('Confirm removal'));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Removal dialog'), findsNothing);
+      expect(c.selecting, true);
+      expect(find.text('Select playlist'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(c.active, false);
+      expect(find.text('Select playlist'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Tab 0'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('local-navigation-rail-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Select playlist'));
+      await tester.pumpAndSettle();
+      c.busy = true;
+      await tester.tap(find.byKey(const ValueKey('local-navigation-rail-0')));
+      await tester.pumpAndSettle();
+      expect(c.active, false);
+      expect(c.busy, true);
+      c.busy = false;
+      await tester.tap(find.byKey(const ValueKey('local-navigation-rail-2')));
+      await tester.pumpAndSettle();
+      expect(c.active, false);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Tab 0'), findsOneWidget);
+      await owner.finish(tester);
+      c.dispose();
+    },
+  );
+  for (final width in [280.0, 600.0]) {
+    testWidgets('management heading scales within $width width', (
+      tester,
+    ) async {
+      final c = LibraryPlaylistManagementController()..beginSelection('a');
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: Size(width, 800),
+                textScaler: TextScaler.linear(2),
+              ),
+              child: Center(
+                child: SizedBox(
+                  width: width,
+                  child: LibraryPlaylistManagementHeading(
+                    controller: c,
+                    ids: const ['a'],
+                    onDelete: () {},
+                    onSaveOrder: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('取消全选'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+    });
+  }
+}

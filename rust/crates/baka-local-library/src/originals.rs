@@ -215,7 +215,7 @@ mod tests {
             )
             .unwrap();
             let before = lib.page(&source, None, 1).unwrap();
-            lib.db.execute_batch("DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; PRAGMA user_version=12;").unwrap();
+            lib.db.execute_batch("DROP INDEX playlists_library_order; ALTER TABLE playlists DROP COLUMN library_position; DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; PRAGMA user_version=12;").unwrap();
             if conflict {
                 lib.db
                     .execute_batch("CREATE TABLE original_assets(keep TEXT);")

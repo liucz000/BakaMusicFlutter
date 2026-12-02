@@ -1,5 +1,6 @@
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart' show MiuixCheckbox;
 
 import '../data/model/models.dart';
 import 'music_video_badge.dart';
@@ -40,6 +41,9 @@ class MusicTrackTile extends StatelessWidget {
     this.subtitle,
     this.trailing,
     this.selected = false,
+    this.selecting = false,
+    this.selectionEnabled = true,
+    this.onToggleSelected,
     this.surface,
   });
   final Track track;
@@ -47,6 +51,8 @@ class MusicTrackTile extends StatelessWidget {
   final VoidCallback? onMore;
   final Widget? leading, subtitle, trailing;
   final bool selected;
+  final bool selecting, selectionEnabled;
+  final VoidCallback? onToggleSelected;
   final Color? surface;
   @override
   Widget build(BuildContext context) {
@@ -56,14 +62,36 @@ class MusicTrackTile extends StatelessWidget {
     final badge = trackQualityBadge(track);
     return MusicTrackRow(
       title: track.title,
-      onTap: onTap,
+      onTap: selecting ? (selectionEnabled ? onToggleSelected : null) : onTap,
       selected: selected,
       surface: surface,
-      leading:
-          leading ??
-          (track.isLocal
-              ? SavedTrackArtwork(track: track, size: 50)
-              : TrackArtwork(url: track.artwork, size: 50, radius: 12)),
+      leading: selecting
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                MiuixCheckbox(
+                  value: selected,
+                  onChanged: selectionEnabled && onToggleSelected != null
+                      ? (_) => onToggleSelected!()
+                      : null,
+                ),
+                IgnorePointer(
+                  child:
+                      leading ??
+                      (track.isLocal
+                          ? SavedTrackArtwork(track: track, size: 50)
+                          : TrackArtwork(
+                              url: track.artwork,
+                              size: 50,
+                              radius: 12,
+                            )),
+                ),
+              ],
+            )
+          : leading ??
+                (track.isLocal
+                    ? SavedTrackArtwork(track: track, size: 50)
+                    : TrackArtwork(url: track.artwork, size: 50, radius: 12)),
       subtitle: Row(
         children: [
           if (badge != null)
@@ -104,15 +132,16 @@ class MusicTrackTile extends StatelessWidget {
           ),
         ],
       ),
-      trailing:
-          trailing ??
-          (onMore == null
-              ? null
-              : IconButton(
-                  tooltip: tr('歌曲选项'),
-                  onPressed: onMore,
-                  icon: const Icon(Icons.more_vert_rounded, size: 21),
-                )),
+      trailing: selecting
+          ? const SizedBox.shrink()
+          : trailing ??
+                (onMore == null
+                    ? null
+                    : IconButton(
+                        tooltip: tr('歌曲选项'),
+                        onPressed: onMore,
+                        icon: const Icon(Icons.more_vert_rounded, size: 21),
+                      )),
     );
   }
 }

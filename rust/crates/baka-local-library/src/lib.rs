@@ -122,7 +122,7 @@ impl Library {
             tx.execute_batch(include_str!("schema.sql"))?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
             tx.pragma_update(None, "user_version", 1)?;
-        } else if !(1..=13).contains(&version) || app != APPLICATION_ID {
+        } else if !(1..=14).contains(&version) || app != APPLICATION_ID {
             return Err(Error::IncompatibleDatabase);
         }
         if version < 2 {
@@ -172,6 +172,10 @@ impl Library {
         if version < 13 {
             tx.execute_batch(include_str!("migration_v13.sql"))?;
             tx.pragma_update(None, "user_version", 13)?;
+        }
+        if version < 14 {
+            playlists::migrate_overview_order(&tx)?;
+            tx.pragma_update(None, "user_version", 14)?;
         }
         tx.commit()?;
         Ok(Self { db })

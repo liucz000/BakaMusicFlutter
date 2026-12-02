@@ -40,7 +40,7 @@ class BakaMenuItem<T> {
 }
 
 /// Shared window-level menu, including routes without a MiuixScaffold.
-class BakaMenu<T> extends StatelessWidget {
+class BakaMenu<T> extends StatefulWidget {
   const BakaMenu({
     super.key,
     required this.tooltip,
@@ -58,29 +58,116 @@ class BakaMenu<T> extends StatelessWidget {
   final Widget? child;
 
   @override
+  State<BakaMenu<T>> createState() => _BakaMenuState<T>();
+}
+
+class _BakaMenuState<T> extends State<BakaMenu<T>> {
+  LocalHistoryEntry? _entry;
+  ModalRoute<dynamic>? _route;
+  int _menuGeneration = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (!TickerMode.valuesOf(context).enabled ||
+        (_route != null && !identical(route, _route))) {
+      _closeMenu();
+    }
+    _route = route;
+  }
+
+  void _notifyBackState() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _route?.isCurrent != true ||
+          !TickerMode.valuesOf(context).enabled) {
+        return;
+      }
+      // Root-overlay dropdowns have no route PopScope. Refresh the enclosing
+      // NavigatorPopHandler when their source route gains/loses local history.
+      NavigationNotification(
+        canHandlePop:
+            _route!.canPop ||
+            _route!.popDisposition == RoutePopDisposition.doNotPop,
+      ).dispatch(context);
+    });
+  }
+
+  void _closeMenu() {
+    final entry = _entry;
+    _entry = null;
+    entry?.remove();
+    if (entry != null) {
+      _menuGeneration++;
+      _notifyBackState();
+    }
+  }
+
+  void _expandedChanged(bool expanded) {
+    if (expanded && _entry == null) {
+      final route = ModalRoute.of(context);
+      if (route == null) return;
+      late final LocalHistoryEntry entry;
+      entry = LocalHistoryEntry(
+        onRemove: () {
+          if (!identical(_entry, entry)) return;
+          _entry = null;
+          // Window dropdowns live above the route in the root Overlay. Recreate
+          // their anchor to dispose that overlay when route history handles back.
+          if (mounted) setState(() => _menuGeneration++);
+          _notifyBackState();
+        },
+      );
+      _entry = entry;
+      route.addLocalHistoryEntry(entry);
+      _notifyBackState();
+    } else if (!expanded && _entry != null) {
+      final entry = _entry;
+      _entry = null;
+      entry!.remove();
+      _notifyBackState();
+    }
+  }
+
+  @override
+  void dispose() {
+    final entry = _entry;
+    _entry = null;
+    entry?.remove();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => Tooltip(
-    message: tooltip,
+    message: widget.tooltip,
     child: MiuixWindowIconDropdownMenu(
-      enabled: enabled && onSelected != null && items.isNotEmpty,
+      enabled:
+          widget.enabled &&
+          widget.onSelected != null &&
+          widget.items.isNotEmpty,
       maxHeight: (AdaptiveLayout.of(context).visibleHeight - 16).clamp(
         0.0,
         MediaQuery.sizeOf(context).height * .65,
       ),
       backgroundColor: Colors.transparent,
+      key: ValueKey(_menuGeneration),
+      onExpandedChange: _expandedChanged,
       entry: MiuixDropdownEntry(
         items: [
-          for (final item in items)
+          for (final item in widget.items)
             MiuixDropdownItem(
               text: item.label,
               summary: item.summary,
-              selected: selected != null && selected == item.value,
+              selected:
+                  widget.selected != null && widget.selected == item.value,
               enabled: item.enabled,
               icon: item.buildIcon(context, size: 20),
-              onClick: () => onSelected?.call(item.value),
+              onClick: () => widget.onSelected?.call(item.value),
             ),
         ],
       ),
-      child: child ?? const Icon(Icons.more_vert_rounded),
+      child: widget.child ?? const Icon(Icons.more_vert_rounded),
     ),
   );
 }

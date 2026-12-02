@@ -837,6 +837,40 @@ class LocalLibraryService {
     playlistsRevision.value++;
   }
 
+  /// Save all local playlist IDs in their intended overview order.
+  /// A changed catalog rejects the snapshot so callers can refresh and retry.
+  Future<void> savePlaylistOrder(List<String> ids) async {
+    await _action({'op': 'savePlaylistOrder', 'ids': List<String>.of(ids)});
+    playlistsRevision.value++;
+  }
+
+  Future<int> deletePlaylists(List<String> ids) async {
+    if (ids.isEmpty) return 0;
+    final removed = await _action({
+      'op': 'deletePlaylists',
+      'ids': List<String>.of(ids),
+    }) as int;
+    if (removed > 0) playlistsRevision.value++;
+    return removed;
+  }
+
+  Future<int> removePlaylistTracks(
+    String id,
+    List<({String trackId, String assetId})> tracks,
+  ) async {
+    if (tracks.isEmpty) return 0;
+    final removed = await _action({
+      'op': 'removePlaylistTracks',
+      'id': id,
+      'tracks': [
+        for (final track in tracks)
+          {'trackId': track.trackId, 'assetId': track.assetId},
+      ],
+    }) as int;
+    if (removed > 0) playlistsRevision.value++;
+    return removed;
+  }
+
   Future<void> setPlaylistTrack(
     String id, {
     required String trackId,

@@ -8,6 +8,85 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'local playlist management commits order and batches through native JSON',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'baka-manage-api-',
+      );
+      final bridge = await RustBridge.ensureCore();
+      var service = await LocalLibraryService.open(
+        bridge: bridge,
+        directory: directory.path,
+      );
+      addTearDown(() async {
+        await service.close();
+        await directory.delete(recursive: true);
+      });
+      final source = await service.createSource();
+      final generation = await service.startScan(source);
+      await service.commitBatch(
+        source: source,
+        generation: generation,
+        sequence: '0',
+        observations: const [
+          LocalObservation(locator: 'first.flac', size: 1),
+          LocalObservation(locator: 'second.flac', size: 2),
+        ],
+        complete: true,
+      );
+      final assets = await service.page(source);
+      final a = await service.createPlaylist('A');
+      final b = await service.createPlaylist('B');
+      final c = await service.createPlaylist('C');
+      expect((await service.playlists()).map((p) => p.id), [c.id, b.id, a.id]);
+      var revision = LocalLibraryService.playlistsRevision.value;
+      await expectLater(
+        service.savePlaylistOrder([a.id, a.id, c.id]),
+        throwsA(isA<RustBridgeException>()),
+      );
+      expect(LocalLibraryService.playlistsRevision.value, revision);
+      await service.savePlaylistOrder([b.id, a.id, c.id]);
+      expect(LocalLibraryService.playlistsRevision.value, ++revision);
+      expect(
+        (await service.playlists(afterId: b.id, limit: 1)).single.id,
+        a.id,
+      );
+      await service.close();
+      service = await LocalLibraryService.open(
+        bridge: bridge,
+        directory: directory.path,
+      );
+      expect((await service.playlists()).map((p) => p.id), [b.id, a.id, c.id]);
+      final tracks = [
+        for (final asset in assets) (trackId: asset.trackId, assetId: asset.id),
+      ];
+      await service.addPlaylistTracks(a.id, tracks);
+      await service.setSourceAvailability(
+        source: source,
+        generation: generation,
+        availability: LocalSourceAvailability.offline,
+      );
+      revision = LocalLibraryService.playlistsRevision.value;
+      await expectLater(
+        service.removePlaylistTracks(a.id, [
+          tracks.first,
+          (trackId: assets.last.trackId, assetId: assets.first.id),
+        ]),
+        throwsA(isA<RustBridgeException>()),
+      );
+      expect(LocalLibraryService.playlistsRevision.value, revision);
+      expect((await service.playlist(a.id)).trackCount, 2);
+      expect(await service.removePlaylistTracks(a.id, tracks), 2);
+      expect(LocalLibraryService.playlistsRevision.value, ++revision);
+      expect(await service.removePlaylistTracks(a.id, tracks), 0);
+      expect(LocalLibraryService.playlistsRevision.value, revision);
+      expect(await service.deletePlaylists([a.id, a.id, b.id]), 2);
+      expect(LocalLibraryService.playlistsRevision.value, ++revision);
+      expect((await service.playlists()).single.id, c.id);
+      expect((await service.page(source)).length, 2);
+    },
+  );
+  test(
     'native collection catalog and play all preserve exact source identity',
     () async {
       final directory = await Directory.systemTemp.createTemp(

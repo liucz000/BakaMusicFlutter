@@ -272,7 +272,9 @@ void main() {
           buttons: kSecondaryMouseButton,
         );
       } else {
-        await tester.longPress(card);
+        await tester.tap(
+          find.descendant(of: card, matching: find.byIcon(Icons.more_vert)),
+        );
       }
       await tester.pumpAndSettle();
       expect(find.text('同步歌单'), findsOneWidget);
@@ -292,4 +294,121 @@ void main() {
       await tester.runAsync(() => LibraryService.instance.deletePlaylist(id));
     });
   }
+  testWidgets(
+    'long press selects cards and confirmation back preserves selection',
+    (tester) async {
+      late String a, b;
+      await tester.runAsync(() async {
+        a = await LibraryService.instance.createPlaylist('Selection A');
+        b = await LibraryService.instance.createPlaylist('Selection B');
+      });
+      await mount(tester);
+      final card = find.byKey(ValueKey(('library-playlist', a)));
+      await tester.ensureVisible(card);
+      await tester.longPress(card);
+      await tester.pumpAndSettle();
+      expect(find.text('已选 1 个歌单'), findsOneWidget);
+      expect(find.text('重命名'), findsNothing);
+      expect(find.byType(MiuixCheckbox), findsNWidgets(2));
+      final checkbox = find.descendant(
+        of: card,
+        matching: find.byType(MiuixCheckbox),
+      );
+      final artwork = find.descendant(
+        of: card,
+        matching: find.byIcon(Icons.queue_music_rounded),
+      );
+      final title = find.descendant(
+        of: card,
+        matching: find.text('Selection A'),
+      );
+      expect(
+        tester.getCenter(checkbox).dx,
+        lessThan(tester.getCenter(artwork).dx),
+      );
+      expect(
+        tester.getCenter(artwork).dx,
+        lessThan(tester.getCenter(title).dx),
+      );
+      expect(
+        find.descendant(of: card, matching: find.byIcon(Icons.more_vert)),
+        findsNothing,
+      );
+      await tester.tap(find.text('全选'));
+      await tester.pumpAndSettle();
+      expect(find.text('已选 2 个歌单'), findsOneWidget);
+      expect(find.text('取消全选'), findsOneWidget);
+      await tester.tap(find.byTooltip('更多'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除所选歌单'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('不删除音乐文件'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('不删除音乐文件'), findsNothing);
+      expect(find.text('已选 2 个歌单'), findsOneWidget);
+      await tester.tap(find.text('完成'));
+      await tester.pumpAndSettle();
+      expect(find.text('我的歌单'), findsOneWidget);
+      expect(find.byType(MiuixCheckbox), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(
+        () => LibraryService.instance.deletePlaylists([a, b]),
+      );
+    },
+  );
+  testWidgets('playlist sorting cancel discards and done persists in place', (
+    tester,
+  ) async {
+    late String a, b;
+    await tester.runAsync(() async {
+      a = await LibraryService.instance.createPlaylist('Order A');
+      b = await LibraryService.instance.createPlaylist('Order B');
+    });
+    await mount(tester);
+    Future<List<String>> ids() async =>
+        (await LibraryService.instance.playlists()).map((p) => p.id).toList();
+    Future<void> enterSorting() async {
+      await tester.ensureVisible(find.byTooltip('歌单管理'));
+      await tester.tap(find.byTooltip('歌单管理'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('调整歌单顺序'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> moveA() async {
+      final card = find.byKey(ValueKey(('library-playlist', a)));
+      await tester.ensureVisible(card);
+      await tester.tap(
+        find.descendant(of: card, matching: find.byTooltip('移到顶部')),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await enterSorting();
+    await moveA();
+    expect(
+      tester.getTopLeft(find.text('Order A')).dy,
+      lessThan(tester.getTopLeft(find.text('Order B')).dy),
+    );
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(await tester.runAsync(ids), [b, a]);
+    await enterSorting();
+    await moveA();
+    await tester.tap(find.text('完成'));
+    for (var i = 0; i < 60 && find.text('我的歌单').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('我的歌单'), findsOneWidget);
+    expect(await tester.runAsync(ids), [a, b]);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(
+      () => LibraryService.instance.deletePlaylists([a, b]),
+    );
+  });
 }

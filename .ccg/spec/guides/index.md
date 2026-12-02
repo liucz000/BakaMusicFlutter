@@ -382,3 +382,16 @@ initial cover while member order restores. Test distinct actual image bytes and
 a cold palette on the first route frame; cached URL assertions alone miss
 incorrect retained frames. Retire pending entry work when its route, tab,
 workspace or newer selection supersedes it.
+
+## Collection management ownership
+
+Window-level dropdowns must register local history on their source route and
+notify the enclosing navigator when that history changes. Close the actual
+overlay when its source route or tab becomes inactive; back must dismiss a
+popup before leaving selection or consuming workspace tab history.
+
+Retire ephemeral selection and sort drafts when their owner becomes hidden or
+changes. Already-started transactional writes may finish, but fence their UI
+callbacks by owner and refresh the visible owner afterwards. Freeze typed song
+identities and metadata for a batch, retain failures for retry, and filter the
+snapshot once after removals rather than once per item.

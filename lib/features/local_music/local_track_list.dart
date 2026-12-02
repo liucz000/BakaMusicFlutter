@@ -91,6 +91,135 @@ class LocalTrackList extends StatefulWidget {
 }
 
 class _LocalTrackListState extends State<LocalTrackList> {
+  List<Track>? _selectionTracks;
+  final _selectedTrackIds = <String>{};
+  bool _selectionBusy = false;
+  int _selectionEpoch = 0;
+  bool Function()? _selectionIntentCurrent;
+  bool get _selecting => _selectionTracks != null;
+
+  void _startSelection(List<Track> tracks) {
+    if (_loading || widget.onSelectTrack != null) return;
+    _searchTimer?.cancel();
+    _searchFocus.unfocus();
+    setState(() {
+      _selectionEpoch++;
+      _selectionIntentCurrent = LocalPlaybackIntent.capture(context);
+      _selectionTracks = List.unmodifiable(tracks);
+      _selectedTrackIds.clear();
+    });
+  }
+
+  void _retireSelection() {
+    _selectionEpoch++;
+    _selectionTracks = null;
+    _selectedTrackIds.clear();
+    _selectionBusy = false;
+    _selectionIntentCurrent = null;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!TickerMode.valuesOf(context).enabled ||
+        _selectionIntentCurrent?.call() == false) {
+      _retireSelection();
+    }
+  }
+
+  void _doneSelection() {
+    if (_selectionBusy) return;
+    setState(() {
+      _selectionEpoch++;
+      _selectionTracks = null;
+      _selectedTrackIds.clear();
+    });
+    _reload();
+  }
+
+  void _toggleTrack(Track track) {
+    if (_selectionBusy) return;
+    final id = track.id as String;
+    setState(() {
+      if (!_selectedTrackIds.add(id)) _selectedTrackIds.remove(id);
+    });
+  }
+
+  Future<void> _removeSelectedFavorites() async {
+    if (_selectionBusy || !_selecting || !_favoritesOnly) return;
+    final owner = _ownerRevision;
+    final epoch = _selectionEpoch;
+    final library = widget.library;
+    final tracks = _selectionTracks!
+        .where((t) => _selectedTrackIds.contains(t.id))
+        .toList();
+    setState(() => _selectionBusy = true);
+    var failures = 0;
+    final removedIds = <String>{};
+    try {
+      for (final track in tracks) {
+        if (!mounted ||
+            owner != _ownerRevision ||
+            epoch != _selectionEpoch ||
+            !TickerMode.valuesOf(context).enabled ||
+            _selectionIntentCurrent?.call() == false ||
+            ModalRoute.of(context)?.isCurrent == false) {
+          return;
+        }
+        try {
+          await library.setFavorite(
+            trackId: track.id as String,
+            assetId: track.raw['assetId'] as String,
+            favorite: false,
+          );
+          if (!mounted ||
+              owner != _ownerRevision ||
+              epoch != _selectionEpoch ||
+              !TickerMode.valuesOf(context).enabled ||
+              _selectionIntentCurrent?.call() == false) {
+            return;
+          }
+          setState(() {
+            _selectedTrackIds.remove(track.id);
+            removedIds.add(track.id as String);
+          });
+        } catch (_) {
+          failures++;
+        }
+      }
+      if (!mounted ||
+          owner != _ownerRevision ||
+          epoch != _selectionEpoch ||
+          !TickerMode.valuesOf(context).enabled ||
+          _selectionIntentCurrent?.call() == false) {
+        return;
+      }
+      final succeeded = tracks.length - failures;
+      setState(() {
+        _selectionTracks = _selectionTracks!
+            .where((track) => !removedIds.contains(track.id))
+            .toList();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            failures > 0
+                ? tr('已取消喜欢 {0} 首，{1} 首未能处理，请重试', [succeeded, failures])
+                : tr('已取消喜欢 {0} 首歌曲', [succeeded]),
+          ),
+        ),
+      );
+      if (failures == 0) {
+        _selectionBusy = false;
+        _doneSelection();
+      }
+    } finally {
+      if (mounted && owner == _ownerRevision && epoch == _selectionEpoch) {
+        setState(() => _selectionBusy = false);
+      }
+    }
+  }
+
   static const _pageSize = 50;
   List<Map<String, dynamic>>? _index;
   Map<String, int> _sections = {};
@@ -307,6 +436,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
     _detailArtwork = widget.initialArtwork;
     _scroll.addListener(() {
       if (_index == null &&
+          !_selecting &&
           !_legacyEnd &&
           !_fetching &&
           !_loading &&
@@ -327,6 +457,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   @override
   void didUpdateWidget(LocalTrackList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_selectionIntentCurrent?.call() == false) _retireSelection();
     if (oldWidget.searchRequest != widget.searchRequest) _focusSearch();
     final scopeChanged = oldWidget.allSources != widget.allSources;
     final sourceChanged =
@@ -337,6 +468,10 @@ class _LocalTrackListState extends State<LocalTrackList> {
         oldWidget.album?.key != widget.album?.key ||
         oldWidget.folder?.directoryId != widget.folder?.directoryId;
     if (sourceChanged) {
+      _selectionEpoch++;
+      _selectionTracks = null;
+      _selectedTrackIds.clear();
+      _selectionBusy = false;
       _favoritesOnly = widget.source == null && !widget.allSources;
       _ownerRevision++;
       _searchTimer?.cancel();
@@ -411,6 +546,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   }
 
   void _favoritesChanged() {
+    if (_selecting) return;
     if (_searchTimer?.isActive ?? false) return;
     _load(preserveScroll: true);
   }
@@ -1058,6 +1194,17 @@ class _LocalTrackListState extends State<LocalTrackList> {
     raw: {'assetId': entry.asset.id, 'localQuality': entry.metadata?.quality},
   );
 
+  Track _indexedCollectionTrack(Map<String, dynamic> item) {
+    final entry = _cache[item['assetId']];
+    if (entry != null) return _collectionTrack(entry);
+    return Track(
+      providerId: Track.localProviderId,
+      id: item['trackId'],
+      title: item['title'] as String,
+      raw: {'assetId': item['assetId']},
+    );
+  }
+
   Widget _collectionDetail(BuildContext context) {
     final embedded = DetailPaneScope.embeddedOf(context);
     final title = widget.album != null
@@ -1084,17 +1231,11 @@ class _LocalTrackListState extends State<LocalTrackList> {
                     collectionTrackMatches(_collectionTrack(entry), query),
               )
               .toList();
-    final tracks = _index == null
-        ? rows.map(_collectionTrack).toList()
-        : [
-            for (final item in _index!)
-              Track(
-                providerId: Track.localProviderId,
-                id: item['trackId'],
-                title: item['title'] as String,
-                raw: {'assetId': item['assetId']},
-              ),
-          ];
+    final tracks =
+        _selectionTracks ??
+        (_index == null
+            ? rows.map(_collectionTrack).toList()
+            : [for (final item in _index!) _indexedCollectionTrack(item)]);
     final count =
         widget.album?.trackCount ??
         widget.folder?.trackCount ??
@@ -1115,16 +1256,37 @@ class _LocalTrackListState extends State<LocalTrackList> {
         count: _index?.length ?? count,
         loadedCount: _index == null ? _rows.length : _cache.length,
         playCount: count,
-        itemCount: _index == null ? rows.length : _itemCount,
+        selecting: _selecting,
+        selectedCount: _selectedTrackIds.length,
+        selectionBusy: _selectionBusy,
+        selectionLimited: _index == null && !_legacyEnd,
+        allSelected:
+            tracks.isNotEmpty && _selectedTrackIds.length == tracks.length,
+        onSelectionStart: () => _startSelection(tracks),
+        onSelectionDone: _doneSelection,
+        onSelectAll: () => setState(() {
+          final ids = tracks.map((t) => t.id as String).toSet();
+          if (_selectedTrackIds.containsAll(ids)) {
+            _selectedTrackIds.clear();
+          } else {
+            _selectedTrackIds.addAll(ids);
+          }
+        }),
+        onBatchRemove: _favoritesOnly ? _removeSelectedFavorites : null,
+        batchRemoveLabel: '取消喜欢',
+        itemCount: tracks.length,
         tracks: tracks,
         currentTrack: PlayerService.instance.currentTrack,
         closeButton: embedded,
         bottomClearance: embedded ? 16 : 80,
         showDownload: false,
         onBack: () => Navigator.of(context).pop(),
-        onRefresh: _refresh,
-        onSearch: () => setState(() => _detailSearch = !_detailSearch),
-        onPlay: _loading || count == 0 || widget.onPlayQueue == null
+        onRefresh: _selecting ? () {} : _refresh,
+        onSearch: _selecting
+            ? null
+            : () => setState(() => _detailSearch = !_detailSearch),
+        onPlay:
+            _selecting || _loading || count == 0 || widget.onPlayQueue == null
             ? null
             : _playSnapshot,
         filter: !_detailSearch
@@ -1133,6 +1295,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                 child: TextField(
                   key: const ValueKey('local-library-search'),
+                  enabled: !_selecting,
                   controller: _search,
                   decoration: musicSearchDecoration(context, tr('在此列表中搜索')),
                   onChanged: (value) {
@@ -1171,7 +1334,18 @@ class _LocalTrackListState extends State<LocalTrackList> {
                   ],
                 ),
               ),
-        itemBuilder: (context, index) => _index == null
+        itemBuilder: (context, index) => _selecting
+            ? MusicTrackTile(
+                key: ValueKey(('selected-local', tracks[index].id)),
+                track: tracks[index],
+                onTap: null,
+                selecting: true,
+                selectionEnabled: !_selectionBusy,
+                selected: _selectedTrackIds.contains(tracks[index].id),
+                onToggleSelected: () => _toggleTrack(tracks[index]),
+                leading: _selectionArtwork(tracks[index]),
+              )
+            : _index == null
             ? _trackRow(context, rows[index])
             : _indexedRow(context, index),
         footer: Padding(
@@ -1198,6 +1372,15 @@ class _LocalTrackListState extends State<LocalTrackList> {
         ),
       ),
     );
+  }
+
+  Widget _selectionArtwork(Track track) {
+    final entry =
+        _cache[track.raw['assetId']] ??
+        _rows.where((e) => e.asset.id == track.raw['assetId']).firstOrNull;
+    return entry == null
+        ? const Icon(Icons.music_note_rounded, size: 50)
+        : LocalTrackArtwork(library: widget.library, entry: entry);
   }
 
   final _actionBusy = <String>{};

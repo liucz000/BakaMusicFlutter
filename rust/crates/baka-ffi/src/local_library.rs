@@ -350,6 +350,16 @@ enum Action {
     DeletePlaylist {
         id: String,
     },
+    SavePlaylistOrder {
+        ids: Vec<String>,
+    },
+    DeletePlaylists {
+        ids: Vec<String>,
+    },
+    RemovePlaylistTracks {
+        id: String,
+        tracks: Vec<PlaylistTrackIdentity>,
+    },
     SetPlaylistTrack {
         id: String,
         track_id: String,
@@ -1154,6 +1164,18 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
         Action::DeletePlaylist { id } => {
             library.delete_playlist(&id)?;
             Value::Null
+        }
+        Action::SavePlaylistOrder { ids } => {
+            library.save_playlist_order(&ids)?;
+            Value::Null
+        }
+        Action::DeletePlaylists { ids } => json!(library.delete_playlists(&ids)?),
+        Action::RemovePlaylistTracks { id, tracks } => {
+            let tracks: Vec<_> = tracks
+                .iter()
+                .map(|track| (track.track_id.as_str(), track.asset_id.as_str()))
+                .collect();
+            json!(library.remove_playlist_tracks(&id, &tracks)?)
         }
         Action::SetPlaylistTrack {
             id,

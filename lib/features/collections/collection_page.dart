@@ -1,6 +1,7 @@
 import '../../widgets/collection_list_rail.dart';
 
-import 'package:flutter_miuix/miuix.dart' show MiuixPopupScope, MiuixPopupHost;
+import 'package:flutter_miuix/miuix.dart'
+    show MiuixPopupScope, MiuixPopupHost, MiuixTextButton, MiuixButton;
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 
@@ -30,10 +31,12 @@ import '../../rust/collection_order.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
 import '../../ui/adaptive/adaptive_detail_workspace.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
+import '../../ui/adaptive/adaptive_dialog.dart';
 import '../../widgets/music_track_tile.dart';
 import '../../widgets/track_artwork.dart';
 import '../../widgets/track_actions.dart';
 import '../../widgets/batch_download_sheet.dart';
+import '../local_music/local_playback_intent.dart';
 import 'collection_track_filter.dart';
 import 'collection_header_metrics.dart';
 
@@ -49,6 +52,8 @@ class CollectionPage extends StatefulWidget {
     this.localRevision,
     this.allowSave = false,
     this.removeTrack,
+    this.onTracksChanged,
+    this.removeTrackLabel = '从歌单移除',
     this.initialArtwork,
   });
   final MusicEntity entity;
@@ -58,6 +63,8 @@ class CollectionPage extends StatefulWidget {
   /// Allow saving a transient imported snapshot, not an existing library list.
   final bool allowSave;
   final Future<void> Function(Track)? removeTrack;
+  final Future<void> Function()? onTracksChanged;
+  final String removeTrackLabel;
 
   /// Prewarmed automatic cover while the first member order is being restored.
   /// This is a seed, never an explicit cover override.
@@ -67,7 +74,169 @@ class CollectionPage extends StatefulWidget {
 }
 
 class _CollectionPageState extends State<CollectionPage> {
+  List<Track>? _selectionTracks;
+  final _selectedIds = <String>{};
+  bool _selectionBusy = false;
+  int _selectionEpoch = 0;
+  bool Function()? _selectionIntentCurrent;
+  bool get _selecting => _selectionTracks != null;
+  List<Track> get _displayTracks => _selectionTracks ?? _visible;
+
+  void _startSelection() {
+    if (_loading || _ordering || _showAlbums || _editingOrder) return;
+    _debounce?.cancel();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _selectionEpoch++;
+      _selectionIntentCurrent = LocalPlaybackIntent.capture(context);
+      _selectionTracks = List.unmodifiable(_visible);
+      _selectedIds.clear();
+    });
+  }
+
+  void _retireSelection() {
+    _selectionEpoch++;
+    _selectionTracks = null;
+    _selectedIds.clear();
+    _selectionBusy = false;
+    _selectionIntentCurrent = null;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!TickerMode.valuesOf(context).enabled ||
+        _selectionIntentCurrent?.call() == false) {
+      _retireSelection();
+    }
+  }
+
+  void _doneSelection() {
+    if (_selectionBusy) return;
+    setState(() {
+      _selectionEpoch++;
+      _selectionTracks = null;
+      _selectedIds.clear();
+    });
+  }
+
+  void _toggleSelected(Track track) {
+    if (_selectionBusy) return;
+    final id = NativeCollectionOrder.identity(track);
+    setState(() {
+      if (!_selectedIds.add(id)) _selectedIds.remove(id);
+    });
+  }
+
+  Future<void> _removeSelection() async {
+    final remove = widget.removeTrack;
+    if (remove == null || _selectionBusy || !_selecting) return;
+    final epoch = _selectionEpoch;
+    final request = _requests?.capture();
+    if (_requests != null && request == null) return;
+    final selected = _displayTracks
+        .where((t) => _selectedIds.contains(NativeCollectionOrder.identity(t)))
+        .toList();
+    setState(() => _selectionBusy = true);
+    var failures = 0;
+    final removedIds = <String>{};
+    try {
+      for (final track in selected) {
+        if (!mounted ||
+            epoch != _selectionEpoch ||
+            !TickerMode.valuesOf(context).enabled ||
+            _selectionIntentCurrent?.call() == false ||
+            request?.current == false ||
+            ModalRoute.of(context)?.isCurrent == false) {
+          return;
+        }
+        try {
+          await remove(track);
+          if (!mounted ||
+              epoch != _selectionEpoch ||
+              !TickerMode.valuesOf(context).enabled ||
+              _selectionIntentCurrent?.call() == false ||
+              request?.current == false) {
+            return;
+          }
+          setState(() {
+            final id = NativeCollectionOrder.identity(track);
+            _selectedIds.remove(id);
+            removedIds.add(id);
+          });
+        } catch (_) {
+          failures++;
+        }
+      }
+      if (!mounted ||
+          epoch != _selectionEpoch ||
+          !TickerMode.valuesOf(context).enabled ||
+          _selectionIntentCurrent?.call() == false ||
+          request?.current == false) {
+        return;
+      }
+      setState(() {
+        _selectionTracks = _selectionTracks!
+            .where(
+              (track) =>
+                  !removedIds.contains(NativeCollectionOrder.identity(track)),
+            )
+            .toList();
+      });
+      await _load(reset: true);
+      if (!mounted ||
+          epoch != _selectionEpoch ||
+          !TickerMode.valuesOf(context).enabled ||
+          _selectionIntentCurrent?.call() == false ||
+          request?.current == false) {
+        return;
+      }
+      final succeeded = selected.length - failures;
+      if (succeeded > 0) {
+        await _notifyTracksChanged();
+        if (!mounted ||
+            epoch != _selectionEpoch ||
+            !TickerMode.valuesOf(context).enabled ||
+            _selectionIntentCurrent?.call() == false ||
+            request?.current == false) {
+          return;
+        }
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            failures > 0
+                ? tr('已处理 {0} 首，{1} 首未能移除，请重试', [succeeded, failures])
+                : tr('已处理 {0} 首歌曲', [succeeded]),
+          ),
+        ),
+      );
+      if (failures == 0) {
+        _selectionBusy = false;
+        _doneSelection();
+      }
+    } finally {
+      if (mounted && epoch == _selectionEpoch) {
+        setState(() => _selectionBusy = false);
+      }
+    }
+  }
+
   static const _synchronousOrderLimit = 256;
+
+  Future<void> _notifyTracksChanged() async {
+    if (!mounted ||
+        !TickerMode.valuesOf(context).enabled ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    try {
+      await widget.onTracksChanged?.call();
+    } catch (error) {
+      debugPrint('[Collection] parent refresh failed: $error');
+    }
+  }
+
   late MusicEntity _entity = widget.entity;
   late final MusicEntity _requestEntity = widget.entity;
   String? _cursor, _albumCursor;
@@ -336,6 +505,11 @@ class _CollectionPageState extends State<CollectionPage> {
   @override
   void didUpdateWidget(CollectionPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_selectionIntentCurrent?.call() == false ||
+        oldWidget.entity.providerId != widget.entity.providerId ||
+        oldWidget.entity.id != widget.entity.id) {
+      _retireSelection();
+    }
     if (oldWidget.localRevision != widget.localRevision) {
       oldWidget.localRevision?.removeListener(_refreshLocal);
       widget.localRevision?.addListener(_refreshLocal);
@@ -350,6 +524,10 @@ class _CollectionPageState extends State<CollectionPage> {
   }
 
   void _workspaceChanged(bool active) {
+    _selectionEpoch++;
+    _selectionTracks = null;
+    _selectedIds.clear();
+    _selectionBusy = false;
     _generation++;
     _albumGeneration++;
     _artistDetailsGeneration++;
@@ -447,6 +625,7 @@ class _CollectionPageState extends State<CollectionPage> {
   }
 
   void _onScroll() {
+    if (_selecting) return;
     if (_scroll.isAutoScrolling) return;
     if (_showAlbums) {
       if (_scroll.position.extentAfter < 600 &&
@@ -715,8 +894,9 @@ class _CollectionPageState extends State<CollectionPage> {
       }
       cursor = result.$4;
       if (cursor == null) return tracks;
-      if (!cursors.add(cursor))
+      if (!cursors.add(cursor)) {
         throw const FormatException('Provider cursor cycle');
+      }
     }
     if (!cancelled()) throw StateError('Collection exceeds import page limit');
     return [];
@@ -852,15 +1032,22 @@ class _CollectionPageState extends State<CollectionPage> {
                     ButtonSegment(value: true, label: Text(tr("专辑"))),
                   ],
                   selected: {_showAlbums},
-                  onSelectionChanged: (value) => _selectAlbums(value.single),
+                  onSelectionChanged: (value) {
+                    if (_selecting) _doneSelection();
+                    _selectAlbums(value.single);
+                  },
                 ),
               )
             : null,
         loadedCount: _tracks.length,
         onBack: () => Navigator.pop(context),
-        onRefresh: _refresh,
-        onSearch: _showAlbums ? null : () => setState(() => _search = !_search),
-        onPlay: _visible.isEmpty ? null : () => _play(0, playAll: true),
+        onRefresh: _selecting ? () {} : _refresh,
+        onSearch: _showAlbums || _selecting
+            ? null
+            : () => setState(() => _search = !_search),
+        onPlay: _visible.isEmpty || _selecting
+            ? null
+            : () => _play(0, playAll: true),
         downloadLoader: _downloadTracks,
         onSave:
             !_showAlbums &&
@@ -882,6 +1069,7 @@ class _CollectionPageState extends State<CollectionPage> {
             ? Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                 child: TextField(
+                  enabled: !_selecting,
                   controller: _filter,
                   autofocus: true,
                   decoration: InputDecoration(
@@ -905,18 +1093,51 @@ class _CollectionPageState extends State<CollectionPage> {
         alphabeticSections: _showAlbums || _sort != 'title'
             ? const {}
             : _alphabeticSections,
-        itemCount: _showAlbums ? _albums.length : _visible.length,
-        tracks: _showAlbums ? const [] : _visible,
+        selecting: _selecting,
+        selectedCount: _selectedIds.length,
+        selectionBusy: _selectionBusy,
+        selectionLimited: !_end,
+        allSelected:
+            _displayTracks.isNotEmpty &&
+            _selectedIds.length ==
+                _displayTracks
+                    .map(NativeCollectionOrder.identity)
+                    .toSet()
+                    .length,
+        onSelectionStart: !_showAlbums && !_editingOrder
+            ? _startSelection
+            : null,
+        onSelectionDone: _doneSelection,
+        onSelectAll: () => setState(() {
+          final ids = _displayTracks
+              .map(NativeCollectionOrder.identity)
+              .toSet();
+          if (_selectedIds.containsAll(ids)) {
+            _selectedIds.clear();
+          } else {
+            _selectedIds.addAll(ids);
+          }
+        }),
+        onBatchRemove: widget.removeTrack == null ? null : _removeSelection,
+        batchRemoveLabel: widget.removeTrackLabel,
+        itemCount: _showAlbums ? _albums.length : _displayTracks.length,
+        tracks: _showAlbums ? const [] : _displayTracks,
         currentTrack: PlayerService.instance.currentTrack,
         itemBuilder: _showAlbums
             ? _albumTile
             : (context, i) {
                 // A sync can reorder or shrink the list while the menu is open.
                 // Its actions must keep targeting the song shown in the menu.
-                final track = _visible[i];
+                final track = _displayTracks[i];
                 return MusicTrackTile(
                   key: ValueKey((track.providerId, track.id)),
                   track: track,
+                  selecting: _selecting,
+                  selectionEnabled: !_selectionBusy,
+                  selected: _selectedIds.contains(
+                    NativeCollectionOrder.identity(track),
+                  ),
+                  onToggleSelected: () => _toggleSelected(track),
                   onTap: () => _play(i),
                   onMore: () => showTrackActions(
                     context,
@@ -925,7 +1146,10 @@ class _CollectionPageState extends State<CollectionPage> {
                         ? null
                         : () async {
                             await widget.removeTrack!(track);
-                            if (mounted) await _load(reset: true);
+                            if (mounted) {
+                              await _load(reset: true);
+                              await _notifyTracksChanged();
+                            }
                           },
                   ),
                 );
@@ -1034,6 +1258,16 @@ class CollectionView extends StatefulWidget {
   const CollectionView({
     super.key,
     this.controller,
+    this.selecting = false,
+    this.selectedCount = 0,
+    this.selectionBusy = false,
+    this.selectionLimited = false,
+    this.allSelected = false,
+    this.onSelectionStart,
+    this.onSelectionDone,
+    this.onSelectAll,
+    this.onBatchRemove,
+    this.batchRemoveLabel = '从歌单移除',
     this.tracks = const [],
     this.currentTrack,
     required this.title,
@@ -1075,6 +1309,13 @@ class CollectionView extends StatefulWidget {
     this.extraActions = const [],
     this.onExtraAction,
   });
+  final bool selecting, selectionBusy, selectionLimited, allSelected;
+  final int selectedCount;
+  final VoidCallback? onSelectionStart, onSelectionDone, onSelectAll;
+
+  /// Called only after shared confirmation. The owner awaits durable mutation.
+  final Future<void> Function()? onBatchRemove;
+  final String batchRemoveLabel;
   final AutoScrollController? controller;
   final List<Track> tracks;
   final ValueListenable<Track?>? currentTrack;
@@ -1109,8 +1350,15 @@ class _CollectionViewState extends State<CollectionView> {
   final _viewportKey = GlobalKey();
   final _trackSliverKey = GlobalKey();
   bool _showAlphabetic = true;
+  int _selectionEpoch = 0;
+  bool _confirming = false;
+  LocalHistoryEntry? _selectionHistory;
+  bool _removingHistory = false;
   bool get _alphabeticEligible =>
-      widget.sort == 'title' && !widget.albumMode && widget.onReorder == null;
+      widget.sort == 'title' &&
+      !widget.albumMode &&
+      widget.onReorder == null &&
+      !widget.selecting;
   bool get _indexVisible =>
       _alphabeticEligible &&
       _showAlphabetic &&
@@ -1130,6 +1378,7 @@ class _CollectionViewState extends State<CollectionView> {
 
   @override
   void dispose() {
+    _removeSelectionHistory();
     PaintingBinding.instance.systemFonts.removeListener(_headerMetrics.clear);
     _ownedScroll.dispose();
     super.dispose();
@@ -1151,6 +1400,127 @@ class _CollectionViewState extends State<CollectionView> {
   void didUpdateWidget(covariant CollectionView old) {
     super.didUpdateWidget(old);
     if (old.artwork != widget.artwork) unawaited(_cover());
+    if (old.selecting != widget.selecting) {
+      _selectionEpoch++;
+      if (widget.selecting) {
+        _installSelectionHistory();
+      } else {
+        _removeSelectionHistory();
+      }
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (!visible && widget.selecting) {
+      _selectionEpoch++;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !TickerMode.valuesOf(context).enabled) {
+          widget.onSelectionDone?.call();
+        }
+      });
+    } else if (widget.selecting) {
+      _installSelectionHistory();
+    }
+  }
+
+  void _installSelectionHistory() {
+    if (_selectionHistory != null) return;
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+    _selectionHistory = LocalHistoryEntry(
+      onRemove: () {
+        _selectionHistory = null;
+        if (!_removingHistory && mounted) widget.onSelectionDone?.call();
+      },
+    );
+    route.addLocalHistoryEntry(_selectionHistory!);
+  }
+
+  void _removeSelectionHistory() {
+    _removingHistory = true;
+    _selectionHistory?.remove();
+    _selectionHistory = null;
+    _removingHistory = false;
+  }
+
+  Future<void> _confirmRemove() async {
+    if (_confirming ||
+        widget.selectionBusy ||
+        widget.selectedCount == 0 ||
+        widget.onBatchRemove == null) {
+      return;
+    }
+    final epoch = _selectionEpoch;
+    final count = widget.selectedCount;
+    final label = tr(widget.batchRemoveLabel);
+    _confirming = true;
+    // Let the shared overflow menu finish dismissal before showing the dialog.
+    await Future<void>.delayed(Duration.zero);
+    if (!mounted || epoch != _selectionEpoch || !widget.selecting) {
+      _confirming = false;
+      return;
+    }
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        barrierColor: Colors.transparent,
+        builder: (dialogContext) => MiuixPopupScope(
+          establishRoot: true,
+          child: MiuixPopupHost(
+            child: AdaptiveOverlayDialog(
+              show: true,
+              title: label,
+              summary: tr('确定对已选 {0} 首歌曲执行“{1}”？只移除当前集合记录，不会删除原始文件。', [
+                count,
+                label,
+              ]),
+              onDismissRequest: () => Navigator.pop(dialogContext, false),
+              content: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                children: [
+                  MiuixTextButton(
+                    tr('取消'),
+                    onPressed: () => Navigator.pop(dialogContext, false),
+                  ),
+                  MiuixButton(
+                    onPressed: () => Navigator.pop(dialogContext, true),
+                    child: Text(tr('确认')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      if (confirmed == true &&
+          mounted &&
+          epoch == _selectionEpoch &&
+          widget.selecting &&
+          !widget.selectionBusy &&
+          TickerMode.valuesOf(context).enabled &&
+          ModalRoute.of(context)?.isCurrent != false) {
+        await widget.onBatchRemove?.call();
+      }
+    } catch (error) {
+      if (mounted && epoch == _selectionEpoch) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(tr('操作失败，请重试'))));
+      }
+    } finally {
+      _confirming = false;
+    }
+  }
+
+  void _back() {
+    if (widget.selecting) {
+      if (!widget.selectionBusy) widget.onSelectionDone?.call();
+    } else {
+      widget.onBack();
+    }
   }
 
   Future<void> _cover() async {
@@ -1207,13 +1577,18 @@ class _CollectionViewState extends State<CollectionView> {
       _accent ?? colors.primary,
       dark ? .24 : .18,
     )!;
-    return ColoredBox(
-      color: tint,
-      child: SafeArea(
-        top: false,
-        bottom: false,
-        child: LayoutBuilder(
-          builder: (context, bounds) => _buildViewport(context, bounds, tint),
+    // Local route history is consumed only after every popup PopScope allows
+    // the back event. Two sibling PopScope callbacks would both fire.
+    return PopScope<Object?>(
+      canPop: !widget.selectionBusy,
+      child: ColoredBox(
+        color: tint,
+        child: SafeArea(
+          top: false,
+          bottom: false,
+          child: LayoutBuilder(
+            builder: (context, bounds) => _buildViewport(context, bounds, tint),
+          ),
         ),
       ),
     );
@@ -1331,7 +1706,7 @@ class _CollectionViewState extends State<CollectionView> {
                   widget.closeButton
                       ? Icons.close_rounded
                       : Icons.arrow_back_rounded,
-                  widget.onBack,
+                  _back,
                   colors,
                   tooltip: widget.closeButton ? tr('关闭') : tr('返回'),
                 ),
@@ -1551,70 +1926,133 @@ class _CollectionViewState extends State<CollectionView> {
                   contentPadding.right,
                   compact ? 4 : 10,
                 ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        widget.albumMode
-                            ? tr('专辑列表 ({0})', [widget.itemCount])
-                            : tr('歌曲列表 ({0})', [widget.itemCount]),
-                        style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (widget.onToggleOrderEditing != null)
-                      if (widget.onReorder != null)
-                        TextButton.icon(
-                          onPressed: widget.onToggleOrderEditing,
-                          icon: const Icon(Icons.check_rounded, size: 18),
-                          label: Text(tr("完成")),
-                        )
-                      else
-                        IconButton(
-                          tooltip: tr("调整顺序"),
-                          onPressed: widget.onToggleOrderEditing,
-                          icon: const Icon(Icons.edit_rounded, size: 20),
-                        ),
-                    if (_alphabeticEligible && widget.itemCount > 0)
-                      IconButton(
-                        tooltip: tr(_showAlphabetic ? '隐藏字母索引' : '显示字母索引'),
-                        onPressed: () =>
-                            setState(() => _showAlphabetic = !_showAlphabetic),
-                        icon: Icon(Icons.sort_by_alpha, size: 18),
-                      ),
-                    if (widget.onSort != null && widget.onReorder == null)
-                      BakaMenu<String>(
-                        tooltip: tr("排序"),
-                        selected: widget.sort,
-                        onSelected: widget.onSort,
-                        items: [
-                          for (final e
-                              in {
-                                'default': tr("默认排序"),
-                                'title': tr("按歌曲名称"),
-                                'artist': tr("按作者"),
-                                'reverse': tr("倒序"),
-                                'custom': tr("自定义"),
-                              }.entries.where(
-                                (e) => widget.availableSorts.contains(e.key),
-                              ))
-                            BakaMenuItem(e.key, e.value),
-                        ],
-                        child: Padding(
-                          padding: EdgeInsets.all(10),
-                          child: Row(
-                            children: [
-                              Icon(Icons.sort_rounded, size: 18),
-                              SizedBox(width: 4),
-                              Text(tr("排序")),
-                            ],
+                child: widget.selecting
+                    ? Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            tr('已选 {0} 首', [widget.selectedCount]),
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
+                          MiuixTextButton(
+                            tr(
+                              widget.allSelected
+                                  ? '取消全选'
+                                  : widget.selectionLimited
+                                  ? '全选已加载 {0} 首'
+                                  : '全选',
+                              [widget.itemCount],
+                            ),
+                            onPressed: widget.selectionBusy
+                                ? null
+                                : widget.onSelectAll,
+                          ),
+                          MiuixTextButton(
+                            tr('完成'),
+                            onPressed: widget.selectionBusy
+                                ? null
+                                : widget.onSelectionDone,
+                          ),
+                          BakaMenu<String>(
+                            tooltip: tr('更多'),
+                            enabled: !widget.selectionBusy,
+                            items: [
+                              if (widget.onBatchRemove != null)
+                                BakaMenuItem(
+                                  'remove',
+                                  tr(widget.batchRemoveLabel),
+                                  enabled: widget.selectedCount > 0,
+                                  destructive: true,
+                                ),
+                            ],
+                            onSelected: (_) => _confirmRemove(),
+                          ),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: GestureDetector(
+                                key: const ValueKey(
+                                  'collection-selection-entry',
+                                ),
+                                behavior: HitTestBehavior.deferToChild,
+                                onLongPress: widget.albumMode
+                                    ? null
+                                    : widget.onSelectionStart,
+                                child: Text(
+                                  widget.albumMode
+                                      ? tr('专辑列表 ({0})', [widget.itemCount])
+                                      : tr('歌曲列表 ({0})', [widget.itemCount]),
+                                  style: const TextStyle(
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (widget.onToggleOrderEditing != null)
+                            if (widget.onReorder != null)
+                              TextButton.icon(
+                                onPressed: widget.onToggleOrderEditing,
+                                icon: const Icon(Icons.check_rounded, size: 18),
+                                label: Text(tr("完成")),
+                              )
+                            else
+                              IconButton(
+                                tooltip: tr("调整顺序"),
+                                onPressed: widget.onToggleOrderEditing,
+                                icon: const Icon(Icons.edit_rounded, size: 20),
+                              ),
+                          if (_alphabeticEligible && widget.itemCount > 0)
+                            IconButton(
+                              tooltip: tr(
+                                _showAlphabetic ? '隐藏字母索引' : '显示字母索引',
+                              ),
+                              onPressed: () => setState(
+                                () => _showAlphabetic = !_showAlphabetic,
+                              ),
+                              icon: Icon(Icons.sort_by_alpha, size: 18),
+                            ),
+                          if (widget.onSort != null && widget.onReorder == null)
+                            BakaMenu<String>(
+                              tooltip: tr("排序"),
+                              selected: widget.sort,
+                              onSelected: widget.onSort,
+                              items: [
+                                for (final e
+                                    in {
+                                      'default': tr("默认排序"),
+                                      'title': tr("按歌曲名称"),
+                                      'artist': tr("按作者"),
+                                      'reverse': tr("倒序"),
+                                      'custom': tr("自定义"),
+                                    }.entries.where(
+                                      (e) =>
+                                          widget.availableSorts.contains(e.key),
+                                    ))
+                                  BakaMenuItem(e.key, e.value),
+                              ],
+                              child: Padding(
+                                padding: EdgeInsets.all(10),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.sort_rounded, size: 18),
+                                    SizedBox(width: 4),
+                                    Text(tr("排序")),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
               ),
             ),
             if (widget.filter != null)

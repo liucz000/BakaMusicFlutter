@@ -16,6 +16,7 @@ import '../../widgets/music_search_decoration.dart';
 import '../collections/collection_page.dart';
 import '../collections/collection_track_filter.dart';
 import '../library/library_playlist_editor.dart';
+import '../library/library_playlist_management.dart';
 import '../../services/player_service.dart';
 import '../../ui/adaptive/adaptive_detail_workspace.dart';
 
@@ -38,6 +39,7 @@ import '../../rust/bridge.dart';
 import '../../services/local_library_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
+import '../../ui/adaptive/adaptive_dialog.dart';
 import 'local_playback_intent.dart';
 import '../../widgets/baka_card.dart';
 
@@ -75,6 +77,17 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   final _name = TextEditingController();
   final _scroll = AutoScrollController(suggestedRowHeight: 80);
   final _editor = ExpansibleController();
+  final _playlistManagement = LibraryPlaylistManagementController();
+  final _resultHost = MiuixSnackbarHostState();
+  bool _showBatchDelete = false;
+  List<String> _pendingPlaylistDeletes = const [];
+  List<LocalPlaylistEntry>? _selectionEntries;
+  List<Track>? _selectionTracks;
+  final Set<(String, String)> _selectedTracks = {};
+  bool _trackSelectionBusy = false;
+  int _managementOwner = 0;
+  bool _managementVisible = true;
+  String? _managementError;
   bool _alphabetic = false;
   Map<String, int> _alphaSections = {};
   int _alphaGeneration = 0;
@@ -192,6 +205,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   @override
   void initState() {
     super.initState();
+    _playlistManagement.addListener(_managementChanged);
     LocalLibraryService.playlistsRevision.addListener(_playlistsChanged);
     _selected = widget.initialPlaylist;
     _detailArtwork = widget.initialArtwork;
@@ -212,6 +226,54 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     });
   }
 
+  void _managementChanged() {
+    if (mounted) {
+      setState(() {
+        if (!_playlistManagement.active) _managementError = null;
+      });
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (_managementVisible &&
+        !visible &&
+        (_playlistManagement.active ||
+            _playlistManagement.busy ||
+            _selectionEntries != null ||
+            _trackSelectionBusy)) {
+      _managementOwner++;
+      _showBatchDelete = false;
+      _playlistManagement.retire();
+      _selectionEntries = null;
+      _selectionTracks = null;
+      _selectedTracks.clear();
+      _managementError = null;
+      _refreshPending = true;
+    }
+    _managementVisible = visible;
+    if (visible) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _flushPendingManagementRefresh();
+      });
+    }
+  }
+
+  void _flushPendingManagementRefresh() {
+    if (!_refreshPending ||
+        !_managementVisible ||
+        _busy ||
+        _playbackBusy ||
+        _playlistManagement.busy ||
+        _trackSelectionBusy) {
+      return;
+    }
+    _refreshPending = false;
+    unawaited(_load(preserveScroll: true));
+  }
+
   @override
   void didUpdateWidget(LocalPlaylistsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -230,10 +292,25 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       }
     }
     if (oldWidget.root != widget.root || oldWidget.library != widget.library) {
+      _managementOwner++;
+      _playlistManagement.retire();
+      _showBatchDelete = false;
+      _selectionEntries = null;
+      _selectionTracks = null;
+      _selectedTracks.clear();
       _favoriteCountRequest++;
       _favoriteCount = null;
       _favoritesFailed = false;
       unawaited(_loadFavoriteCount());
+      if (oldWidget.library != widget.library) {
+        _request++;
+        _playlists = const [];
+        _entries = const [];
+        _memberDataRevision++;
+        _selected = widget.initialPlaylist;
+        _detailArtwork = widget.initialArtwork;
+        unawaited(_load(preserveScroll: true));
+      }
     }
   }
 
@@ -243,6 +320,9 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
 
   @override
   void dispose() {
+    _playlistManagement.removeListener(_managementChanged);
+    _playlistManagement.dispose();
+    _resultHost.dispose();
     LibraryService.historyRevision.removeListener(_historyChanged);
     LibraryService.listeningRevision.removeListener(_listeningChanged);
     LocalLibraryService.favoritesRevision.removeListener(_favoritesChanged);
@@ -259,7 +339,10 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   }
 
   void _playlistsChanged() {
-    if (_busy || _playbackBusy) {
+    if (_busy ||
+        _playbackBusy ||
+        _playlistManagement.busy ||
+        _trackSelectionBusy) {
       _refreshPending = true;
       return;
     }
@@ -328,7 +411,10 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
           cursor = page.last.id;
         }
         if (!mounted || request != _request) return;
-        setState(() => _playlists = items);
+        setState(() {
+          _playlists = items;
+          _playlistManagement.reconcile(items.map((item) => item.id));
+        });
       } else {
         final summary = await widget.library.playlist(selected.id);
         final items = <LocalPlaylistEntry>[];
@@ -745,12 +831,177 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
         : _detailFilter.text.trim().toLowerCase(),
   );
 
+  void _startTrackSelection() {
+    if (_loading || _busy || _trackSelectionBusy || _selectionEntries != null) {
+      return;
+    }
+    final snapshot = _memberTrackSnapshot();
+    setState(() {
+      _selectionEntries = List.of(snapshot.visibleEntries);
+      _selectionTracks = List.of(snapshot.visibleTracks);
+      _selectedTracks.clear();
+      _managementError = null;
+    });
+  }
+
+  void _finishTrackSelection() {
+    if (_trackSelectionBusy || _selectionEntries == null) return;
+    setState(() {
+      _selectionEntries = null;
+      _selectionTracks = null;
+      _selectedTracks.clear();
+      _managementError = null;
+    });
+  }
+
+  (String, String) _entryKey(LocalPlaylistEntry entry) =>
+      (entry.track.asset.trackId, entry.track.asset.id);
+
+  void _toggleSelectedTrack(LocalPlaylistEntry entry) {
+    if (_trackSelectionBusy) return;
+    setState(() {
+      final key = _entryKey(entry);
+      if (!_selectedTracks.remove(key)) _selectedTracks.add(key);
+    });
+  }
+
+  Future<void> _removeSelectedTracks() async {
+    final entries = _selectionEntries;
+    final playlist = _selected;
+    if (entries == null || playlist == null || _trackSelectionBusy) return;
+    final tracks = [
+      for (final entry in entries)
+        if (_selectedTracks.contains(_entryKey(entry)))
+          (trackId: entry.track.asset.trackId, assetId: entry.track.asset.id),
+    ];
+    if (tracks.isEmpty) return;
+    final current = LocalPlaybackIntent.capture(context);
+    final owner = _managementOwner;
+    setState(() {
+      _trackSelectionBusy = true;
+      _managementError = null;
+    });
+    try {
+      final removed = await widget.library.removePlaylistTracks(
+        playlist.id,
+        tracks,
+      );
+      if (!mounted || owner != _managementOwner) return;
+      await _load(preserveScroll: true);
+      if (!mounted || owner != _managementOwner) return;
+      setState(() {
+        _selectionEntries = null;
+        _selectionTracks = null;
+        _selectedTracks.clear();
+      });
+      if (current() && TickerMode.valuesOf(context).enabled) {
+        _resultHost.showSnackbar(tr('已从歌单移除 {0} 首歌曲', [removed]));
+      }
+    } catch (error) {
+      debugPrint('[LocalPlaylist] batch remove failed: $error');
+      if (mounted && current() && owner == _managementOwner) {
+        setState(() => _managementError = tr('移除失败，请重试'));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _trackSelectionBusy = false);
+        if (owner == _managementOwner) _refreshPending = false;
+        _flushPendingManagementRefresh();
+        if (!current() || !TickerMode.valuesOf(context).enabled) {
+          _finishTrackSelection();
+        }
+      }
+    }
+  }
+
+  Future<void> _savePlaylistOrder() async {
+    final controller = _playlistManagement;
+    if (_loading || controller.busy || !controller.sorting) return;
+    final current = LocalPlaybackIntent.capture(context);
+    final owner = _managementOwner;
+    final order = controller.draftIds;
+    controller.busy = true;
+    setState(() => _managementError = null);
+    var saved = false;
+    try {
+      await widget.library.savePlaylistOrder(order);
+      saved = true;
+      if (mounted && owner == _managementOwner) {
+        await _load(preserveScroll: true);
+      }
+    } catch (error) {
+      debugPrint('[LocalPlaylist] save order failed: $error');
+      if (mounted && current() && owner == _managementOwner) {
+        await _load(preserveScroll: true);
+        if (mounted && current() && owner == _managementOwner) {
+          setState(() => _managementError = tr('保存失败，已保留调整，请重试'));
+        }
+      }
+    } finally {
+      if (mounted) {
+        controller.busy = false;
+        if (owner == _managementOwner) _refreshPending = false;
+        if (saved || !current() || !TickerMode.valuesOf(context).enabled) {
+          controller.cancel();
+        }
+        _flushPendingManagementRefresh();
+      }
+    }
+  }
+
+  void _askDeleteSelectedPlaylists() {
+    if (_loading || _playlistManagement.busy) return;
+    setState(() {
+      _pendingPlaylistDeletes = _playlistManagement.selectedIds.toList();
+      _showBatchDelete = _pendingPlaylistDeletes.isNotEmpty;
+    });
+  }
+
+  Future<void> _deleteSelectedPlaylists() async {
+    if (_playlistManagement.busy || !_showBatchDelete) return;
+    final ids = List<String>.of(_pendingPlaylistDeletes);
+    final current = LocalPlaybackIntent.capture(context);
+    final owner = _managementOwner;
+    setState(() {
+      _showBatchDelete = false;
+      _managementError = null;
+    });
+    _playlistManagement.busy = true;
+    var deleted = false;
+    try {
+      final removed = await widget.library.deletePlaylists(ids);
+      deleted = true;
+      if (!mounted || owner != _managementOwner) return;
+      await _load(preserveScroll: true);
+      if (mounted &&
+          current() &&
+          owner == _managementOwner &&
+          TickerMode.valuesOf(context).enabled) {
+        _resultHost.showSnackbar(tr('已删除 {0} 个歌单', [removed]));
+      }
+    } catch (error) {
+      debugPrint('[LocalPlaylist] batch delete failed: $error');
+      if (mounted && current() && owner == _managementOwner) {
+        setState(() => _managementError = tr('删除失败，请重试'));
+      }
+    } finally {
+      if (mounted) {
+        _playlistManagement.busy = false;
+        if (owner == _managementOwner) _refreshPending = false;
+        if (deleted || !current() || !TickerMode.valuesOf(context).enabled) {
+          _playlistManagement.cancel();
+        }
+        _flushPendingManagementRefresh();
+      }
+    }
+  }
+
   Widget _collectionDetail(BuildContext context, LocalPlaylist selected) {
     final disabled = _loading || _busy;
     final embedded = DetailPaneScope.embeddedOf(context);
     final memberView = _memberTrackSnapshot();
-    final entries = memberView.visibleEntries;
-    final tracks = memberView.visibleTracks;
+    final entries = _selectionEntries ?? memberView.visibleEntries;
+    final tracks = _selectionTracks ?? memberView.visibleTracks;
     return CollectionPageFrame(
       child: Stack(
         children: [
@@ -762,14 +1013,16 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
             alphabeticSections: _alphaSections,
             sort: _alphabetic ? 'title' : 'default',
             availableSorts: const ['default', 'title'],
-            onSort: (value) {
-              setState(() {
-                _alphabetic = value == 'title';
-                _alphaSections = {};
-                ++_alphaGeneration;
-              });
-              _load(reset: true);
-            },
+            onSort: _selectionEntries != null
+                ? null
+                : (value) {
+                    setState(() {
+                      _alphabetic = value == 'title';
+                      _alphaSections = {};
+                      ++_alphaGeneration;
+                    });
+                    _load(reset: true);
+                  },
             count: selected.trackCount,
             loadedCount: _entries.length,
             playCount: selected.trackCount,
@@ -779,29 +1032,54 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
             closeButton: embedded,
             bottomClearance: embedded ? 16 : 80,
             showDownload: false,
+            selecting: _selectionEntries != null,
+            selectedCount: _selectedTracks.length,
+            selectionBusy: _trackSelectionBusy,
+            allSelected:
+                entries.isNotEmpty && _selectedTracks.length == entries.length,
+            onSelectionStart: _startTrackSelection,
+            onSelectionDone: _finishTrackSelection,
+            onSelectAll: () {
+              if (_trackSelectionBusy) return;
+              setState(() {
+                if (_selectedTracks.length == entries.length) {
+                  _selectedTracks.clear();
+                } else {
+                  _selectedTracks.addAll(entries.map(_entryKey));
+                }
+              });
+            },
+            onBatchRemove: _removeSelectedTracks,
             onBack: () => Navigator.of(context).pop(),
-            onRefresh: () => _load(reset: true),
-            onSearch: () => setState(() => _detailSearch = !_detailSearch),
+            onRefresh: _selectionEntries != null
+                ? () {}
+                : () => _load(reset: true),
+            onSearch: _selectionEntries != null
+                ? null
+                : () => setState(() => _detailSearch = !_detailSearch),
             onPlay:
                 disabled ||
+                    _selectionEntries != null ||
                     selected.trackCount == 0 ||
                     widget.onPlayQueue == null
                 ? null
                 : _playAll,
-            extraActions: [
-              BakaMenuItem(
-                'rename',
-                tr('重命名'),
-                icon: Icons.edit_outlined,
-                enabled: !disabled,
-              ),
-              BakaMenuItem(
-                'delete',
-                tr('删除'),
-                icon: Icons.delete_outline,
-                enabled: !disabled,
-              ),
-            ],
+            extraActions: _selectionEntries != null
+                ? const []
+                : [
+                    BakaMenuItem(
+                      'rename',
+                      tr('重命名'),
+                      icon: Icons.edit_outlined,
+                      enabled: !disabled,
+                    ),
+                    BakaMenuItem(
+                      'delete',
+                      tr('删除'),
+                      icon: Icons.delete_outline,
+                      enabled: !disabled,
+                    ),
+                  ],
             onExtraAction: (action) {
               if (action == 'delete') {
                 _delete();
@@ -810,7 +1088,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                 setState(() => _showNameEditor = true);
               }
             },
-            filter: !_detailSearch
+            filter: !_detailSearch || _selectionEntries != null
                 ? null
                 : Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -823,16 +1101,17 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                       },
                     ),
                   ),
-            sectionHeader: !_failed
+            sectionHeader: !_failed && _managementError == null
                 ? null
                 : Padding(
                     padding: const EdgeInsets.all(20),
                     child: Text(
-                      tr(
-                        _tooLarge
-                            ? '歌单过大，无法整单播放。请拆分歌单后重试，当前队列保持不变。'
-                            : '歌单操作失败，请重试。',
-                      ),
+                      _managementError ??
+                          tr(
+                            _tooLarge
+                                ? '歌单过大，无法整单播放。请拆分歌单后重试，当前队列保持不变。'
+                                : '歌单操作失败，请重试。',
+                          ),
                     ),
                   ),
             itemBuilder: (context, index) =>
@@ -869,6 +1148,10 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   ) {
     final disabled = _loading || _busy;
     return MusicTrackTile(
+      selecting: _selectionEntries != null,
+      selected: _selectedTracks.contains(_entryKey(item)),
+      selectionEnabled: !_trackSelectionBusy,
+      onToggleSelected: () => _toggleSelectedTrack(item),
       leading: IconButton(
         tooltip: tr('播放'),
         padding: EdgeInsets.zero,
@@ -956,10 +1239,93 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     );
   }
 
+  List<LocalPlaylist> get _overviewPlaylists {
+    if (!_playlistManagement.sorting) return _playlists;
+    final byId = {for (final playlist in _playlists) playlist.id: playlist};
+    return [
+      for (final id in _playlistManagement.draftIds)
+        if (byId[id] != null) byId[id]!,
+    ];
+  }
+
+  Widget _overviewPlaylistCard(LocalPlaylist playlist, int index) {
+    final c = _playlistManagement;
+    final disabled = _loading || _busy || c.busy;
+    final artwork = LocalCollectionArtwork(
+      library: widget.library,
+      identity: (playlist.id, playlist.trackCount, _request),
+      loadFirst: () async => (await widget.library.playlistPage(
+        playlist.id,
+        limit: 1,
+      )).map((item) => item.track).toList(),
+      label: playlist.title,
+      icon: Icons.queue_music_rounded,
+      size: 48,
+    );
+    return GestureDetector(
+      key: ValueKey(('local-library-playlist', playlist.id)),
+      onLongPress: disabled || c.sorting
+          ? null
+          : () => c.selecting
+                ? c.toggle(playlist.id)
+                : c.beginSelection(playlist.id),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: LibraryPlaylistCard(
+          title: playlist.title,
+          trackCount: playlist.trackCount,
+          selected: c.selecting && c.selectedIds.contains(playlist.id),
+          artwork: c.selecting
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    LibraryPlaylistSelectionControl(
+                      controller: c,
+                      id: playlist.id,
+                    ),
+                    artwork,
+                  ],
+                )
+              : artwork,
+          onOpen: disabled || c.sorting
+              ? null
+              : c.selecting
+              ? () => c.toggle(playlist.id)
+              : () => _choose(playlist),
+          endActions: [
+            if (c.sorting)
+              LibraryPlaylistSortActions(
+                controller: c,
+                id: playlist.id,
+                index: index,
+              )
+            else if (!c.selecting)
+              BakaMenu<String>(
+                tooltip: tr('歌单选项'),
+                enabled: !disabled,
+                items: [
+                  BakaMenuItem(
+                    'addSongs',
+                    tr('添加歌曲'),
+                    icon: Icons.playlist_add_rounded,
+                  ),
+                  BakaMenuItem('rename', tr('重命名'), icon: Icons.edit_outlined),
+                  BakaMenuItem('delete', tr('删除'), icon: Icons.delete_outline),
+                ],
+                onSelected: (action) => _choose(playlist, action: action),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _libraryOverview(BuildContext context) {
-    final disabled = _loading || _busy;
+    final c = _playlistManagement;
+    final disabled = _loading || _busy || c.busy;
+    final playlists = _overviewPlaylists;
+    final ids = _playlists.map((playlist) => playlist.id).toList();
     return MiuixPopupScope(
-      // Use the shell's full-window host. Standalone routes still own a host.
       establishRoot: MiuixPopupScope.maybeOf(context, root: true) == null,
       child: MiuixPopupHost(
         child: Stack(
@@ -970,151 +1336,157 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
               content: (padding) => AdaptivePageBody(
                 padding: padding,
                 maxWidth: 960,
-                builder: (context, insets) => ListView(
+                builder: (context, insets) => CustomScrollView(
                   controller: _scroll,
-                  padding: insets.copyWith(
-                    left: 16,
-                    right: 16,
-                    bottom: insets.bottom + 24,
-                  ),
-                  children: [
-                    ...LibraryOverviewSections(
-                      onCreatePlaylist: disabled
-                          ? null
-                          : () => setState(() => _showNameEditor = true),
-                      favoriteCount: _favoriteCount,
-                      historyCount: _history.length,
-                      stats: _stats,
-                      onFavorites: _openFavorites,
-                      onHistory: () async {
-                        if (_opening) return;
-                        final artwork = _history.firstOrNull?.artwork;
-                        final request = _request;
-                        final route = ModalRoute.of(context);
-                        _opening = true;
-                        try {
-                          if (artwork != null) {
-                            await warmCollectionCover(context, artwork);
-                          }
-                          if (!context.mounted ||
-                              request != _request ||
-                              route?.isCurrent == false ||
-                              !TickerMode.valuesOf(context).enabled) {
-                            return;
-                          }
+                  slivers: [
+                    SliverPadding(
+                      padding: insets.copyWith(left: 16, right: 16, bottom: 0),
+                      sliver: SliverList.list(
+                        children: [
+                          ...LibraryOverviewSections(
+                            onCreatePlaylist: disabled || c.active
+                                ? null
+                                : () => setState(() => _showNameEditor = true),
+                            favoriteCount: _favoriteCount,
+                            historyCount: _history.length,
+                            stats: _stats,
+                            onFavorites: () {
+                              if (c.busy) return;
+                              c.cancel();
+                              _openFavorites();
+                            },
+                            onHistory: () async {
+                              if (_opening || _playlistManagement.busy) return;
+                              _playlistManagement.cancel();
+                              final artwork = _history.firstOrNull?.artwork;
+                              final request = _request;
+                              final route = ModalRoute.of(context);
+                              _opening = true;
+                              try {
+                                if (artwork != null) {
+                                  await warmCollectionCover(context, artwork);
+                                }
+                                if (!context.mounted ||
+                                    request != _request ||
+                                    route?.isCurrent == false ||
+                                    !TickerMode.valuesOf(context).enabled) {
+                                  return;
+                                }
 
-                          await Navigator.of(context).push(
-                            AdaptivePageRoute<void>(
-                              builder: (_) => CollectionPage(
-                                entity: MusicEntity.local(
-                                  kind: SearchKind.sheet,
-                                  ownerId: Track.localProviderId,
-                                  raw: {
-                                    'id': 'local-history',
-                                    'title': tr('最近播放'),
-                                    'artwork': artwork,
-                                  },
-                                ),
-                                localLoader: () async =>
-                                    (await LibraryService.open()).history(
-                                      localOnly: true,
+                                await Navigator.of(context).push(
+                                  AdaptivePageRoute<void>(
+                                    builder: (_) => CollectionPage(
+                                      entity: MusicEntity.local(
+                                        kind: SearchKind.sheet,
+                                        ownerId: Track.localProviderId,
+                                        raw: {
+                                          'id': 'local-history',
+                                          'title': tr('最近播放'),
+                                          'artwork': artwork,
+                                        },
+                                      ),
+                                      localLoader: () async =>
+                                          (await LibraryService.open()).history(
+                                            localOnly: true,
+                                          ),
+                                      removeTrackLabel: tr('移除记录'),
+                                      removeTrack: (track) async =>
+                                          (await LibraryService.open())
+                                              .removeFromHistory(track),
                                     ),
-                                removeTrack: (track) async =>
-                                    (await LibraryService.open())
-                                        .removeFromHistory(track),
-                              ),
-                            ),
-                          );
-                          if (mounted) await _loadHistory();
-                        } finally {
-                          _opening = false;
-                        }
-                      },
-                      playlistActions: [
-                        IconButton(
-                          tooltip: tr('创建歌单'),
-                          onPressed: disabled
-                              ? null
-                              : () {
-                                  setState(() => _showNameEditor = true);
-                                },
-                          icon: const Icon(Icons.add_rounded),
-                        ),
-                      ],
-                      playlists: [
-                        for (final (index, playlist) in _playlists.indexed)
-                          AutoScrollTag(
-                            key: ValueKey(playlist.id),
-                            controller: _scroll,
-                            index: index,
-                            child: Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: LibraryPlaylistCard(
-                                artwork: LocalCollectionArtwork(
-                                  library: widget.library,
-                                  identity: (
-                                    playlist.id,
-                                    playlist.trackCount,
-                                    _request,
                                   ),
-                                  loadFirst: () async =>
-                                      (await widget.library.playlistPage(
-                                        playlist.id,
-                                        limit: 1,
-                                      )).map((item) => item.track).toList(),
-                                  label: playlist.title,
-                                  icon: Icons.queue_music_rounded,
-                                  size: 48,
-                                ),
-                                title: playlist.title,
-                                trackCount: playlist.trackCount,
-                                onOpen: disabled
+                                );
+                                if (mounted) await _loadHistory();
+                              } finally {
+                                _opening = false;
+                              }
+                            },
+
+                            playlistHeading: c.active
+                                ? LibraryPlaylistManagementHeading(
+                                    controller: c,
+                                    ids: ids,
+                                    onDelete: _askDeleteSelectedPlaylists,
+                                    onSaveOrder: _savePlaylistOrder,
+                                  )
+                                : null,
+                            playlistActions: [
+                              IconButton(
+                                tooltip: tr('创建歌单'),
+                                onPressed: disabled
                                     ? null
-                                    : () => _choose(playlist),
-                                endActions: [
-                                  BakaMenu<String>(
-                                    tooltip: tr('歌单选项'),
-                                    enabled: !disabled,
-                                    items: [
-                                      BakaMenuItem(
-                                        'addSongs',
-                                        tr('添加歌曲'),
-                                        icon: Icons.playlist_add_rounded,
+                                    : () => setState(
+                                        () => _showNameEditor = true,
                                       ),
-                                      BakaMenuItem(
-                                        'rename',
-                                        tr('重命名'),
-                                        icon: Icons.edit_outlined,
-                                      ),
-                                      BakaMenuItem(
-                                        'delete',
-                                        tr('删除'),
-                                        icon: Icons.delete_outline,
-                                      ),
-                                    ],
-                                    onSelected: (action) =>
-                                        _choose(playlist, action: action),
-                                  ),
-                                ],
+                                icon: const Icon(Icons.add_rounded),
                               ),
-                            ),
-                          ),
-                      ],
-                    ).buildItems(context),
-                    if (_loading || _busy) const LinearProgressIndicator(),
-                    if (_failed ||
-                        _historyFailed ||
-                        _statsFailed ||
-                        _favoritesFailed)
-                      TextButton(
-                        onPressed: () {
-                          _load();
-                          _loadHistory();
-                          _loadListeningStats();
-                          _loadFavoriteCount();
-                        },
-                        child: Text(tr('重试')),
+                              LibraryPlaylistManagementMenu(
+                                controller: c,
+                                ids: disabled ? const [] : ids,
+                              ),
+                            ],
+                            playlists: const [],
+                            playlistCount: _playlists.length,
+                          ).buildItems(context),
+                        ],
                       ),
+                    ),
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      sliver: c.sorting
+                          ? SliverReorderableList(
+                              itemCount: playlists.length,
+                              onReorderItem: (oldIndex, newIndex) => c.reorder(
+                                oldIndex,
+                                newIndex > oldIndex ? newIndex + 1 : newIndex,
+                              ),
+                              itemBuilder: (context, index) =>
+                                  _overviewPlaylistCard(
+                                    playlists[index],
+                                    index,
+                                  ),
+                            )
+                          : SliverList.builder(
+                              itemCount: playlists.length,
+                              itemBuilder: (context, index) =>
+                                  _overviewPlaylistCard(
+                                    playlists[index],
+                                    index,
+                                  ),
+                            ),
+                    ),
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        0,
+                        16,
+                        insets.bottom + 24,
+                      ),
+                      sliver: SliverList.list(
+                        children: [
+                          if (_loading || _busy || c.busy)
+                            const LinearProgressIndicator(),
+                          if (_managementError != null)
+                            Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Text(_managementError!),
+                            ),
+                          if (_failed ||
+                              _historyFailed ||
+                              _statsFailed ||
+                              _favoritesFailed)
+                            TextButton(
+                              onPressed: () {
+                                _load(preserveScroll: true);
+                                _loadHistory();
+                                _loadListeningStats();
+                                _loadFavoriteCount();
+                              },
+                              child: Text(tr('重试')),
+                            ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1129,6 +1501,25 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
               onDismiss: () => setState(() => _showNameEditor = false),
               onSave: _saveName,
             ),
+            AdaptiveOverlayDialog(
+              show: _showBatchDelete,
+              title: tr('删除 {0} 个歌单？', [_pendingPlaylistDeletes.length]),
+              summary: tr('仅删除歌单及收录关系，歌曲文件、我喜欢和其他歌单会保留。'),
+              onDismissRequest: () => setState(() => _showBatchDelete = false),
+              content: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  MiuixTextButton(
+                    tr('取消'),
+                    onPressed: () => setState(() => _showBatchDelete = false),
+                  ),
+                  MiuixTextButton(
+                    tr('删除歌单'),
+                    onPressed: disabled ? null : _deleteSelectedPlaylists,
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -1137,9 +1528,23 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return widget.root
-        ? _buildPage(context)
-        : ThemeWallpaper(child: Builder(builder: _buildPage));
+    return LibraryPlaylistManagementBackBoundary(
+      controller: _playlistManagement,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          widget.root
+              ? _buildPage(context)
+              : ThemeWallpaper(child: Builder(builder: _buildPage)),
+          Positioned.fill(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: widget.root ? 128 : 80),
+              child: MiuixSnackbarHost(state: _resultHost),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildPage(BuildContext context) {

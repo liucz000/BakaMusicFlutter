@@ -1,3 +1,5 @@
+import 'library_icon_badge.dart';
+import 'library_playlist_management.dart';
 import 'library_overview_sections.dart';
 import 'library_playlist_editor.dart';
 import 'library_playlist_card.dart';
@@ -61,6 +63,9 @@ class LibraryPage extends StatefulWidget {
 class _LibraryPageState extends State<LibraryPage> {
   final _playlistTitleController = TextEditingController();
   final _overviewScroll = ScrollController();
+  final _management = LibraryPlaylistManagementController();
+  bool _showBatchDeleteDialog = false;
+  List<String> _pendingBatchDeleteIds = const [];
 
   List<Track> _favorites = const [];
   Set<(String, Object?)> _favoriteKeys = {};
@@ -90,12 +95,22 @@ class _LibraryPageState extends State<LibraryPage> {
       runtime: WorkspaceApplication.current?.runtime,
       onChanged: _workspaceChanged,
     );
+    _management.addListener(_managementChanged);
     unawaited(_reload());
     widget.tabNotifier.addListener(_onTabChanged);
     PlayerService.instance.currentTrack.addListener(_onCurrentTrackChanged);
   }
 
+  void _managementChanged() {
+    if (mounted) {
+      setState(() {
+        if (!_management.active) _showBatchDeleteDialog = false;
+      });
+    }
+  }
+
   void _workspaceChanged(bool active) {
+    if (!active) _management.retire();
     _loadGeneration++;
     if (!mounted) return;
     setState(() {
@@ -105,6 +120,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   void _onTabChanged() {
+    if (widget.tabNotifier.value != 2) _management.retire();
     _playlistOpenGeneration++;
     if (widget.tabNotifier.value == 2) unawaited(_reload());
   }
@@ -121,6 +137,8 @@ class _LibraryPageState extends State<LibraryPage> {
     PlayerService.instance.currentTrack.removeListener(_onCurrentTrackChanged);
     _playlistTitleController.dispose();
     _overviewScroll.dispose();
+    _management.removeListener(_managementChanged);
+    _management.dispose();
     super.dispose();
   }
 
@@ -161,6 +179,7 @@ class _LibraryPageState extends State<LibraryPage> {
         _favoriteKeys = {for (final t in _favorites) (t.providerId, t.id)};
         _history = values[1] as List<Track>;
         _playlists = playlists;
+        _management.reconcile(playlists.map((p) => p.id));
         _stats = values[3] as ListeningStatsSummary;
         _playlistTracks = values[4] as List<Track>;
         _selectedPlaylist = selected;
@@ -242,12 +261,15 @@ class _LibraryPageState extends State<LibraryPage> {
       localRevision: LibraryService.instance.playlistsRevision,
       removeTrack: (track) async {
         await LibraryService.instance.removeFromPlaylist(playlist.id, track);
+      },
+      onTracksChanged: () async {
         if (mounted) await _reload();
       },
     );
   }
 
   Future<void> _openPlaylist(PlaylistSummary playlist) async {
+    _management.cancel();
     final workspace = DetailWorkspaceScope.maybeOf(context);
     if (workspace?.selection == ('playlist', playlist.id)) return;
     final request = _requests.capture(needsPlugin: false);
@@ -323,6 +345,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _openCollection(_LibraryView view) async {
+    _management.cancel();
     _playlistOpenGeneration++;
     final favorite = view == _LibraryView.favorites;
     final workspace = DetailWorkspaceScope.maybeOf(context);
@@ -338,6 +361,7 @@ class _LibraryPageState extends State<LibraryPage> {
           'artwork': (favorite ? _favorites : _history).firstOrNull?.artwork,
         },
       ),
+      removeTrackLabel: favorite ? tr('取消喜欢') : tr('移除记录'),
       localLoader: favorite
           ? LibraryService.instance.favorites
           : () => LibraryService.instance.history(limit: 500),
@@ -587,59 +611,93 @@ class _LibraryPageState extends State<LibraryPage> {
     final selected =
         DetailWorkspaceScope.maybeOf(context)?.selection ==
         ('playlist', playlist.id);
+    final selecting = _management.selecting;
+    final sorting = _management.sorting;
+    final checked = _management.selectedIds.contains(playlist.id);
+    final artwork = playlist.artwork == null
+        ? const LibraryIconBadge(icon: Icons.queue_music_rounded, size: 48)
+        : TrackArtwork(url: playlist.artwork, size: 48, radius: 8);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Semantics(
         key: ValueKey(('library-playlist', playlist.id)),
-        selected: selected,
+        selected: selecting ? checked : selected,
         child: GestureDetector(
-          onSecondaryTapUp: (event) =>
-              _playlistContextMenu(playlist, event.globalPosition),
-          onLongPressStart: (event) =>
-              _playlistContextMenu(playlist, event.globalPosition),
+          onSecondaryTapUp: _management.active
+              ? null
+              : (event) => _playlistContextMenu(playlist, event.globalPosition),
+          onLongPress: sorting || _management.busy
+              ? null
+              : () {
+                  if (selecting) {
+                    _management.toggle(playlist.id);
+                  } else {
+                    _management.beginSelection(playlist.id);
+                  }
+                },
           child: LibraryPlaylistCard(
             title: playlist.title,
             trackCount: playlist.trackCount,
-            selected: selected,
-            artwork: playlist.artwork == null
-                ? null
-                : TrackArtwork(url: playlist.artwork, size: 48, radius: 8),
-            endActions: [
-              MiuixOverlayIconDropdownMenu.entries(
-                entries: [
-                  MiuixDropdownEntry(
-                    items: [
-                      if (playlist.canSync)
-                        MiuixDropdownItem(
-                          text:
-                              LibraryService.instance.isSyncingPlaylist(
-                                playlist.id,
-                              )
-                              ? tr("正在同步…")
-                              : tr("同步歌单"),
-                          enabled: !LibraryService.instance.isSyncingPlaylist(
-                            playlist.id,
-                          ),
-                          icon: const Icon(Icons.sync_rounded),
-                          onClick: () => _syncPlaylist(playlist),
-                        ),
-                      MiuixDropdownItem(
-                        text: tr("重命名"),
-                        icon: const Icon(Icons.edit_outlined),
-                        onClick: () => _openPlaylistEditor(playlist),
+            selected: selecting ? checked : selected,
+            artwork: selecting
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      LibraryPlaylistSelectionControl(
+                        controller: _management,
+                        id: playlist.id,
                       ),
-                      MiuixDropdownItem(
-                        text: tr("删除"),
-                        icon: const Icon(Icons.delete_outline),
-                        onClick: () => _askDeletePlaylist(playlist),
-                      ),
+                      artwork,
                     ],
-                  ),
-                ],
-                child: const Icon(Icons.more_vert),
-              ),
+                  )
+                : artwork,
+            endActions: [
+              if (sorting)
+                LibraryPlaylistSortActions(
+                  controller: _management,
+                  id: playlist.id,
+                  index: _management.draftIds.indexOf(playlist.id),
+                )
+              else if (!selecting)
+                MiuixOverlayIconDropdownMenu.entries(
+                  entries: [
+                    MiuixDropdownEntry(
+                      items: [
+                        if (playlist.canSync)
+                          MiuixDropdownItem(
+                            text:
+                                LibraryService.instance.isSyncingPlaylist(
+                                  playlist.id,
+                                )
+                                ? tr("正在同步…")
+                                : tr("同步歌单"),
+                            enabled: !LibraryService.instance.isSyncingPlaylist(
+                              playlist.id,
+                            ),
+                            icon: const Icon(Icons.sync_rounded),
+                            onClick: () => _syncPlaylist(playlist),
+                          ),
+                        MiuixDropdownItem(
+                          text: tr("重命名"),
+                          icon: const Icon(Icons.edit_outlined),
+                          onClick: () => _openPlaylistEditor(playlist),
+                        ),
+                        MiuixDropdownItem(
+                          text: tr("删除"),
+                          icon: const Icon(Icons.delete_outline),
+                          onClick: () => _askDeletePlaylist(playlist),
+                        ),
+                      ],
+                    ),
+                  ],
+                  child: const Icon(Icons.more_vert),
+                ),
             ],
-            onOpen: () => _openPlaylist(playlist),
+            onOpen: _management.busy || sorting
+                ? null
+                : selecting
+                ? () => _management.toggle(playlist.id)
+                : () => _openPlaylist(playlist),
           ),
         ),
       ),
@@ -648,84 +706,187 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Widget _overview(BuildContext context) {
     final theme = MiuixTheme.of(context);
-    return ListView.builder(
+    final ids = _playlists.map((p) => p.id).toList();
+    final byId = {for (final playlist in _playlists) playlist.id: playlist};
+    final displayed = _management.sorting
+        ? [for (final id in _management.draftIds) byId[id]!]
+        : _playlists;
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (Platform.isAndroid || Platform.isIOS) ...[
+          const SizedBox(height: 16),
+          BakaCard(
+            child: MiuixBasicComponent(
+              title: tr('本地音频'),
+              summary: tr('选择音乐目录，扫描并播放本地音频'),
+              startAction: const Icon(Icons.folder_open),
+              onClick: () => Navigator.of(context).push(
+                AdaptivePageRoute<void>(
+                  builder: (_) => const AndroidLocalMusicPage(),
+                ),
+              ),
+            ),
+          ),
+        ],
+        ...LibraryOverviewSections(
+          onCreatePlaylist: () => _openPlaylistEditor(),
+          favoriteCount: _favorites.length,
+          historyCount: _history.length,
+          stats: _stats,
+          favoritesSelected:
+              DetailWorkspaceScope.maybeOf(context)?.selection ==
+              ('library', 'favorites'),
+          historySelected:
+              DetailWorkspaceScope.maybeOf(context)?.selection ==
+              ('library', 'history'),
+          onFavorites: () => _openCollection(_LibraryView.favorites),
+          onHistory: () => _openCollection(_LibraryView.history),
+          playlistHeading: _management.active
+              ? LibraryPlaylistManagementHeading(
+                  controller: _management,
+                  ids: ids,
+                  onDelete: _askDeleteSelectedPlaylists,
+                  onSaveOrder: _savePlaylistOrder,
+                )
+              : null,
+          playlistActions: [
+            for (final importing in [true, false]) ...[
+              Tooltip(
+                message: importing ? tr("导入歌单") : tr("通过 ID 播放"),
+                child: MiuixIconButton(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      AdaptivePageRoute<void>(
+                        builder: (_) =>
+                            MusicInputPage(importPlaylist: importing),
+                      ),
+                    );
+                    if (mounted) await _reload();
+                  },
+                  child: Icon(
+                    importing ? Icons.playlist_add : Icons.pin_outlined,
+                    color: theme.colors.primary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+            MiuixIconButton(
+              onPressed: _openPlaylistEditor,
+              child: Icon(Icons.add_rounded, color: theme.colors.primary),
+            ),
+            LibraryPlaylistManagementMenu(controller: _management, ids: ids),
+          ],
+          playlistCount: _playlists.length,
+          playlists: const [],
+        ).buildItems(context),
+      ],
+    );
+    return CustomScrollView(
       key: const PageStorageKey('library-overview'),
       controller: _overviewScroll,
-      padding: widget.padding.copyWith(
-        left: 16,
-        right: 16,
-        bottom: widget.padding.bottom + 24,
-      ),
-      itemCount: _playlists.length + 1,
-      itemBuilder: (context, index) => index > 0
-          ? _playlistCard(context, _playlists[index - 1])
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (Platform.isAndroid || Platform.isIOS) ...[
-                  const SizedBox(height: 16),
-                  BakaCard(
-                    child: MiuixBasicComponent(
-                      title: tr('本地音频'),
-                      summary: tr('选择音乐目录，扫描并播放本地音频'),
-                      startAction: const Icon(Icons.folder_open),
-                      onClick: () => Navigator.of(context).push(
-                        AdaptivePageRoute<void>(
-                          builder: (_) => const AndroidLocalMusicPage(),
-                        ),
-                      ),
-                    ),
+      slivers: [
+        SliverPadding(
+          padding: widget.padding.copyWith(
+            left: 16,
+            right: 16,
+            bottom: widget.padding.bottom + 24,
+          ),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(child: header),
+              if (_management.sorting)
+                SliverReorderableList(
+                  itemCount: displayed.length,
+                  onReorderItem: _management.reorderItem,
+                  itemBuilder: (context, i) => KeyedSubtree(
+                    key: ValueKey(displayed[i].id),
+                    child: _playlistCard(context, displayed[i]),
                   ),
-                ],
-                ...LibraryOverviewSections(
-                  onCreatePlaylist: () => _openPlaylistEditor(),
-                  favoriteCount: _favorites.length,
-                  historyCount: _history.length,
-                  stats: _stats,
-                  favoritesSelected:
-                      DetailWorkspaceScope.maybeOf(context)?.selection ==
-                      ('library', 'favorites'),
-                  historySelected:
-                      DetailWorkspaceScope.maybeOf(context)?.selection ==
-                      ('library', 'history'),
-                  onFavorites: () => _openCollection(_LibraryView.favorites),
-                  onHistory: () => _openCollection(_LibraryView.history),
-                  playlistActions: [
-                    for (final importing in [true, false]) ...[
-                      Tooltip(
-                        message: importing ? tr("导入歌单") : tr("通过 ID 播放"),
-                        child: MiuixIconButton(
-                          onPressed: () async {
-                            await Navigator.of(context).push(
-                              AdaptivePageRoute<void>(
-                                builder: (_) =>
-                                    MusicInputPage(importPlaylist: importing),
-                              ),
-                            );
-                            if (mounted) await _reload();
-                          },
-                          child: Icon(
-                            importing ? Icons.playlist_add : Icons.pin_outlined,
-                            color: theme.colors.primary,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    MiuixIconButton(
-                      onPressed: _openPlaylistEditor,
-                      child: Icon(
-                        Icons.add_rounded,
-                        color: theme.colors.primary,
-                      ),
-                    ),
-                  ],
-                  playlistCount: _playlists.length,
-                  playlists: const [],
-                ).buildItems(context),
-              ],
-            ),
+                )
+              else
+                SliverList.builder(
+                  itemCount: _playlists.length,
+                  itemBuilder: (context, i) =>
+                      _playlistCard(context, _playlists[i]),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
+  }
+
+  bool _managementActionCurrent(
+    WorkspacePageRequest request,
+    ModalRoute<dynamic>? route,
+  ) =>
+      mounted &&
+      request.current &&
+      widget.tabNotifier.value == 2 &&
+      _management.active &&
+      route?.isCurrent != false &&
+      TickerMode.valuesOf(context).enabled;
+
+  void _askDeleteSelectedPlaylists() {
+    if (_management.busy || _management.selectedIds.isEmpty) return;
+    setState(() {
+      _pendingBatchDeleteIds = _management.selectedIds.toList();
+      _showBatchDeleteDialog = true;
+    });
+  }
+
+  Future<void> _savePlaylistOrder() async {
+    if (_management.busy) return;
+    final request = _requests.capture(needsPlugin: false);
+    final route = ModalRoute.of(context);
+    if (request == null || !_managementActionCurrent(request, route)) return;
+    final ids = _management.draftIds;
+    _management.busy = true;
+    try {
+      await LibraryService.instance.savePlaylistOrder(ids);
+      if (!_managementActionCurrent(request, route)) return;
+      await _reload();
+      if (!_managementActionCurrent(request, route)) return;
+      _management.busy = false;
+      _management.cancel();
+      widget.snackbarHost.showSnackbar(tr('歌单顺序已保存'));
+    } catch (_) {
+      if (_managementActionCurrent(request, route)) {
+        await _reload();
+        if (_managementActionCurrent(request, route)) {
+          widget.snackbarHost.showSnackbar(tr('保存失败，已保留调整，请重试'));
+        }
+      }
+    } finally {
+      if (mounted) _management.busy = false;
+    }
+  }
+
+  Future<void> _deleteSelectedPlaylists() async {
+    if (_management.busy || _pendingBatchDeleteIds.isEmpty) return;
+    final request = _requests.capture(needsPlugin: false);
+    final route = ModalRoute.of(context);
+    if (request == null || !_managementActionCurrent(request, route)) return;
+    final ids = List<String>.of(_pendingBatchDeleteIds);
+    _management.busy = true;
+    try {
+      await LibraryService.instance.deletePlaylists(ids);
+      if (!_managementActionCurrent(request, route)) return;
+      setState(() => _showBatchDeleteDialog = false);
+      await _reload();
+      if (!_managementActionCurrent(request, route)) return;
+      _management.busy = false;
+      _management.cancel();
+      widget.snackbarHost.showSnackbar(tr('已删除 {0} 个歌单', [ids.length]));
+    } catch (_) {
+      if (_managementActionCurrent(request, route)) {
+        widget.snackbarHost.showSnackbar(tr('删除失败，请重试'));
+      }
+    } finally {
+      if (mounted) _management.busy = false;
+    }
   }
 
   Widget _artwork(BuildContext context, Track track, {required bool active}) {
@@ -832,6 +993,34 @@ class _LibraryPageState extends State<LibraryPage> {
   Widget _dialogs(BuildContext context) {
     return Stack(
       children: [
+        AdaptiveOverlayDialog(
+          show: _showBatchDeleteDialog,
+          title: tr('删除所选歌单'),
+          summary: tr('将删除 {0} 个歌单及其歌曲列表，不删除音乐文件，不影响喜欢、播放队列或远程歌单。', [
+            _pendingBatchDeleteIds.length,
+          ]),
+          onDismissRequest: () {
+            if (!_management.busy) {
+              setState(() => _showBatchDeleteDialog = false);
+            }
+          },
+          content: Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            children: [
+              MiuixTextButton(
+                tr('取消'),
+                onPressed: _management.busy
+                    ? null
+                    : () => setState(() => _showBatchDeleteDialog = false),
+              ),
+              MiuixButton(
+                onPressed: _management.busy ? null : _deleteSelectedPlaylists,
+                child: Text(tr('删除')),
+              ),
+            ],
+          ),
+        ),
         LibraryPlaylistEditor(
           show: _showPlaylistEditor,
           title: _editingPlaylist == null ? tr('新建歌单') : tr('重命名歌单'),
@@ -902,14 +1091,17 @@ class _LibraryPageState extends State<LibraryPage> {
     // 挪进 Positioned.fill，整个 Stack 会在 IndexedStack 的宽松约束下收缩
     // 成 0×0（页面表现为全白）。content 必须保持非定位，StackFit.expand
     // 让它撑满；对话框层继续用定位覆盖。
-    return Material(
-      type: MaterialType.transparency,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          content,
-          Positioned.fill(child: _dialogs(context)),
-        ],
+    return LibraryPlaylistManagementBackBoundary(
+      controller: _management,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            content,
+            Positioned.fill(child: _dialogs(context)),
+          ],
+        ),
       ),
     );
   }

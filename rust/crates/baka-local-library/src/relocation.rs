@@ -336,7 +336,7 @@ mod tests {
         let (dir, library, source, old, asset, _) = seeded();
         library
             .db
-            .execute_batch("DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; DROP TABLE directory_roots; PRAGMA user_version=11;")
+            .execute_batch("DROP INDEX playlists_library_order; ALTER TABLE playlists DROP COLUMN library_position; DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; DROP TABLE directory_roots; PRAGMA user_version=11;")
             .unwrap();
         drop(library);
         let mut library = Library::open(dir.path().join("db.sqlite")).unwrap();
@@ -442,7 +442,7 @@ mod tests {
     #[test]
     fn failed_v12_schema_upgrade_keeps_v11_version_and_existing_collections() {
         let (dir, library, source, _, asset, playlist) = seeded();
-        library.db.execute_batch("DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; DROP TABLE directory_roots; CREATE TABLE directory_roots(keep TEXT); PRAGMA user_version=11;").unwrap();
+        library.db.execute_batch("DROP INDEX playlists_library_order; ALTER TABLE playlists DROP COLUMN library_position; DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; DROP TABLE directory_roots; CREATE TABLE directory_roots(keep TEXT); PRAGMA user_version=11;").unwrap();
         drop(library);
         let path = dir.path().join("db.sqlite");
         assert!(Library::open(&path).is_err());

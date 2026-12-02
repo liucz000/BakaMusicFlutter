@@ -2,6 +2,21 @@
 use super::*;
 use serde::Serialize;
 
+const MAX_MANAGEMENT_ITEMS: usize = 50_000;
+
+pub(crate) fn migrate_overview_order(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    tx.execute_batch(include_str!("migration_v14.sql"))?;
+    let ids = tx
+        .prepare("SELECT id FROM playlists ORDER BY id")?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut update = tx.prepare("UPDATE playlists SET library_position=?2 WHERE id=?1")?;
+    for (position, id) in ids.iter().enumerate() {
+        update.execute(params![id, position as i64])?;
+    }
+    Ok(())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Playlist {
@@ -65,7 +80,7 @@ impl Library {
         let name = title(name)?;
         let id = Uuid::new_v4().to_string();
         self.db.execute(
-            "INSERT INTO playlists(id,title) VALUES(?1,?2)",
+            "INSERT INTO playlists(id,title,library_position) VALUES(?1,?2,(SELECT COALESCE(MIN(library_position),1)-1 FROM playlists))",
             params![id, name],
         )?;
         self.playlist(&id)
@@ -93,7 +108,7 @@ impl Library {
             return Err(Error::AssetMissing);
         }
         tx.execute(
-            "INSERT INTO playlists(id,title,next_position) VALUES(?1,?2,2)",
+            "INSERT INTO playlists(id,title,next_position,library_position) VALUES(?1,?2,2,(SELECT COALESCE(MIN(library_position),1)-1 FROM playlists))",
             params![id, name],
         )?;
         tx.execute(
@@ -119,9 +134,9 @@ impl Library {
         if limit == 0 || limit > 256 {
             return Err(Error::InvalidInput);
         }
-        let mut stmt = self.db.prepare("SELECT id,title,(SELECT count(*) FROM playlist_entries e WHERE e.playlist_id=p.id) FROM playlists p WHERE id>?1 ORDER BY id LIMIT ?2")?;
+        let mut stmt = self.db.prepare("SELECT id,title,(SELECT count(*) FROM playlist_entries e WHERE e.playlist_id=p.id) FROM playlists p WHERE ?1 IS NULL OR (library_position,id)>(SELECT library_position,id FROM playlists WHERE id=?1) ORDER BY library_position,id LIMIT ?2")?;
         Ok(stmt
-            .query_map(params![after_id.unwrap_or(""), limit], |r| {
+            .query_map(params![after_id, limit], |r| {
                 Ok(Playlist {
                     id: r.get(0)?,
                     title: r.get(1)?,
@@ -146,6 +161,89 @@ impl Library {
         // Idempotent deletion removes collection references only.
         self.db.execute("DELETE FROM playlists WHERE id=?1", [id])?;
         Ok(())
+    }
+
+    /// Save a complete observed snapshot. Concurrent additions/deletions require
+    /// a refresh rather than silently losing or inventing a playlist position.
+    pub fn save_playlist_order(&mut self, ids: &[String]) -> Result<()> {
+        if ids.len() > MAX_MANAGEMENT_ITEMS {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let count: i64 = tx.query_row("SELECT count(*) FROM playlists", [], |r| r.get(0))?;
+        let mut seen = std::collections::HashSet::new();
+        if ids.len() as i64 != count || ids.iter().any(|id| !seen.insert(id)) {
+            return Err(Error::InvalidInput);
+        }
+        for (position, id) in ids.iter().enumerate() {
+            if tx.execute(
+                "UPDATE playlists SET library_position=?2 WHERE id=?1",
+                params![id, position as i64],
+            )? != 1
+            {
+                return Err(Error::InvalidInput);
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Idempotently delete collection references only, as one durable operation.
+    pub fn delete_playlists(&mut self, ids: &[String]) -> Result<u32> {
+        if ids.len() > MAX_MANAGEMENT_ITEMS || ids.iter().any(|id| id.is_empty()) {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut removed = 0;
+        for id in ids {
+            removed += tx.execute("DELETE FROM playlists WHERE id=?1", [id])? as u32;
+        }
+        tx.commit()?;
+        Ok(removed)
+    }
+
+    /// Validate stable identity even for missing/offline original media, then
+    /// remove membership without changing tracks, sources, files or queues.
+    pub fn remove_playlist_tracks(
+        &mut self,
+        playlist: &str,
+        tracks: &[(&str, &str)],
+    ) -> Result<u32> {
+        if tracks.len() > MAX_MANAGEMENT_ITEMS {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM playlists WHERE id=?1)",
+            [playlist],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            return Err(Error::PlaylistMissing);
+        }
+        let mut removed = 0;
+        for (track, asset) in tracks {
+            let valid: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM tracks WHERE id=?1 AND asset_id=?2)",
+                params![track, asset],
+                |r| r.get(0),
+            )?;
+            if !valid {
+                return Err(Error::AssetMissing);
+            }
+            removed += tx.execute(
+                "DELETE FROM playlist_entries WHERE playlist_id=?1 AND track_id=?2",
+                params![playlist, track],
+            )? as u32;
+        }
+        tx.commit()?;
+        Ok(removed)
     }
 
     pub fn set_playlist_track(
@@ -359,6 +457,186 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ids(lib: &Library) -> Vec<String> {
+        lib.playlists(None, 256)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.id)
+            .collect()
+    }
+
+    #[test]
+    fn overview_order_snapshot_is_atomic_paged_and_durable() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("library.db");
+        let mut lib = Library::open(&path).unwrap();
+        let a = lib.create_playlist("A").unwrap().id;
+        let b = lib.create_playlist("B").unwrap().id;
+        let c = lib.create_playlist("C").unwrap().id;
+        assert_eq!(ids(&lib), vec![c.clone(), b.clone(), a.clone()]);
+        let order = vec![b.clone(), a.clone(), c.clone()];
+        lib.save_playlist_order(&order).unwrap();
+        assert_eq!(lib.playlists(Some(&b), 1).unwrap()[0].id, a);
+        assert!(lib.playlists(Some("missing"), 1).unwrap().is_empty());
+        for invalid in [
+            vec![a.clone()],
+            vec![a.clone(), a.clone(), c.clone()],
+            vec![a.clone(), b.clone(), "missing".into()],
+        ] {
+            assert!(lib.save_playlist_order(&invalid).is_err());
+            assert_eq!(ids(&lib), order);
+        }
+        lib.db.execute_batch("CREATE TEMP TRIGGER fail_order BEFORE UPDATE OF library_position ON playlists WHEN NEW.library_position=1 BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
+        assert!(
+            lib.save_playlist_order(&[a.clone(), c.clone(), b.clone()])
+                .is_err()
+        );
+        assert_eq!(ids(&lib), order);
+        lib.db.execute_batch("DROP TRIGGER fail_order;").unwrap();
+        let source = lib.create_source().unwrap();
+        let asset = import(&mut lib, &source);
+        let d = lib
+            .create_playlist_with_track("D", &asset.track_id, &asset.id)
+            .unwrap()
+            .id;
+        assert!(lib.save_playlist_order(&order).is_err());
+        drop(lib);
+        let lib = Library::open(&path).unwrap();
+        assert_eq!(ids(&lib), vec![d, b, a, c]);
+    }
+
+    #[test]
+    fn management_bounds_reject_without_mutation() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(temp.path().join("library.db")).unwrap();
+        let id = lib.create_playlist("Keep").unwrap().id;
+        let oversized = vec![id.clone(); MAX_MANAGEMENT_ITEMS + 1];
+        assert!(lib.save_playlist_order(&oversized).is_err());
+        assert!(lib.delete_playlists(&oversized).is_err());
+        assert!(
+            lib.remove_playlist_tracks(&id, &vec![("track", "asset"); MAX_MANAGEMENT_ITEMS + 1])
+                .is_err()
+        );
+        assert_eq!(ids(&lib), vec![id]);
+    }
+
+    #[test]
+    fn batch_collection_deletion_and_removal_roll_back_and_preserve_media() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(temp.path().join("library.db")).unwrap();
+        let source = lib.create_source().unwrap();
+        let asset = import(&mut lib, &source);
+        let other_source = lib.create_source().unwrap();
+        let other = import(&mut lib, &other_source);
+        let a = lib.create_playlist("A").unwrap().id;
+        let b = lib.create_playlist("B").unwrap().id;
+        for id in [&a, &b] {
+            lib.add_playlist_tracks(
+                id,
+                &[(&asset.track_id, &asset.id), (&other.track_id, &other.id)],
+            )
+            .unwrap();
+        }
+        lib.db.execute("UPDATE assets SET available=0", []).unwrap();
+        assert!(
+            lib.remove_playlist_tracks(
+                &a,
+                &[(&asset.track_id, &asset.id), (&other.track_id, &asset.id)]
+            )
+            .is_err()
+        );
+        assert_eq!(lib.playlist(&a).unwrap().track_count, 2);
+        lib.db.execute_batch("CREATE TEMP TRIGGER fail_remove BEFORE DELETE ON playlist_entries WHEN OLD.position=2 BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
+        assert!(
+            lib.remove_playlist_tracks(
+                &a,
+                &[(&asset.track_id, &asset.id), (&other.track_id, &other.id)]
+            )
+            .is_err()
+        );
+        assert_eq!(lib.playlist(&a).unwrap().track_count, 2);
+        assert!(lib.delete_playlists(&[a.clone(), b.clone()]).is_err());
+        assert_eq!(ids(&lib).len(), 2);
+        lib.db.execute_batch("DROP TRIGGER fail_remove;").unwrap();
+        assert_eq!(
+            lib.remove_playlist_tracks(
+                &a,
+                &[(&asset.track_id, &asset.id), (&asset.track_id, &asset.id)]
+            )
+            .unwrap(),
+            1
+        );
+        assert_eq!(lib.playlist(&a).unwrap().track_count, 1);
+        assert_eq!(
+            lib.delete_playlists(&[a.clone(), a, b, "absent".into()])
+                .unwrap(),
+            2
+        );
+        assert!(ids(&lib).is_empty());
+        assert_eq!(lib.page(&source, None, 10).unwrap().len(), 1);
+        assert_eq!(lib.page(&other_source, None, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn v13_upgrade_preserves_playlist_identity_membership_and_previous_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("library.db");
+        let mut lib = Library::open(&path).unwrap();
+        let source = lib.create_source().unwrap();
+        let asset = import(&mut lib, &source);
+        let a = lib
+            .create_playlist_with_track("A", &asset.track_id, &asset.id)
+            .unwrap()
+            .id;
+        let b = lib.create_playlist("B").unwrap().id;
+        // Reconstruct the exact old tables using syntax supported on Android,
+        // without depending on SQLite's recent DROP COLUMN implementation.
+        lib.db.pragma_update(None, "foreign_keys", false).unwrap();
+        lib.db.execute_batch("BEGIN; CREATE TABLE old_playlists(id TEXT PRIMARY KEY NOT NULL,title TEXT NOT NULL,next_position INTEGER NOT NULL DEFAULT 1 CHECK(next_position>0)); INSERT INTO old_playlists SELECT id,title,next_position FROM playlists; DROP TABLE playlists; ALTER TABLE old_playlists RENAME TO playlists; PRAGMA user_version=13; COMMIT;").unwrap();
+        drop(lib);
+        let lib = Library::open(&path).unwrap();
+        let mut expected = vec![a.clone(), b];
+        expected.sort();
+        assert_eq!(ids(&lib), expected);
+        assert_eq!(lib.playlist(&a).unwrap().track_count, 1);
+        assert_eq!(
+            lib.playlist_page(&a, 0, 1).unwrap()[0].entry.asset.id,
+            asset.id
+        );
+    }
+
+    #[test]
+    fn v14_migration_failure_rolls_back_column_and_version_for_retry() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("library.db");
+        let mut lib = Library::open(&path).unwrap();
+        let id = lib.create_playlist("Preserved").unwrap().id;
+        lib.db.execute_batch("DROP INDEX playlists_library_order; ALTER TABLE playlists DROP COLUMN library_position; CREATE INDEX playlists_library_order ON playlists(title); PRAGMA user_version=13;").unwrap();
+        drop(lib);
+        assert!(Library::open(&path).is_err());
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(
+            db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            13
+        );
+        assert!(
+            db.prepare("SELECT library_position FROM playlists")
+                .is_err()
+        );
+        assert_eq!(
+            db.query_row::<String, _, _>("SELECT title FROM playlists WHERE id=?1", [&id], |r| r
+                .get(0))
+                .unwrap(),
+            "Preserved"
+        );
+        db.execute_batch("DROP INDEX playlists_library_order;")
+            .unwrap();
+        drop(db);
+        let lib = Library::open(&path).unwrap();
+        assert_eq!(ids(&lib), vec![id]);
+    }
 
     fn import(lib: &mut Library, source: &str) -> Asset {
         let generation = lib.start_scan(source).unwrap();

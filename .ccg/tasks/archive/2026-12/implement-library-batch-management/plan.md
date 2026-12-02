@@ -1,0 +1,11 @@
+# Implementation plan
+
+1. Parallel local analysis of current native storage, online Library/service and shared collections. External Claude is disabled by user override.
+2. Native worker owns local library schema/playlist storage, local-library JSON dispatch and Dart service API/tests. Add durable local Library playlist rank and transactional savePlaylistOrder/deletePlaylists/removePlaylistTracks. Preserve migration data, original-file identity, queue and rollback on failures. No new exported FFI symbol.
+3. Online worker owns online LibraryPage/LibraryService and shared LibraryOverviewSections/LibraryPlaylistCard/new playlist management controller/heading/menu/widgets/tests. Shared interface: change-notifier controller for normal/selecting/sorting modes, stable IDs/drafts and busy; shared heading override and row selection/sort widgets. Persist full validated order and batch delete in transactions.
+4. Collection worker owns CollectionPage/View, MusicTrackTile, local generic track list and related tests. Controlled selection API: selecting/selectedCount/selectionBusy/selectionLimited/allSelected plus callbacks onSelectionStart/onSelectionDone/onSelectAll/onBatchRemove and label. Long-press only existing songs-list label. Share confirmation/back behavior and preserve capability-specific labels and readonly restrictions.
+5. Lead owns local_playlists_page.dart and new local playlist management integration tests; wire worker APIs into actual shared Library overview/cards and CollectionView. Own aggregate localization strings if needed. No overlap of writable files across agents.
+6. Run native migration/order/batch rollback tests, relevant Dart service/UI regressions plus navigation regression guards and targeted analysis/format. Rebuild host native DLL when JSON command changes. Inspect all diffs and request independent local agent review; fix critical findings and rerun focused tests.
+7. Record reusable conventions only if warranted, finish task metadata and review, archive under .ccg/tasks/archive/YYYY-MM, stage only coherent source/test/task files, atomic commit(s), no push. Report actual verification limitations.
+
+All workers are instructed not to spawn, revert others' changes or commit. Parent verifies handoffs and owns integration.
