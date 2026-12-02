@@ -16,11 +16,15 @@ Future<void> _open(
   EmbeddedLyricOptions options = const EmbeddedLyricOptions(),
   required Future<void> Function(EmbeddedLyricOptions) save,
   double scale = 1,
+  Brightness brightness = Brightness.light,
 }) async {
   await tester.pumpWidget(
     MiuixSystemTheme(
       child: MaterialApp(
-        theme: ThemeData(pageTransitionsTheme: appPageTransitionsTheme),
+        theme: ThemeData(
+          brightness: brightness,
+          pageTransitionsTheme: appPageTransitionsTheme,
+        ),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context)
               .copyWith(textScaler: TextScaler.linear(scale)),
@@ -242,6 +246,111 @@ void main() {
       expect(saved!.order.first, EmbeddedLyricPart.original);
     },
   );
+
+  for (final brightness in Brightness.values) {
+    testWidgets('drag proxy matches plugin management in $brightness', (
+      tester,
+    ) async {
+      await _open(tester, brightness: brightness, save: (_) async {});
+      final handle = find.byKey(const ValueKey('embedded-drag-original'));
+      final gesture = await tester.startGesture(tester.getCenter(handle));
+      await gesture.moveBy(const Offset(0, 24));
+      await tester.pump(const Duration(milliseconds: 300));
+      final proxy = find.byKey(const ValueKey('embedded-lyric-drag-proxy'));
+      expect(proxy, findsOneWidget);
+      final material = tester.widget<Material>(proxy);
+      expect(
+        material.color,
+        Theme.of(tester.element(handle)).colorScheme.surfaceContainerLow,
+      );
+      expect(material.elevation, 0);
+      expect(material.borderRadius, BorderRadius.circular(12));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(proxy, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (var from = 0; from < 3; from++) {
+    for (var to = 0; to < 3; to++) {
+      if (from == to) continue;
+      testWidgets('drag $from to $to preserves full order and selections', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(720, 1600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        EmbeddedLyricOptions? saved;
+        await _open(
+          tester,
+          options: EmbeddedLyricOptions.legacy,
+          save: (value) async => saved = value,
+        );
+        final expected = [...EmbeddedLyricOptions.legacy.order];
+        final part = expected[from];
+        final target = tester.getRect(
+          find.byKey(ValueKey('embedded-part-${expected[to].name}')),
+        );
+        final start = tester.getCenter(
+          find.byKey(ValueKey('embedded-drag-${part.name}')),
+        );
+        final gesture = await tester.startGesture(start);
+        final end = Offset(start.dx, target.center.dy);
+        for (var step = 1; step <= 16; step++) {
+          await gesture.moveTo(Offset.lerp(start, end, step / 16)!);
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        await tester.pump(const Duration(milliseconds: 300));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expected.insert(to, expected.removeAt(from));
+        for (var i = 0; i < expected.length - 1; i++) {
+          expect(
+            tester
+                .getTopLeft(
+                  find.byKey(ValueKey('embedded-part-${expected[i].name}')),
+                )
+                .dy,
+            lessThan(
+              tester
+                  .getTopLeft(
+                    find.byKey(
+                      ValueKey('embedded-part-${expected[i + 1].name}'),
+                    ),
+                  )
+                  .dy,
+            ),
+          );
+          expect(
+            tester
+                .getTopLeft(
+                  find.byKey(ValueKey('embedded-preview-${expected[i].name}')),
+                )
+                .dy,
+            lessThan(
+              tester
+                  .getTopLeft(
+                    find.byKey(
+                      ValueKey('embedded-preview-${expected[i + 1].name}'),
+                    ),
+                  )
+                  .dy,
+            ),
+          );
+        }
+        for (final part in expected) {
+          expect(
+            tester.widget<MiuixCheckboxPreference>(_checkbox(part)).value,
+            isTrue,
+          );
+        }
+        await _tap(tester, find.byKey(const ValueKey('embedded-save')));
+        expect(saved!.order, expected);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
 
   for (final language in ['zh-Hans', 'en', 'zh-Hant']) {
     testWidgets('narrow large-text layout fits $language', (tester) async {

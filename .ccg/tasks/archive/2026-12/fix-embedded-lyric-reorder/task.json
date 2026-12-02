@@ -1,0 +1,12 @@
+{
+  "id": "fix-embedded-lyric-reorder",
+  "title": "修复嵌入歌词排序拖动浮层并对齐插件管理",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "拖动浮层已修复，完整排序回归通过",
+  "createdAt": "2026-12-02T00:00:00Z",
+  "branch": "main"
+}

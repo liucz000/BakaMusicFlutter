@@ -227,6 +227,15 @@ class _EmbeddedLyricSettingsPageState extends State<EmbeddedLyricSettingsPage> {
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       buildDefaultDragHandles: false,
+                      proxyDecorator: (child, index, animation) => Material(
+                        key: const ValueKey('embedded-lyric-drag-proxy'),
+                        color: WallpaperScope.surface(
+                          context,
+                          Theme.of(context).colorScheme.surfaceContainerLow,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        child: child,
+                      ),
                       onReorderItem: _move,
                       children: [
                         for (var i = 0; i < _parts.length; i++) _partRow(i),
