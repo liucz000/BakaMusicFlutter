@@ -1,0 +1,12 @@
+{
+  "id": "fix-dock-glass-flash",
+  "title": "Fix auto-collapse dock glass flashing and frame overhead",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived; device visual/frame timing remains separately unverified",
+  "validation": "105 affected host tests passed; actual light/dark pixels pass; 39\u219229 scheduled16msframes; analyzer no errors/warnings",
+  "commit": "eeaf9cb"
+}
