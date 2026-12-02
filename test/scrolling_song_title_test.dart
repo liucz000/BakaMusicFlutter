@@ -3,11 +3,85 @@ import 'dart:ui' as ui;
 import 'package:baka_music/player/scrolling_song_title.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _CountingScaler extends TextScaler {
+  final List<int> _calls = [0];
+  int get calls => _calls.single;
+  set calls(int value) => _calls[0] = value;
+
+  @override
+  double scale(double fontSize) {
+    calls++;
+    return fontSize;
+  }
+
+  @override
+  double get textScaleFactor => 1;
+}
 
 void main() {
   const longTitle = '很长的歌曲名称 / A very long song title with featured artists';
   final captureKey = GlobalKey();
+
+  testWidgets('unchanged parent rebuilds reuse title measurement', (
+    tester,
+  ) async {
+    final scaler = _CountingScaler();
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(textScaler: scaler),
+          child: Center(
+            child: SizedBox(
+              width: 180,
+              child: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  return ScrollingSongTitle(
+                    'Short',
+                    style: const TextStyle(fontSize: 24),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    scaler.calls = 0;
+    for (var i = 0; i < 20; i++) {
+      rebuild(() {});
+      await tester.pump();
+    }
+    debugPrint(
+      'scrolling title: ${scaler.calls} scale calls for 20 unchanged builds',
+    );
+    expect(scaler.calls, lessThanOrEqualTo(40));
+    scaler.calls = 0;
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter/system',
+      const JSONMessageCodec().encodeMessage({'type': 'fontsChange'}),
+      (_) {},
+    );
+    await tester.pump();
+    expect(
+      scaler.calls,
+      greaterThan(2),
+      reason: 'System font changes must remeasure',
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter/system',
+      const JSONMessageCodec().encodeMessage({'type': 'fontsChange'}),
+      (_) {},
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
 
   Future<void> mount(
     WidgetTester tester, {

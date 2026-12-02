@@ -16,6 +16,43 @@ class _ScrollingSongTitleState extends State<ScrollingSongTitle>
   late final _controller = AnimationController.unbounded(vsync: this);
   Object? _configuration;
   Object? _activeConfiguration;
+  Object? _measurementKey;
+  Size? _measuredSize;
+
+  @override
+  void initState() {
+    super.initState();
+    PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
+  }
+
+  void _fontsChanged() {
+    setState(() => _measurementKey = null);
+  }
+
+  Size _measure(
+    TextStyle style,
+    TextDirection direction,
+    TextScaler scaler,
+    Locale? locale,
+  ) {
+    final key = (widget.title, style, direction, scaler, locale);
+    if (_measurementKey == key) return _measuredSize!;
+    final painter = TextPainter(
+      text: TextSpan(text: widget.title, style: style),
+      maxLines: 1,
+      textDirection: direction,
+      textScaler: scaler,
+      locale: locale,
+    );
+    try {
+      painter.layout();
+      _measuredSize = painter.size;
+      _measurementKey = key;
+      return _measuredSize!;
+    } finally {
+      painter.dispose();
+    }
+  }
 
   void _configure(Object configuration, double speed, bool animate) {
     if (_configuration == configuration) return;
@@ -33,6 +70,7 @@ class _ScrollingSongTitleState extends State<ScrollingSongTitle>
 
   @override
   void dispose() {
+    PaintingBinding.instance.systemFonts.removeListener(_fontsChanged);
     _controller.dispose();
     super.dispose();
   }
@@ -46,16 +84,9 @@ class _ScrollingSongTitleState extends State<ScrollingSongTitle>
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     return LayoutBuilder(
       builder: (context, bounds) {
-        final painter = TextPainter(
-          text: TextSpan(text: widget.title, style: style),
-          maxLines: 1,
-          textDirection: direction,
-          textScaler: scaler,
-          locale: locale,
-        )..layout();
-        final textWidth = painter.width;
-        final textHeight = painter.height;
-        painter.dispose();
+        final measured = _measure(style, direction, scaler, locale);
+        final textWidth = measured.width;
+        final textHeight = measured.height;
         final overflow = bounds.hasBoundedWidth
             ? (textWidth - bounds.maxWidth).clamp(0.0, double.infinity)
             : 0.0;
@@ -72,6 +103,7 @@ class _ScrollingSongTitleState extends State<ScrollingSongTitle>
           locale,
           direction,
           bounds.maxWidth,
+          measured,
           animate,
         );
         _configure(configuration, speed, animate);
