@@ -1,0 +1,12 @@
+{
+  "id": "cache-local-detail-track-view",
+  "branch": "main",
+  "complexity": "M",
+  "status": "completed",
+  "nextAction": "Archived",
+  "createdAt": "2026-12-02T13:50:46.0036731Z",
+  "title": "Reuse local detail track snapshots across unrelated rebuilds",
+  "risk": "medium",
+  "currentPhase": "completed",
+  "domain": "frontend"
+}
