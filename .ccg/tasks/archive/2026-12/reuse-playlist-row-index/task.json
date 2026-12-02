@@ -1,0 +1,12 @@
+{
+  "title": "Pass existing sliver index to playlist sort controls",
+  "nextAction": "Archived",
+  "id": "reuse-playlist-row-index",
+  "createdAt": "2026-12-02T13:43:14.4597723Z",
+  "status": "completed",
+  "risk": "low",
+  "complexity": "S",
+  "branch": "main",
+  "domain": "frontend",
+  "currentPhase": "completed"
+}
