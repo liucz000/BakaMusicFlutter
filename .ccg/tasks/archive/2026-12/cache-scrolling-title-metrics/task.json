@@ -1,0 +1,12 @@
+{
+  "createdAt": "2026-12-02T13:46:09.8730546Z",
+  "status": "completed",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived",
+  "title": "Reuse unchanged scrolling title measurements",
+  "complexity": "M",
+  "id": "cache-scrolling-title-metrics",
+  "branch": "main"
+}
