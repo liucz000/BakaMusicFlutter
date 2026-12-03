@@ -1,0 +1,13 @@
+{
+  "risk": "medium",
+  "domain": "native",
+  "id": "fix-local-lyric-roundtrip",
+  "title": "修复本地歌词写入读取语义丢失",
+  "complexity": "L",
+  "createdAt": "2026-12-03T08:06:53.5892302Z",
+  "status": "completed",
+  "nextAction": "none",
+  "currentPhase": "completed",
+  "branch": "main",
+  "implementationCommit": "2262927"
+}
