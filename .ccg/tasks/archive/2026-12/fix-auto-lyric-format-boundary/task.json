@@ -1,0 +1,1 @@
+{"id":"fix-auto-lyric-format-boundary","title":"收窄自动 TTML 判定到复杂声部","status":"completed","complexity":"M","risk":"medium","domain":"lyrics","currentPhase":"completed","nextAction":"none","createdAt":"2026-12-03","branch":"main","implementationCommit":"6eab010d"}
