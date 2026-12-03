@@ -21,7 +21,6 @@ import android.support.v4.media.MediaBrowserCompat;
 import androidx.media3.session.MediaBrowser;
 import androidx.media3.session.SessionToken;
 import androidx.core.content.ContextCompat;
-import com.google.common.util.concurrent.ListenableFuture;
 
 import android.support.v4.media.MediaDescriptionCompat;
 import android.support.v4.media.MediaMetadataCompat;
@@ -186,7 +185,7 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
     }
 
     private static MediaBrowser mediaBrowser;
-    private static ListenableFuture<MediaBrowser> browserConnection;
+    private static ServiceConnectionRetry<MediaBrowser> browserConnection;
 
     //
     // INSTANCE FIELDS AND METHODS
@@ -300,7 +299,7 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
         }
     }
 
-    private void attachActivityController() {
+    private static void attachActivityController() {
         Activity activity = mainClientInterface == null ? null : mainClientInterface.activity;
         AudioService service = AudioService.instance;
         if (activity != null && service != null && mediaBrowser != null) {
@@ -310,30 +309,50 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
     }
 
     private void connect() {
-        if (mediaBrowser != null || browserConnection != null || applicationContext == null) return;
-        final Context context = applicationContext;
-        ListenableFuture<MediaBrowser> pending = new MediaBrowser.Builder(context,
-                new SessionToken(context, new ComponentName(context, AudioService.class))).buildAsync();
-        browserConnection = pending;
-        pending.addListener(() -> {
-            if (browserConnection != pending) return;
-            browserConnection = null;
+        connect(applicationContext);
+    }
+
+    private static void connect(Context context) {
+        if (mediaBrowser != null || browserConnection != null || context == null) return;
+        final ServiceConnectionRetry<MediaBrowser> connection = new ServiceConnectionRetry<>(
+                new Handler(Looper.getMainLooper()),
+                () -> new MediaBrowser.Builder(context,
+                        new SessionToken(context, new ComponentName(context, AudioService.class))).buildAsync(),
+                MediaBrowser::releaseFuture,
+                message -> {
+                    Log.i("BakaMediaSession", message);
+                    logMediaEvent(message + "; activityAttached="
+                            + (mainClientInterface != null && mainClientInterface.activity != null)
+                            + "; serviceCreated=" + (AudioService.instance != null));
+                });
+        browserConnection = connection;
+        connection.result().addListener(() -> {
+            if (browserConnection != connection) return;
             try {
-                mediaBrowser = pending.get();
+                mediaBrowser = connection.result().get();
                 attachActivityController();
-                if (configureResult != null) {
-                    configureResult.success(mapOf());
-                    configureResult = null;
-                }
             } catch (Exception error) {
-                if (configureResult != null) {
-                    configureResult.error("SERVICE_CONNECTION_FAILED", error.getMessage(), null);
-                    configureResult = null;
-                } else if (clientInterface != null) {
-                    clientInterface.setServiceConnectionFailed(true);
-                }
+                // The sequence retains the cause for configure arriving after exhaustion.
             }
+            completeConfigure(connection);
         }, ContextCompat.getMainExecutor(context));
+        connection.start();
+    }
+
+    private static void completeConfigure(ServiceConnectionRetry<MediaBrowser> connection) {
+        if (configureResult == null || !connection.result().isDone()) return;
+        Result result = configureResult;
+        configureResult = null;
+        try {
+            connection.result().get();
+            result.success(mapOf());
+        } catch (Exception error) {
+            Throwable cause = ServiceConnectionRetry.unwrap(error);
+            result.error("SERVICE_CONNECTION_FAILED", "Audio service connection failed: " + cause,
+                    mapOf("attempts", connection.attempts(), "cause", cause.toString(),
+                            "stackTrace", ServiceConnectionRetry.describe(cause),
+                            "failures", connection.failures()));
+        }
     }
 
     private void disconnect() {
@@ -343,13 +362,12 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
             activity.setMediaController(null);
         }
         if (browserConnection != null) {
-            MediaBrowser.releaseFuture(browserConnection);
+            ServiceConnectionRetry<MediaBrowser> retired = browserConnection;
             browserConnection = null;
+            retired.close();
+            completeConfigure(retired);
         }
-        if (mediaBrowser != null) {
-            mediaBrowser.release();
-            mediaBrowser = null;
-        }
+        mediaBrowser = null; // The connection owner releases the successful browser too.
     }
 
     private void registerOnNewIntentListener() {
@@ -374,7 +392,6 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
         public final BinaryMessenger messenger;
         private final MethodChannel channel;
         private boolean wrongEngineDetected;
-        private boolean serviceConnectionFailed;
 
         // This is implemented in Dart already.
         // But we may need to bring this back if we want to connect to another process's media session.
@@ -406,10 +423,6 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
             wrongEngineDetected = value;
         }
 
-        public void setServiceConnectionFailed(boolean value) {
-            serviceConnectionFailed = value;
-        }
-
         // See: https://stackoverflow.com/questions/13135545/android-activity-is-using-old-intent-if-launching-app-from-recent-task
         protected boolean wasLaunchedFromRecents() {
             return (activity.getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY;
@@ -423,8 +436,10 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
                 }
                 switch (call.method) {
                 case "configure":
-                    if (serviceConnectionFailed) {
-                        throw new IllegalStateException("Unable to bind to AudioService. Please ensure you have declared a <service> element as described in the README.");
+                    if (configureResult != null) {
+                        result.error("SERVICE_CONFIGURATION_PENDING",
+                                "Audio service initialization is already pending", null);
+                        break;
                     }
                     flutterReady = true;
                     Map<?, ?> args = (Map<?, ?>)call.arguments;
@@ -466,6 +481,17 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
                         result.success(mapOf());
                     } else {
                         configureResult = result;
+                        if (browserConnection == null) {
+                            // A service-first engine may have lost its Activity owner before configure.
+                            connect(context == null ? null : context.getApplicationContext());
+                        }
+                        if (browserConnection != null) {
+                            completeConfigure(browserConnection);
+                        } else {
+                            configureResult = null;
+                            result.error("SERVICE_CONNECTION_FAILED",
+                                    "Audio service connection has no attached engine", null);
+                        }
                     }
                     break;
                 }
