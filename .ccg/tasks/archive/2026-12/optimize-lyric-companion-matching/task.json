@@ -1,0 +1,13 @@
+{
+  "id": "optimize-lyric-companion-matching",
+  "title": "Optimize post-0.6.0 local lyric companion matching",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "native-lyrics",
+  "currentPhase": "completed",
+  "nextAction": "Archived; device latency measurement remains outside this host CPU optimization",
+  "createdAt": "2026-12-03T10:28:19.4777452Z",
+  "branch": "main",
+  "implementationCommit": "28de8b2"
+}
