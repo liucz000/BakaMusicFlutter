@@ -1,0 +1,12 @@
+{
+  "id": "fix-local-quality-loading-flash",
+  "title": "Preserve restored local quality badge while preparing playback",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "playback",
+  "currentPhase": "completed",
+  "nextAction": "Archived with atomic fix commit",
+  "createdAt": "2026-12-03T13:45:01.142326+00:00",
+  "branch": "main"
+}

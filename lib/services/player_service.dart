@@ -2069,6 +2069,22 @@ class PlayerService {
     _pendingPlaybackToken = token;
     final nativeToken = _beginNativeSelection();
     final track = _queue[_queueIndex];
+    var displayTrack = track;
+    final previous = currentTrack.value;
+    // Silent restore enriches presentation without rewriting the queue seed.
+    // Keep its known file tier until this same original finishes resolving.
+    if (track.isLocal &&
+        previous?.isLocal == true &&
+        previous!.id == track.id &&
+        track.raw['assetId'] is String &&
+        track.raw['assetId'] == previous.raw['assetId'] &&
+        track.raw['localQuality'] == null &&
+        previous.raw['localQuality'] != null) {
+      displayTrack = Track.fromJson({
+        ...track.toPluginJson(),
+        'localQuality': previous.raw['localQuality'],
+      }, providerId: track.providerId);
+    }
     localArtworkPending.value = track.isLocal;
     // Pause events can persist immediately: never save the old source position
     // against the queue selection that has already changed.
@@ -2135,7 +2151,7 @@ class PlayerService {
             if (token != _playToken) return;
           }
         } catch (_) {
-          if (token == _playToken) currentTrack.value = track;
+          if (token == _playToken) currentTrack.value = displayTrack;
           rethrow;
         }
         // Reserve original access before synchronous track listeners can queue
@@ -2143,7 +2159,7 @@ class PlayerService {
         // for native preparation, then await this one resolution below.
         localResolution = resolve();
       }
-      currentTrack.value = track;
+      currentTrack.value = displayTrack;
       // Start lyrics independently, even when the player page is closed.
       unawaited(
         RustBridge.instance
@@ -2153,7 +2169,6 @@ class PlayerService {
       playbackError.value = null;
       activeQualityNotifier.value = null;
       handler.audioInfo.value = const {};
-      var displayTrack = track;
       var sourceLoaded = false;
       var presentationEnriched = false;
       void applyMetadata(Track info) {
