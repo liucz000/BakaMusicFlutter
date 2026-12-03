@@ -1,0 +1,13 @@
+{
+  "id": "design-embedded-lyric-format-options",
+  "title": "设计内嵌歌词格式策略与设置文案",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "low",
+  "domain": "product",
+  "currentPhase": "completed",
+  "nextAction": "设计已交付；运行时策略尚未实施",
+  "createdAt": "2026-12-03",
+  "branch": "main",
+  "scope": "design-only"
+}
