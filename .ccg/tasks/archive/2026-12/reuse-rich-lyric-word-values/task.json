@@ -1,0 +1,13 @@
+{
+  "id": "reuse-rich-lyric-word-values",
+  "title": "Avoid duplicate rich lyric word JSON serialization",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "native-lyrics",
+  "currentPhase": "completed",
+  "nextAction": "Archived; rich lyric word ownership verified on host",
+  "createdAt": "2026-12-03T11:04:52.0272045Z",
+  "branch": "main",
+  "implementationCommit": "2a6ef1a"
+}
