@@ -1,0 +1,12 @@
+{
+  "id": "compare-ios-android-dock",
+  "title": "Compare current iOS and Android behavior and dock collapse animation",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Read-only comparison complete",
+  "createdAt": "2026-12-03T05:20:50.9772048Z",
+  "branch": "main"
+}
