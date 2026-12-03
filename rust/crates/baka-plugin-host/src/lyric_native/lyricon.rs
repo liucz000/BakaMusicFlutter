@@ -15,12 +15,14 @@ fn words(source: &[Word], text: &str) -> Vec<Value> {
     // The central normalizes songs and rebuilds text from nonempty words.
     // QRC can leave a prefix/tail untimed. Preserve the complete text using
     // line timing in that case, rather than guessing clocks for missing text.
-    if source
-        .iter()
-        .map(|word| word.text.as_str())
-        .collect::<String>()
-        != text
-    {
+    let mut remaining = text;
+    for word in source {
+        let Some(rest) = remaining.strip_prefix(word.text.as_str()) else {
+            return Vec::new();
+        };
+        remaining = rest;
+    }
+    if !remaining.is_empty() {
         return Vec::new();
     }
     source
@@ -66,21 +68,22 @@ pub fn serialize(source: &[Line]) -> Vec<Value> {
                 let parent_begin = milliseconds(parent.time);
                 let parent_end = milliseconds(parent.end_time).max(parent_begin);
                 let contained = parent_begin <= begin && end <= parent_end;
-                // A single TTML word has a real clock even when the UI's
-                // has_word_timeline flag disables word-by-word highlighting.
-                let background_words = words(&line.words, &line.lrc);
-                let timed = !background_words.is_empty();
                 let same_clock = begin == parent_begin && end == parent_end;
                 let has_auxiliary = line.translation.is_some() || line.romanization.is_some();
                 if contained
-                    && (timed || same_clock)
                     && !has_auxiliary
                     && result[index].get("secondary").is_none()
                     && !line.lrc.is_empty()
                 {
-                    result[index]["secondary"] = json!(line.lrc);
-                    result[index]["secondaryWords"] = json!(background_words);
-                    continue;
+                    // A single TTML word has a real clock even when the UI's
+                    // has_word_timeline flag disables word-by-word highlighting.
+                    // Build word values only after the other admission checks.
+                    let background_words = words(&line.words, &line.lrc);
+                    if !background_words.is_empty() || same_clock {
+                        result[index]["secondary"] = json!(line.lrc);
+                        result[index]["secondaryWords"] = Value::Array(background_words);
+                        continue;
+                    }
                 }
             }
         } else {
