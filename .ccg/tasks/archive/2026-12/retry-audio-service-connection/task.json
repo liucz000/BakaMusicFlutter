@@ -1,0 +1,12 @@
+{
+  "id": "retry-audio-service-connection",
+  "risk": "medium",
+  "status": "completed",
+  "domain": "android",
+  "currentPhase": "completed",
+  "branch": "main",
+  "nextAction": "Implemented and host-verified in eb43c8f; affected-device verification pending",
+  "createdAt": "2026-12-03T12:24:24.5643056Z",
+  "title": "Preserve Android audio connection diagnostics and bound startup retries",
+  "complexity": "M"
+}
