@@ -1,0 +1,12 @@
+{
+  "id": "bound-local-artwork-cache",
+  "title": "Bound completed local artwork cache entries while retaining pending read sharing",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived with bounded completed artwork retention",
+  "createdAt": "2026-12-03T15:40:05.8544528Z",
+  "branch": "main"
+}

@@ -73,6 +73,12 @@ level, including signed zero, subnormals, endianness, mono duplication and inval
 sample rejection. Separate isolated CPU timings from app raster, sound and power
 claims; record which paths actually ran on a device.
 
+Evict completed lookup results separately from in-flight deduplication. Pending
+callers must keep sharing their Future under completed-cache pressure. Fence
+late success and failure by request identity so obsolete reads cannot republish
+or remove a successor. Entry limits do not measure decoded image memory or cap
+outstanding I/O.
+
 Concurrent HTTP fixtures must observe every request whose count they later
 assert before triggering cancellation. A cover-arrival barrier does not prove
 a separately scheduled lyric request has arrived. Label timeout stages and keep

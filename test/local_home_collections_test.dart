@@ -421,6 +421,16 @@ void main() {
         final all = find.descendant(of: heading, matching: find.text('全部'));
         await tester.ensureVisible(all);
         await tester.tap(all);
+        // Catalog ordering runs in a worker outside the widget-test clock.
+        await tester.pump();
+        for (var i = 0; i < 100; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump();
+          if (find.byType(LinearProgressIndicator).evaluate().isEmpty) break;
+        }
+        expect(find.byType(LinearProgressIndicator), findsNothing);
         await tester.pumpAndSettle();
         expect(
           tester.widget<LocalBrowsePage>(find.byType(LocalBrowsePage)).kind,
