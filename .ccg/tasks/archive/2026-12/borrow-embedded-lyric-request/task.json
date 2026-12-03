@@ -1,0 +1,13 @@
+{
+  "id": "borrow-embedded-lyric-request",
+  "title": "Avoid deep JSON cloning during embedded lyric export",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "native-lyrics",
+  "currentPhase": "completed",
+  "nextAction": "Archived; allocation optimization verified on host",
+  "createdAt": "2026-12-03T10:40:14.6888494Z",
+  "branch": "main",
+  "implementationCommit": "3b7e9d5"
+}
