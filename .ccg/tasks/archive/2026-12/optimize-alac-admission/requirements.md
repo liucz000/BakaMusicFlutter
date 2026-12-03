@@ -1,0 +1,2 @@
+# Requirements
+Remove the redundant ALAC header round trip by transferring its validated initial bounded Range response into the discovery reader. Preserve strong ETag pinning, exact range/length validation, cancellation/deadlines, decoder output, original-file ownership and shared Darwin fallback behavior. Prove request reduction against unchanged code before implementation, plus fragmented/slow-body and entity-change regressions. No Claude calls or edits to existing lyrics.rs changes.

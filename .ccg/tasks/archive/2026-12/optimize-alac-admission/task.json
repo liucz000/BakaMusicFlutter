@@ -1,0 +1,13 @@
+{
+  "id": "optimize-alac-admission",
+  "title": "Remove redundant ALAC admission request",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "audio",
+  "currentPhase": "completed",
+  "nextAction": "Archived; device startup timing remains separate verification",
+  "createdAt": "2026-12-03",
+  "branch": "main",
+  "implementationCommit": "73716a6"
+}
