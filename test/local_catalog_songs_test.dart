@@ -1,0 +1,274 @@
+import 'package:baka_music/data/model/models.dart';
+import 'package:baka_music/features/local_music/local_catalog_controls.dart';
+import 'package:baka_music/features/local_music/local_track_list.dart';
+import 'package:baka_music/services/local_library_service.dart';
+import 'package:baka_music/widgets/music_track_tile.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+
+import 'local_track_list_test.dart' show IndexedArtworkLibrary;
+
+class _Songs extends IndexedArtworkLibrary {
+  final indexScopes = <Map<String, Object?>>[];
+  final playbackScopes = <Map<String, Object?>>[];
+
+  List<String> _ids(Map<String, Object?> scope) => scope['query'] == 'missing'
+      ? []
+      : scope['sort'] == 'titleDesc'
+      ? ['c', 'b', 'a']
+      : ['a', 'b', 'c'];
+
+  @override
+  Future<Map<String, dynamic>> browseIndex(Map<String, Object?> scope) async {
+    indexScopes.add(Map.of(scope));
+    return {
+      'entries': [
+        for (final id in _ids(scope))
+          {'assetId': id, 'sourceId': 's', 'title': id},
+      ],
+      'sections': <String, int>{},
+    };
+  }
+
+  @override
+  Future<LocalPlaylistPlayback> browsePlayback({
+    String? source,
+    String? query,
+    Map<String, Object?>? scope,
+  }) async {
+    playbackScopes.add(Map.of(scope!));
+    return LocalPlaylistPlayback.fromJson({
+      'tracks': [
+        for (final id in _ids(scope))
+          {
+            'asset': {
+              'id': id,
+              'trackId': 'track-$id',
+              'sourceId': 's',
+              'available': true,
+              'metadataRevision': 0,
+              'observed': {'locator': '$id.flac', 'size': 1, 'modifiedMs': 0},
+            },
+            'metadata': null,
+            'stale': true,
+          },
+      ],
+      'skipped': 1,
+    });
+  }
+}
+
+class _RejectSortStore extends InMemorySharedPreferencesStore {
+  _RejectSortStore() : super.withData({});
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) async =>
+      key == 'flutter.local.catalog.songs.sort'
+      ? false
+      : super.setValue(type, key, value);
+}
+
+Widget _host(
+  _Songs library, {
+  String? source = 's',
+  Future<void> Function(List<Track>, {int startIndex})? playQueue,
+}) => MiuixSystemTheme(
+  child: MaterialApp(
+    home: Scaffold(
+      body: LocalTrackList(
+        library: library,
+        source: source,
+        allSources: source == null,
+        pinnedSearch: true,
+        collapsibleSearch: true,
+        onPlay: (_) async {},
+        onPlayQueue: playQueue,
+      ),
+    ),
+  ),
+);
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  for (final source in <String?>['s', null]) {
+    testWidgets(
+      'saved song order reaches browsing and both queue actions: $source',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'local.catalog.songs.sort': 'titleDesc',
+        });
+        final library = _Songs();
+        final queues = <(List<Track>, int)>[];
+        await tester.pumpWidget(
+          _host(
+            library,
+            source: source,
+            playQueue: (tracks, {int startIndex = 0}) async {
+              queues.add((tracks, startIndex));
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(library.indexScopes.last['sort'], 'titleDesc');
+        expect(library.indexScopes.last['source'], source);
+        expect(
+          tester
+              .widgetList<MusicTrackTile>(find.byType(MusicTrackTile))
+              .map((w) => w.track.id),
+          ['track-c', 'track-b', 'track-a'],
+        );
+
+        await tester.tap(find.byTooltip('播放全部'));
+        await tester.pumpAndSettle();
+        expect(queues, isEmpty);
+        expect(find.textContaining('3 首歌曲，跳过 1'), findsOneWidget);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(queues, isEmpty);
+        await tester.tap(find.byTooltip('播放全部'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('开始播放'));
+        await tester.pumpAndSettle();
+        expect(queues.single.$1.map((track) => track.id), [
+          'track-c',
+          'track-b',
+          'track-a',
+        ]);
+        expect(queues.single.$2, 0);
+
+        final row = find.byWidgetPredicate(
+          (widget) => widget is MusicTrackTile && widget.track.id == 'track-b',
+        );
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        expect(queues, hasLength(2));
+        expect(queues.last.$1.map((track) => track.id), [
+          'track-c',
+          'track-b',
+          'track-a',
+        ]);
+        expect(queues.last.$2, 1);
+        expect(library.playbackScopes, hasLength(3));
+        for (final scope in library.playbackScopes) {
+          expect(scope['sort'], 'titleDesc');
+          expect(scope['source'], source);
+          expect(scope['query'], isNull);
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('clearing and closing empty search restore the original scope', (
+    tester,
+  ) async {
+    final library = _Songs();
+    await tester.pumpWidget(_host(library));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    final toggle = find.byKey(const ValueKey('local-song-search-toggle'));
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'missing');
+    await tester.pumpAndSettle();
+    expect(library.indexScopes.last['query'], 'missing');
+    expect(find.byType(MusicTrackTile), findsNothing);
+    await tester.tap(find.byTooltip('清除'));
+    await tester.pumpAndSettle();
+    expect(library.indexScopes.last['query'], isNull);
+    expect(find.byType(MusicTrackTile), findsNWidgets(3));
+    await tester.enterText(find.byType(TextField), 'missing');
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(library.indexScopes.last['query'], isNull);
+    expect(find.byType(MusicTrackTile), findsNWidgets(3));
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '',
+    );
+    await tester.enterText(find.byType(TextField), 'missing');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(library.indexScopes.last['query'], isNull);
+    expect(find.byType(MusicTrackTile), findsNWidgets(3));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('song layout persists across entries independently of sorting', (
+    tester,
+  ) async {
+    final library = _Songs();
+    await tester.pumpWidget(_host(library));
+    await tester.pumpAndSettle();
+    final regularHeight = tester
+        .getSize(find.byType(MusicTrackTile).first)
+        .height;
+    tester
+        .widget<LocalCatalogLayoutMenu>(find.byType(LocalCatalogLayoutMenu))
+        .onChanged('compact');
+    await tester.pumpAndSettle();
+    expect(await LocalCatalogPreferences.readLayout('songs'), 'compact');
+    expect(await LocalCatalogPreferences.read('songs'), 'title');
+    expect(
+      tester.getSize(find.byType(MusicTrackTile).first).height,
+      lessThan(regularHeight),
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(_host(library, source: null));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<LocalCatalogLayoutMenu>(find.byType(LocalCatalogLayoutMenu))
+          .value,
+      'compact',
+    );
+    expect(
+      tester
+          .widgetList<MusicTrackTile>(find.byType(MusicTrackTile))
+          .every((row) => row.compact),
+      isTrue,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'rejected sort save preserves the displayed and persisted order',
+    (tester) async {
+      final previous = SharedPreferencesStorePlatform.instance;
+      SharedPreferencesStorePlatform.instance = _RejectSortStore();
+      addTearDown(() => SharedPreferencesStorePlatform.instance = previous);
+      final library = _Songs();
+      await tester.pumpWidget(_host(library));
+      await tester.pumpAndSettle();
+      final requests = library.indexScopes.length;
+      tester
+          .widget<LocalCatalogSortMenu>(find.byType(LocalCatalogSortMenu))
+          .onChanged('titleDesc');
+      await tester.pumpAndSettle();
+      expect(find.text('无法保存排序，请重试'), findsOneWidget);
+      expect(
+        tester
+            .widget<LocalCatalogSortMenu>(find.byType(LocalCatalogSortMenu))
+            .value,
+        'title',
+      );
+      expect(library.indexScopes, hasLength(requests));
+      expect(await LocalCatalogPreferences.read('songs'), 'title');
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

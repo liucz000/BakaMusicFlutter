@@ -7,26 +7,26 @@ pub fn order(labels: &[String]) -> Value {
     order_text(labels.iter().map(String::as_str))
 }
 
-fn order_text<'a>(labels: impl Iterator<Item = &'a str>) -> Value {
-    let keys: Vec<_> = labels
-        .map(|s| {
-            let mut key = String::new();
-            for ch in s.trim().chars() {
-                if let Some(py) = ch.to_pinyin() {
-                    key.push_str(py.plain());
-                } else {
-                    key.extend(ch.to_lowercase());
-                }
-            }
-            let initial = key
-                .chars()
-                .find(|ch| ch.is_alphanumeric())
-                .filter(|ch| ch.is_ascii_alphabetic())
-                .map(|ch| ch.to_ascii_uppercase() as u8)
-                .unwrap_or(b'#');
-            (initial, key)
-        })
-        .collect();
+pub(crate) fn text_key(s: &str) -> (u8, String) {
+    let mut key = String::new();
+    for ch in s.trim().chars() {
+        if let Some(py) = ch.to_pinyin() {
+            key.push_str(py.plain());
+        } else {
+            key.extend(ch.to_lowercase());
+        }
+    }
+    let initial = key
+        .chars()
+        .find(|ch| ch.is_alphanumeric())
+        .filter(|ch| ch.is_ascii_alphabetic())
+        .map(|ch| ch.to_ascii_uppercase() as u8)
+        .unwrap_or(b'#');
+    (initial, key)
+}
+
+pub(crate) fn order_text<'a>(labels: impl Iterator<Item = &'a str>) -> Value {
+    let keys: Vec<_> = labels.map(text_key).collect();
     let mut indices: Vec<_> = (0..keys.len()).collect();
     indices.sort_by(|left, right| {
         let rank = |index: usize| {
@@ -55,13 +55,22 @@ fn order_text<'a>(labels: impl Iterator<Item = &'a str>) -> Value {
 
 impl Library {
     pub fn browse_index(&self, scope: &Value) -> Result<Value> {
+        let sort = crate::catalog_sort::browse_sort(scope)?;
         let field = |key: &str| scope[key].as_str();
         let pattern = field("query")
             .filter(|s| !s.trim().is_empty())
             .map(metadata::search_pattern)
             .transpose()?;
         let mut stmt = self.db.prepare(r#"SELECT a.id,t.id,a.source_id,
-            COALESCE(NULLIF(json_extract(m.payload,'$.title'),''),NULLIF(json_extract(m.payload,'$.fileName'),''),'未读取标题')
+            COALESCE(NULLIF(json_extract(m.payload,'$.title'),''),NULLIF(json_extract(m.payload,'$.fileName'),''),'未读取标题'),
+            CASE ?7
+                WHEN 'artist' THEN json_extract(m.payload,'$.artists[0]')
+                WHEN 'album' THEN json_extract(m.payload,'$.album')
+                WHEN 'fileName' THEN json_extract(m.payload,'$.fileName')
+                WHEN 'duration' THEN json_extract(m.payload,'$.durationMs')
+                WHEN 'durationDesc' THEN json_extract(m.payload,'$.durationMs')
+                WHEN 'modifiedDesc' THEN a.modified_ms
+                WHEN 'sizeDesc' THEN a.size END
             FROM assets a JOIN tracks t ON t.asset_id=a.id LEFT JOIN track_metadata m ON m.asset_id=a.id
             WHERE (?1 IS NULL OR a.source_id=?1)
             AND (?1 IS NOT NULL OR a.id IN (SELECT id FROM visible_assets))
@@ -71,14 +80,45 @@ impl Library {
             AND (?5 IS NULL OR EXISTS(SELECT 1 FROM asset_directories x WHERE x.asset_id=a.id AND x.directory_id=?5))
             AND (?6 IS NULL OR baka_search_fold(a.locator) LIKE ?6 ESCAPE '\' OR baka_search_fold(COALESCE(m.search_text,'')) LIKE ?6 ESCAPE '\')
             ORDER BY a.id LIMIT 50001"#)?;
-        let mut rows = stmt.query_map(params![field("source"), scope["favorites"].as_bool().unwrap_or(false),field("artist"),field("album"),field("folder"),pattern], |r| {
-            Ok(json!({"assetId":r.get::<_,String>(0)?,"trackId":r.get::<_,String>(1)?,"sourceId":r.get::<_,String>(2)?,"title":r.get::<_,String>(3)?}))
-        })?.collect::<std::result::Result<Vec<_>,_>>()?;
-        if rows.len() > 50000 || encoded_size(&rows)? > 8 * 1024 * 1024 {
+        let mut keys = Vec::new();
+        let mut key_bytes = 0;
+        let mut rows = Vec::new();
+        let mut cursor = stmt.query(params![
+            field("source"),
+            scope["favorites"].as_bool().unwrap_or(false),
+            field("artist"),
+            field("album"),
+            field("folder"),
+            pattern,
+            sort
+        ])?;
+        while let Some(row) = cursor.next()? {
+            let key = match sort {
+                "title" | "titleDesc" => None,
+                "artist" | "album" | "fileName" => Some(crate::catalog_sort::BrowseKey::Text(
+                    row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                )),
+                _ => Some(crate::catalog_sort::BrowseKey::Number(row.get(4)?)),
+            };
+            if let Some(key) = key {
+                // Count the selected-key array, including delimiters, without
+                // allocating a temporary JSON buffer.
+                key_bytes += encoded_size(&key)? + if keys.is_empty() { 2 } else { 1 };
+                if key_bytes > 8 * 1024 * 1024 {
+                    return Err(Error::InvalidInput);
+                }
+                keys.push(key);
+            }
+            rows.push(json!({"assetId":row.get::<_,String>(0)?,"trackId":row.get::<_,String>(1)?,"sourceId":row.get::<_,String>(2)?,"title":row.get::<_,String>(3)?}));
+            if rows.len() > 50000 {
+                return Err(Error::InvalidInput);
+            }
+        }
+        if encoded_size(&rows)? + key_bytes > 8 * 1024 * 1024 {
             return Err(Error::InvalidInput);
         }
-        // Sort borrowed titles; the returned permutation owns no row borrows.
-        let mut sorted = order_text(rows.iter().map(|v| v["title"].as_str().unwrap()));
+        // Sort the complete scope; the returned permutation owns no row borrows.
+        let mut sorted = crate::catalog_sort::browse_order(&rows, &keys, sort);
         let entries = sorted["indices"]
             .as_array()
             .unwrap()

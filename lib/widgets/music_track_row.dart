@@ -19,6 +19,7 @@ class MusicTrackRow extends StatelessWidget {
     this.currentColor,
     this.currentLabel,
     this.animateArrival = true,
+    this.compact = false,
   });
 
   final String title;
@@ -31,6 +32,7 @@ class MusicTrackRow extends StatelessWidget {
   final Color? currentColor;
   final String? currentLabel;
   final bool animateArrival;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -66,7 +68,12 @@ class MusicTrackRow extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+          padding: EdgeInsets.fromLTRB(
+            12,
+            compact ? 5 : 10,
+            4,
+            compact ? 5 : 10,
+          ),
           child: Row(
             children: [
               leading ?? const TrackArtwork(size: 50),

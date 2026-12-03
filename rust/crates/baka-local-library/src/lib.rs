@@ -8,6 +8,7 @@ use uuid::Uuid;
 mod albums;
 pub mod alphabetic;
 mod artists;
+pub mod catalog_sort;
 mod collections;
 pub mod directory;
 pub mod directory_import;

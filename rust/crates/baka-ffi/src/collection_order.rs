@@ -14,6 +14,10 @@ fn string_refs<'a>(input: &'a Value, key: &str) -> Result<Vec<&'a str>, String> 
 }
 
 fn resolve(input: &Value) -> Result<Value, String> {
+    if let Some(items) = input.get("catalogItems") {
+        return baka_local_library::catalog_sort::catalog_order(items, &input["sort"])
+            .map_err(|error| error.to_string());
+    }
     if !input["labels"].is_null() {
         let labels = strings(input, "labels")?;
         if labels.len() > 50_000
@@ -93,6 +97,24 @@ mod regression;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_request_is_distinct_from_labels_and_saved_order() {
+        let input = json!({"catalogItems":[
+            {"title":"Zebra","trackCount":2},
+            {"title":"Alpha","trackCount":1},
+            {"title":"alpha","trackCount":2}
+        ], "sort":"countDesc"});
+        assert_eq!(resolve(&input).unwrap()["indices"], json!([0, 2, 1]));
+        let mut invalid = input;
+        invalid["sort"] = json!("duration");
+        assert!(resolve(&invalid).is_err());
+        assert!(resolve(&json!({"catalogItems":null,"sort":"title"})).is_err());
+        assert_eq!(
+            resolve(&json!({"labels":["Zebra","Alpha"]})).unwrap()["indices"],
+            json!([1, 0])
+        );
+    }
 
     #[test]
     fn pagination_and_filtered_moves_preserve_hidden_slots() {

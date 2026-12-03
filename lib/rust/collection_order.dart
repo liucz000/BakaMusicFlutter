@@ -39,6 +39,24 @@ class NativeCollectionOrder {
     }
   });
 
+  static Future<List<int>> catalog(
+    List<Map<String, Object?>> items,
+    String sort,
+  ) => Isolate.run(() {
+    final input = jsonEncode({'catalogItems': items, 'sort': sort})
+        .toNativeUtf8();
+    Pointer<Utf8> output = nullptr;
+    try {
+      output = _resolve(input);
+      if (output == nullptr) throw StateError('Catalog ordering failed');
+      final result = jsonDecode(output.toDartString()) as Map;
+      return (result['indices'] as List).cast<int>();
+    } finally {
+      malloc.free(input);
+      if (output != nullptr) _free(output);
+    }
+  });
+
   static String identity(Track track) =>
       jsonEncode([track.providerId, 'music', track.id]);
 

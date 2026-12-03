@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:baka_music/features/local_music/local_browse_page.dart';
 import 'package:baka_music/features/local_music/local_collection_artwork.dart';
 import 'package:baka_music/services/local_library_service.dart';
-import 'package:baka_music/widgets/baka_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'local_albums_page_test.dart' show Albums;
 import 'local_track_list_test.dart' show entry;
@@ -74,10 +74,22 @@ class _Catalog extends Albums {
   }) => _prepare();
 }
 
+Future<void> _settleCatalog(WidgetTester tester) async {
+  for (var i = 0; i < 100; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump();
+    if (find.byType(LinearProgressIndicator).evaluate().isEmpty) break;
+  }
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   for (final kind in LocalBrowseKind.values) {
     testWidgets(
-      '${kind.value} keeps every card mounted while preparing details',
+      '${kind.value} keeps rows and artwork mounted while preparing details',
       (tester) async {
         final library = _Catalog();
         await tester.pumpWidget(
@@ -94,25 +106,29 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
-        final cards = find.byType(BakaCard).evaluate().toList();
+        await _settleCatalog(tester);
+        final rows = [
+          for (var i = 0; i < 4; i++) find.byKey(ValueKey(('s', '$i'))),
+        ];
+        final rowElements = [for (final row in rows) row.evaluate().single];
+        final positions = [for (final row in rows) tester.getTopLeft(row)];
         final covers = find.byType(LocalCollectionArtwork).evaluate().toList();
-        // Embedded categories share exactly the same top inset, with no empty
-        // title/loading header shifting the first card in an individual tab.
-        expect(tester.getTopLeft(find.byType(BakaCard).first).dy, 12);
-        await tester.tap(find.text('Collection 0'));
+        expect(covers, hasLength(4));
+        await tester.tap(find.text('Collection 0').first);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 80));
         expect(library.opens, 1);
-        expect(find.byType(BakaCard).evaluate().toList(), cards);
+        expect([for (final row in rows) row.evaluate().single], rowElements);
+        expect([for (final row in rows) tester.getTopLeft(row)], positions);
         expect(find.byType(LocalCollectionArtwork).evaluate().toList(), covers);
-        expect(
-          tester
-              .widgetList<BakaCard>(find.byType(BakaCard))
-              .every((card) => card.onPressed != null),
-          isTrue,
-        );
-        await tester.tap(find.text('Collection 1'));
+        for (final row in rows) {
+          final action = find.descendant(
+            of: row,
+            matching: find.byType(InkWell),
+          );
+          expect(tester.widget<InkWell>(action).onTap, isNotNull);
+        }
+        await tester.tap(find.text('Collection 1').first);
         await tester.pump();
         expect(library.opens, 1);
         await tester.pumpWidget(const SizedBox());

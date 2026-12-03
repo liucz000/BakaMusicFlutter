@@ -111,6 +111,22 @@ Widget host(
   ),
 );
 
+Future<void> _settleCatalog(WidgetTester tester) async {
+  for (var i = 0; i < 100; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump();
+    if (find.byType(LinearProgressIndicator).evaluate().isEmpty) break;
+  }
+  expect(
+    find.byType(LinearProgressIndicator),
+    findsNothing,
+    reason: 'Native catalog ordering must finish before UI assertions',
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUpAll(initializeLocalCollectionPlayer);
   for (final kind in LocalBrowseKind.values) {
@@ -119,13 +135,13 @@ void main() {
       (tester) async {
         final library = BrowseLibrary();
         await tester.pumpWidget(host(library, kind));
-        await tester.pumpAndSettle();
+        await _settleCatalog(tester);
         expect(library.calls, [(kind.value, null)]);
         expect(find.text('目录 a'), findsOneWidget);
         expect(find.text('目录 b'), findsOneWidget);
         final label = kind == LocalBrowseKind.folders ? 'same' : '同名收藏';
         await tester.tap(find.text(label).last);
-        await tester.pumpAndSettle();
+        await _settleCatalog(tester);
         final detail = tester.widget<LocalTrackList>(
           find.byType(LocalTrackList),
         );
@@ -140,7 +156,7 @@ void main() {
           expect(detail.folder!.directoryId, 'same');
         }
         await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
+        await _settleCatalog(tester);
         expect(find.text('目录 b'), findsOneWidget);
       },
     );
@@ -153,11 +169,11 @@ void main() {
       await tester.pumpWidget(
         host(library, LocalBrowseKind.artists, source: 'b'),
       );
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(find.textContaining('private/path'), findsNothing);
       library.failing = false;
       await tester.tap(find.text('读取失败，点击重试'));
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(library.calls, [('artists', 'b'), ('artists', 'b')]);
       expect(find.text('目录 a'), findsNothing);
       expect(find.text('目录 b'), findsOneWidget);
@@ -171,9 +187,9 @@ void main() {
     final second = BrowseLibrary();
     await tester.pumpWidget(host(first, LocalBrowseKind.albums));
     await tester.pumpWidget(host(second, LocalBrowseKind.folders, source: 'b'));
-    await tester.pumpAndSettle();
+    await _settleCatalog(tester);
     first.pending!.completeError(StateError('private/path'));
-    await tester.pumpAndSettle();
+    await _settleCatalog(tester);
     expect(find.text('读取失败，点击重试'), findsNothing);
     expect(find.text('目录 b'), findsOneWidget);
     final pending = Completer<List<LocalCollectionSummary>>();
@@ -185,7 +201,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     pending.complete([]);
     await refreshing;
-    await tester.pumpAndSettle();
+    await _settleCatalog(tester);
     expect(tester.takeException(), isNull);
   });
 
@@ -206,7 +222,7 @@ void main() {
             brightness: brightness,
           ),
         );
-        await tester.pumpAndSettle();
+        await _settleCatalog(tester);
         expect(find.text('目录 a'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });

@@ -160,9 +160,11 @@ For most Android phones, choose the `arm64-v8a` APK; choose `armeabi-v7a` only
 for a compatible 32-bit device. If provided, check the file against `SHA256SUMS`.
 
 1. Open BakaMusic. A fresh Android installation starts in local music.
-2. Add a music folder through the local Music page's source controls and grant
-   access when prompted. Keep the original files in place.
-3. Browse your library, play a track, and open the player for lyrics and queue controls.
+2. On the Music page, open the menu and add a music folder. Grant access when
+   prompted and keep the original files in place.
+3. Browse songs, albums, artists and folders. Each category remembers its own sort
+   and layout; tap the search icon to find music. Play a track and open the player
+   for lyrics and queue controls.
 
 To enable online music, open **Settings → About**, activate the BakaMusic version
 entry five times consecutively, then confirm. Switch from the **Settings → Workspace**

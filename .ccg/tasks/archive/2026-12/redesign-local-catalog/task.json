@@ -1,0 +1,11 @@
+{
+  "id": "redesign-local-catalog",
+  "title": "Redesign shared local catalog with contextual search and independent sorting",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived with the shared catalog feature commit",
+  "createdAt": "2026-12-03T00:00:00Z"
+}

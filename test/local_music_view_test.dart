@@ -12,6 +12,7 @@ import 'package:baka_music/services/local_music_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _Library extends Fake implements LocalLibraryService {
   int reads = 0;
@@ -166,12 +167,30 @@ Future<void> menuAction(
   String action,
 ) async {
   await tester.tap(find.byTooltip(tooltip));
-  await tester.pumpAndSettle();
+  await _settleCatalog(tester);
   await tester.tap(find.text(action).last);
+  await _settleCatalog(tester);
+}
+
+Future<void> _settleCatalog(WidgetTester tester) async {
+  await tester.pump(const Duration(milliseconds: 300));
+  for (var i = 0; i < 100; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump();
+    if (find.byType(LinearProgressIndicator).evaluate().isEmpty) break;
+  }
   await tester.pumpAndSettle();
 }
 
+Future<void> _openSongSearch(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('local-song-search-toggle')));
+  await _settleCatalog(tester);
+}
+
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   testWidgets(
     'pull synchronizes originals, waits, and does not invoke search or picker',
     (tester) async {
@@ -190,7 +209,7 @@ void main() {
           },
         ),
       );
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       await tester.drag(find.byType(ListView).first, const Offset(0, 500));
       for (var frame = 0; frame < 30 && refreshes == 0; frame++) {
         await tester.pump(const Duration(milliseconds: 50));
@@ -204,7 +223,7 @@ void main() {
       );
       expect(session.library.allQueries, [null]);
       release.complete();
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(
         tester
             .widget<MiuixPullToRefresh>(find.byType(MiuixPullToRefresh))
@@ -212,13 +231,14 @@ void main() {
         isFalse,
       );
       expect(find.byIcon(Icons.refresh_rounded), findsNothing);
+      await _openSongSearch(tester);
       await tester.enterText(
         find.byKey(const ValueKey('local-library-search')),
         'Artist',
       );
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       await tester.tap(find.byTooltip('搜索'));
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(session.library.allQueries.last, 'Artist');
       expect(refreshes, 1);
       expect(tester.takeException(), isNull);
@@ -227,7 +247,7 @@ void main() {
   );
 
   testWidgets(
-    'category stays in the music workspace and searching returns to songs',
+    'category and song searches stay scoped within the music workspace',
     (tester) async {
       final session = _Session()..selected = await _Library().source('saved');
       addTearDown(session.dispose);
@@ -235,7 +255,7 @@ void main() {
       await tester.pumpWidget(
         _host(session, choose: () async => fail('picker')),
       );
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       await tester.tap(find.byKey(const ValueKey('local-browse-albums')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 80));
@@ -243,19 +263,31 @@ void main() {
       expect(tabs.animation!.value, greaterThan(0));
       expect(tabs.animation!.value, lessThan(1));
       expect(find.byType(TabBarView), findsOneWidget);
-      expect(find.byType(LinearProgressIndicator), findsNothing);
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(
         tester.widget<LocalBrowsePage>(find.byType(LocalBrowsePage)).embedded,
         isTrue,
       );
       expect(find.byType(LocalTrackList), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('local-category-search-toggle')),
+      );
+      await _settleCatalog(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('local-category-search')),
+        'Album',
+      );
+      await _settleCatalog(tester);
+      expect(tabs.index, 1);
+      // The category search stays scoped; returning to songs reveals its own search.
+      await tester.tap(find.byKey(const ValueKey('local-browse-songs')));
+      await _settleCatalog(tester);
+      await _openSongSearch(tester);
       await tester.enterText(
         find.byKey(const ValueKey('local-library-search')),
         'Song',
       );
-      await tester.pumpAndSettle();
-      expect(find.byType(LocalBrowsePage), findsNothing);
+      await _settleCatalog(tester);
       expect(session.library.allQueries.last, 'Song');
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(tester.takeException(), isNull);
@@ -279,7 +311,7 @@ void main() {
         ),
       );
       await tester.tap(find.widgetWithText(FilledButton, '扫描设备音乐'));
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(scans, 1);
       expect(folders, 0);
       expect(tester.takeException(), isNull);
@@ -303,9 +335,9 @@ void main() {
           },
         ),
       );
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       await menuAction(tester, '更多操作', '扫描设备音乐');
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(scans, 1);
       expect(folders, 0);
       await menuAction(tester, '更多操作', '添加音乐目录');
@@ -318,9 +350,9 @@ void main() {
       addTearDown(session.dispose);
       addTearDown(session.importer.dispose);
       await tester.pumpWidget(_host(session, choose: () async {}));
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       await tester.tap(find.text(kind.label));
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(find.byType(LocalBrowsePage), findsOneWidget);
       expect(session.library.catalogs.last, (kind.value, null));
       expect(find.text('全部音乐'), findsNothing);
@@ -350,14 +382,14 @@ void main() {
         addTearDown(session.importer.dispose);
         var picks = 0;
         await tester.pumpWidget(_host(session, choose: () async => picks++));
-        await tester.pumpAndSettle();
+        await _settleCatalog(tester);
         await menuAction(tester, tr('更多操作'), tr('添加音乐目录'));
         final picker = find.text(english ? 'Add music folder' : '新增音樂目錄');
         expect(picks, 1);
         // The same default controls also translate before any folder is chosen.
         session.selected = null;
         session.update();
-        await tester.pumpAndSettle();
+        await _settleCatalog(tester);
         expect(picker, findsOneWidget);
         expect(find.byTooltip(tr('更多操作')), findsOneWidget);
         expect(
@@ -383,9 +415,10 @@ void main() {
       await tester.pumpWidget(
         _host(session, choose: () async => fail('unexpected picker')),
       );
-      await tester.pumpAndSettle();
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
+      await _settleCatalog(tester);
       expect(session.library.allQueries, [null]);
+      await _openSongSearch(tester);
       final search = find.byKey(const ValueKey('local-library-search'));
       expect(
         tester.widget<TextField>(search).decoration!.hintText,
@@ -393,7 +426,7 @@ void main() {
       );
       await tester.ensureVisible(search);
       await tester.enterText(search, 'Across folders');
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(session.library.allQueries.last, 'Across folders');
       expect(find.byType(ChoiceChip), findsNothing);
       expect(find.text('收藏'), findsNothing);
@@ -429,7 +462,7 @@ void main() {
           source: () async => rescans++,
         ),
       );
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(find.text('全部音乐'), findsNothing);
       expect(find.byTooltip('浏览范围'), findsNothing);
       expect(find.textContaining('private/path'), findsNothing);
@@ -458,7 +491,7 @@ void main() {
       );
       final search = find.byKey(const ValueKey('local-library-search'));
       await tester.pumpWidget(home(0));
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(
         tester.widget<LocalTrackList>(find.byType(LocalTrackList)).pinnedSearch,
         isTrue,
@@ -467,30 +500,30 @@ void main() {
         find.ancestor(of: search, matching: find.byType(Scrollable)),
         findsNothing,
       );
-      expect(tester.widget<TextField>(search).focusNode!.hasFocus, isFalse);
+      expect(search, findsNothing);
       await tester.pumpWidget(home(1));
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
       expect(
         tester.getRect(search).overlaps(const Rect.fromLTWH(0, 0, 390, 844)),
         isTrue,
       );
       await tester.enterText(search, 'favorite song');
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(session.library.allQueries.last, 'favorite song');
       FocusManager.instance.primaryFocus!.unfocus();
       await tester.pumpWidget(home(1));
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(tester.widget<TextField>(search).focusNode!.hasFocus, isFalse);
       expect(find.text('favorite song'), findsOneWidget);
       await tester.pumpWidget(home(2, active: false));
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(tester.widget<TextField>(search).focusNode!.hasFocus, isFalse);
       await tester.pumpWidget(home(2));
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(tester.widget<TextField>(search).focusNode!.hasFocus, isFalse);
       await tester.pumpWidget(home(3));
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
       expect(find.text('favorite song'), findsOneWidget);
       expect(
@@ -515,11 +548,11 @@ void main() {
           choose: () async => fail('search must not select a directory'),
         ),
       );
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(find.byType(TextField), findsNothing);
-      expect(find.text('添加一个音乐目录，就能在这里浏览和播放。'), findsOneWidget);
+      expect(find.text('选择设备上的文件夹，直接播放原文件'), findsOneWidget);
       await session.selectSource('saved');
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(
         tester
             .widget<TextField>(
@@ -564,13 +597,13 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await _settleCatalog(tester);
         expect(find.text('收藏'), findsNothing);
         expect(find.byType(ChoiceChip), findsNothing);
         expect(find.text('专辑'), findsOneWidget);
         expect(find.text('添加音乐目录'), findsNothing);
         await tester.tap(find.byTooltip('更多操作'));
-        await tester.pumpAndSettle();
+        await _settleCatalog(tester);
         expect(find.text('添加音乐目录'), findsOneWidget);
         final chooseRect = tester.getRect(find.text('添加音乐目录'));
         final rescanRect = tester.getRect(find.text('重新扫描当前目录'));
@@ -591,7 +624,7 @@ void main() {
   ) async {
     final session = _Session()..selected = await _Library().source('saved');
     await tester.pumpWidget(_host(session, choose: () async {}));
-    await tester.pumpAndSettle();
+    await _settleCatalog(tester);
     expect(find.text('收藏'), findsNothing);
     expect(find.byType(ChoiceChip), findsNothing);
     expect(session.library.allQueries, [null]);
@@ -616,11 +649,11 @@ void main() {
         ),
       );
       await menuAction(tester, '更多操作', '管理音乐目录');
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       await tester.ensureVisible(find.text('Music'));
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       await tester.tap(find.text('Music'));
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(session.selected!.id, 'saved');
       expect(find.byType(LocalBrowsePage), findsOneWidget);
       expect(session.library.catalogs.last, ('folders', 'saved'));
@@ -658,12 +691,12 @@ void main() {
     expect(find.text('副本保存在应用内'), findsOneWidget);
     expect(find.text('选择音乐目录'), findsNothing);
     await tester.tap(find.text('导入音频文件'));
-    await tester.pumpAndSettle();
+    await _settleCatalog(tester);
     session.selected = await session.library.source('saved');
     session.update();
-    await tester.pumpAndSettle();
+    await _settleCatalog(tester);
     await menuAction(tester, '更多操作', '重新扫描副本');
-    await tester.pumpAndSettle();
+    await _settleCatalog(tester);
     expect(imports, 1);
     expect(rescans, 1);
     expect(tester.takeException(), isNull);
@@ -692,24 +725,24 @@ void main() {
         ),
       );
       expect(choices, 0);
-      expect(find.text('添加一个音乐目录，就能在这里浏览和播放。'), findsOneWidget);
+      expect(find.text('选择设备上的文件夹，直接播放原文件'), findsOneWidget);
       await tester.tap(find.text('添加音乐目录'));
       await tester.pump();
       await tester.tap(find.text('添加音乐目录'));
       expect(choices, 1);
       gate.complete();
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(find.byType(LocalTrackList), findsOneWidget);
       expect(session.library.allQueries, [null]);
       expect(find.text('目录扫描完成'), findsOneWidget);
       expect(find.text('这里还没有歌曲'), findsOneWidget);
       session.update();
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(session.library.allQueries, [null, null]);
       await tester.tap(find.byTooltip('更多操作'));
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       await tester.tap(find.text('重新扫描当前目录').last);
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(sources, 1);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -727,7 +760,7 @@ void main() {
       await tester.pump();
       await tester.pumpWidget(_host(second, choose: () async {}));
       gate.completeError(StateError('private/path'));
-      await tester.pumpAndSettle();
+      await _settleCatalog(tester);
       expect(find.text('操作失败，请检查目录访问状态后重试。'), findsNothing);
       expect(find.textContaining('private/path'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -747,12 +780,12 @@ void main() {
       ),
     );
     await tester.tap(find.text('添加音乐目录'));
-    await tester.pumpAndSettle();
+    await _settleCatalog(tester);
     expect(find.text('操作失败，请检查目录访问状态后重试。'), findsOneWidget);
     await tester.tap(find.text('添加音乐目录'));
-    await tester.pumpAndSettle();
+    await _settleCatalog(tester);
     expect(find.text('操作失败，请检查目录访问状态后重试。'), findsNothing);
-    expect(find.text('添加一个音乐目录，就能在这里浏览和播放。'), findsOneWidget);
+    expect(find.text('选择设备上的文件夹，直接播放原文件'), findsOneWidget);
     expect(session.library.reads, 0);
   });
 }

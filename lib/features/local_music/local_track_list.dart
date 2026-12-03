@@ -25,6 +25,7 @@ import '../../widgets/music_search_decoration.dart';
 import 'local_playback_intent.dart';
 import '../../services/local_artwork_cache.dart';
 import '../../player/collection_cover.dart';
+import 'local_catalog_controls.dart';
 
 /// Bounded source browser with native favorites. Parent owns grants and playback.
 /// Requires a bounded viewport. Loading or changing pages never changes a queue.
@@ -40,6 +41,7 @@ class LocalTrackList extends StatefulWidget {
     this.allSources = false,
     this.header,
     this.pinnedSearch = false,
+    this.collapsibleSearch = false,
     this.searchFooter,
     this.browsePages = const [],
     this.browseIndex = 0,
@@ -82,6 +84,7 @@ class LocalTrackList extends StatefulWidget {
   /// Shares the list scroll viewport with source/import controls.
   final Widget? header;
   final bool pinnedSearch;
+  final bool collapsibleSearch;
   final Widget? searchFooter;
   final List<Widget> browsePages;
   final int browseIndex;
@@ -304,12 +307,22 @@ class _LocalTrackListState extends State<LocalTrackList> {
 
   Widget _indexedRow(BuildContext context, int i, {VoidCallback? onLongPress}) {
     if (_index == null) {
-      return _trackRow(context, _rows[i], onLongPress: onLongPress);
+      return _trackRow(
+        context,
+        _rows[i],
+        onLongPress: onLongPress,
+        position: i + 1,
+      );
     }
     final item = _index![i];
     final entry = _cache[item['assetId']];
     if (entry != null) {
-      return _trackRow(context, entry, onLongPress: onLongPress);
+      return _trackRow(
+        context,
+        entry,
+        onLongPress: onLongPress,
+        position: i + 1,
+      );
     }
     final page = i ~/ _pageSize;
     if (!_failedPages.contains(page)) {
@@ -365,6 +378,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         'album': widget.album?.key,
         'folder': widget.folder?.directoryId,
         'query': _query.isEmpty ? null : _query,
+        if (widget.pinnedSearch) 'sort': _catalogSort,
       });
       if (!mounted || request != _request) return true;
       final items = (result['entries'] as List)
@@ -425,6 +439,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       await _updateDetailArtwork(first, request);
       return true;
     } catch (_) {
+      if (widget.pinnedSearch && _catalogSort != 'title') rethrow;
       return false;
     }
   }
@@ -457,6 +472,74 @@ class _LocalTrackListState extends State<LocalTrackList> {
   int _request = 0;
   int _ownerRevision = 0;
   bool _detailSearch = false;
+  bool _catalogSearch = false;
+  String _catalogSort = 'title';
+  String _catalogLayout = 'list';
+  int _layoutGeneration = 0;
+
+  Future<void> _restoreCatalogLayout() async {
+    final generation = _layoutGeneration;
+    final layout = await LocalCatalogPreferences.readLayout('songs');
+    if (mounted && generation == _layoutGeneration) {
+      setState(() => _catalogLayout = layout);
+    }
+  }
+
+  Future<void> _changeCatalogLayout(String value) async {
+    final generation = ++_layoutGeneration;
+    try {
+      await LocalCatalogPreferences.writeLayout('songs', value);
+      if (mounted && generation == _layoutGeneration) {
+        setState(() => _catalogLayout = value);
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(tr('无法保存排布，请重试'))));
+      }
+    }
+  }
+
+  int _sortGeneration = 0;
+
+  Future<void> _restoreCatalogSort() async {
+    final generation = _sortGeneration;
+    final sort = await LocalCatalogPreferences.read('songs');
+    if (!mounted || generation != _sortGeneration || sort == _catalogSort) {
+      return;
+    }
+    setState(() => _catalogSort = sort);
+    await _load(reset: true, retainResults: true);
+  }
+
+  Future<void> _changeCatalogSort(String sort) async {
+    if (_loading || sort == _catalogSort) return;
+    final generation = ++_sortGeneration;
+    try {
+      await LocalCatalogPreferences.write('songs', sort);
+      if (!mounted || generation != _sortGeneration) return;
+      setState(() => _catalogSort = sort);
+      await _load(reset: true, retainResults: true);
+    } catch (_) {
+      if (mounted && generation == _sortGeneration) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(tr('无法保存排序，请重试'))));
+      }
+    }
+  }
+
+  void _closeCatalogSearch() {
+    _searchFocus.unfocus();
+    _searchTimer?.cancel();
+    setState(() {
+      _catalogSearch = false;
+      _search.clear();
+    });
+    if (_query.isNotEmpty || _loading || _failed) {
+      _load(reset: true, query: '', retainResults: true);
+    }
+  }
+
   String _detailQuery = '';
   String? _detailArtwork;
 
@@ -497,6 +580,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   @override
   void initState() {
     super.initState();
+    _catalogSearch = !widget.collapsibleSearch;
     _detailArtwork = widget.initialArtwork;
     _scroll.addListener(() {
       if (_index == null &&
@@ -515,6 +599,10 @@ class _LocalTrackListState extends State<LocalTrackList> {
     LocalLibraryService.favoritesRevision.addListener(_favoritesChanged);
     _favoritesOnly = widget.source == null && !widget.allSources;
     _load(reset: true);
+    if (widget.pinnedSearch) {
+      _restoreCatalogSort();
+      _restoreCatalogLayout();
+    }
     if (widget.searchRequest > 0) _focusSearch();
   }
 
@@ -561,6 +649,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   }
 
   void _focusSearch() {
+    if (widget.pinnedSearch) _catalogSearch = true;
     final request = widget.searchRequest;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
@@ -796,8 +885,11 @@ class _LocalTrackListState extends State<LocalTrackList> {
     try {
       final snapshot = songs
           ? await library.browsePlayback(
-              source: sourceId,
-              query: _query.isEmpty ? null : _query,
+              scope: {
+                'source': sourceId,
+                'query': _query.isEmpty ? null : _query,
+                'sort': _catalogSort,
+              },
             )
           : sourceId != null && folder != null
           ? await library.folderPlayback(sourceId, folder.directoryId)
@@ -952,6 +1044,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
             'album': widget.album?.key,
             'folder': widget.folder?.directoryId,
             'query': _query.isEmpty ? null : _query,
+            if (widget.pinnedSearch) 'sort': _catalogSort,
           },
         );
         if (!mounted || !isCurrentIntent() || request != _request) return;
@@ -1121,28 +1214,55 @@ class _LocalTrackListState extends State<LocalTrackList> {
                               minHeight: 48,
                               onPressed: _loading ? null : _playSnapshot,
                             ),
-                          if (widget.pinnedSearch && widget.onPlayQueue != null)
+                          if (widget.pinnedSearch)
                             Row(
                               children: [
                                 Expanded(
                                   child: Text(
-                                    tr('{0} 首', [_itemCount]),
+                                    _loading
+                                        ? tr('正在读取…')
+                                        : tr('{0} 首', [_itemCount]),
                                     style: theme.textStyles.footnote1,
                                   ),
                                 ),
-                                FilledButton.icon(
-                                  onPressed:
-                                      _loading || _failed || _itemCount == 0
-                                      ? null
-                                      : _playSnapshot,
-                                  icon: const Icon(
-                                    Icons.play_arrow_rounded,
-                                    size: 20,
-                                  ),
-                                  label: Text(
-                                    tr(_query.isEmpty ? '播放全部' : '播放搜索结果'),
-                                  ),
+                                LocalCatalogSortMenu(
+                                  category: 'songs',
+                                  value: _catalogSort,
+                                  onChanged: _changeCatalogSort,
                                 ),
+                                LocalCatalogLayoutMenu(
+                                  category: 'songs',
+                                  value: _catalogLayout,
+                                  onChanged: _changeCatalogLayout,
+                                ),
+                                IconButton(
+                                  key: const ValueKey(
+                                    'local-song-search-toggle',
+                                  ),
+                                  tooltip: tr(_catalogSearch ? '关闭搜索' : '搜索'),
+                                  icon: Icon(
+                                    _catalogSearch
+                                        ? Icons.close_rounded
+                                        : Icons.search_rounded,
+                                  ),
+                                  onPressed: _catalogSearch
+                                      ? _closeCatalogSearch
+                                      : () {
+                                          setState(() => _catalogSearch = true);
+                                          _focusSearch();
+                                        },
+                                ),
+                                if (widget.onPlayQueue != null)
+                                  IconButton.filledTonal(
+                                    tooltip: tr(
+                                      _query.isEmpty ? '播放全部' : '播放搜索结果',
+                                    ),
+                                    onPressed:
+                                        _loading || _failed || _itemCount == 0
+                                        ? null
+                                        : _playSnapshot,
+                                    icon: const Icon(Icons.play_arrow_rounded),
+                                  ),
                               ],
                             ),
                           if (widget.artist == null &&
@@ -1181,11 +1301,12 @@ class _LocalTrackListState extends State<LocalTrackList> {
     if (!widget.pinnedSearch) return browser;
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-          child: _searchField(context),
-        ),
         if (widget.searchFooter != null) widget.searchFooter!,
+        if (_catalogSearch && widget.browseIndex == 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+            child: _searchField(context),
+          ),
         Expanded(
           child: NotificationListener<ScrollNotification>(
             onNotification: (_) => _resettingSearchScroll,
@@ -1498,7 +1619,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
     BuildContext context,
     LocalMetadataEntry entry, {
     VoidCallback? onLongPress,
+    int? position,
   }) {
+    final compact = widget.pinnedSearch && _catalogLayout == 'compact';
     final source = widget.source == null
         ? _sources[entry.asset.sourceId]
         : _source;
@@ -1522,6 +1645,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
     ];
     return MusicTrackTile(
       key: ValueKey('local-track-${entry.asset.trackId}'),
+      compact: compact,
       onLongPress: onLongPress,
       track: _collectionTrack(entry),
       selected: widget.selectedAssetIds.contains(entry.asset.id),
@@ -1530,7 +1654,22 @@ class _LocalTrackListState extends State<LocalTrackList> {
           : playable
           ? () => _play(entry)
           : null,
-      leading: widget.onSelectTrack != null
+      leading: compact && widget.onSelectTrack == null
+          ? SizedBox(
+              width: 32,
+              height: 40,
+              child: Center(
+                child: Text(
+                  position?.toString() ?? '♪',
+                  style: MiuixTheme.of(context).textStyles.footnote1.copyWith(
+                    color: MiuixTheme.of(context)
+                        .colors
+                        .onSurfaceVariantSummary,
+                  ),
+                ),
+              ),
+            )
+          : widget.onSelectTrack != null
           ? LocalTrackArtwork(
               library: widget.library,
               entry: entry,

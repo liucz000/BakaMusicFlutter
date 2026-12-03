@@ -53,8 +53,8 @@ class Library extends Fake implements LocalLibraryService {
     Map<String, Object?>? scope,
   }) {
     browseSnapshots++;
-    snapshotSource = source;
-    return favoritesPlayback(query: query);
+    snapshotSource = (scope?['source'] as String?) ?? source;
+    return favoritesPlayback(query: (scope?['query'] as String?) ?? query);
   }
 
   String? snapshotQuery;
@@ -495,7 +495,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(queues, isEmpty);
-      await tester.tap(find.text('播放全部'));
+      await tester.tap(find.byTooltip('播放全部'));
       await tester.pumpAndSettle();
       expect(find.textContaining('60 首歌曲，跳过 2 首'), findsOneWidget);
       await tester.tap(find.text('取消'));
@@ -504,7 +504,7 @@ void main() {
       final search = find.byKey(const ValueKey('local-library-search'));
       await tester.enterText(search, 'needle');
       await tester.pumpAndSettle();
-      await tester.tap(find.text('播放搜索结果'));
+      await tester.tap(find.byTooltip('播放搜索结果'));
       await tester.pumpAndSettle();
       expect(library.snapshotSource, 's');
       expect(library.snapshotQuery, 'needle');
@@ -528,7 +528,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('播放全部'));
+    await tester.tap(find.byTooltip('播放全部'));
     await tester.pump();
     await tester.pumpWidget(const SizedBox());
     library.snapshotPending!.complete(

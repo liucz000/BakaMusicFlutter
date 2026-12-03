@@ -61,6 +61,7 @@ class MusicTrackTile extends StatelessWidget {
     this.onToggleSelected,
     this.onSelectRange,
     this.surface,
+    this.compact = false,
   });
   final Track track;
   final VoidCallback? onTap;
@@ -72,6 +73,7 @@ class MusicTrackTile extends StatelessWidget {
   final VoidCallback? onToggleSelected;
   final VoidCallback? onSelectRange;
   final Color? surface;
+  final bool compact;
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
@@ -81,6 +83,7 @@ class MusicTrackTile extends StatelessWidget {
     final selectionColor = MiuixTheme.of(context).colors.primary;
     final presentation = CurrentTrackPresentation.maybeOf(context);
     final row = MusicTrackRow(
+      compact: compact,
       title: track.title,
       isCurrent: presentation?.isCurrent(track) ?? false,
       isLocated: !selecting && (presentation?.isLocated(track) ?? false),

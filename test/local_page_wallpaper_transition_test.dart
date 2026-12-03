@@ -122,6 +122,21 @@ void main() {
             ),
           ),
         );
+        Future<void> settleAsyncPages() async {
+          // Real isolate completion is outside the widget test clock. Wait only
+          // after transition samples; spinning fake animation frames alone can
+          // never guarantee that the catalog result has arrived.
+          for (var attempt = 0; attempt < 100; attempt++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            await tester.pump();
+            if (find.byType(LinearProgressIndicator).evaluate().isEmpty) break;
+          }
+          expect(find.byType(LinearProgressIndicator), findsNothing);
+          await tester.pumpAndSettle();
+        }
+
         for (final entry in pages.entries) {
           final capture = ValueKey(entry.key);
           navigator.currentState!.push(
@@ -131,11 +146,21 @@ void main() {
           );
           await tester.pump();
           Future<void> checkBackground({bool header = false}) async {
+            // Catalog completion may dirty the boundary in the microtasks at
+            // the end of a pump. Flush at the same fake timestamp so sampling
+            // never skips forward through the route animation.
+            await tester.pump();
+            tester.binding.rootPipelineOwner
+              ..flushLayout()
+              ..flushCompositingBits()
+              ..flushPaint();
             final boundary = tester.renderObject<RenderRepaintBoundary>(
               find.byKey(capture),
             );
+            // Capture the frame before allowing native catalog futures to
+            // publish another repaint during asynchronous pixel readback.
+            final image = boundary.toImageSync();
             await tester.runAsync(() async {
-              final image = await boundary.toImage();
               try {
                 final bytes = (await image.toByteData(
                   format: ui.ImageByteFormat.rawRgba,
@@ -184,7 +209,7 @@ void main() {
             await tester.pump(const Duration(milliseconds: 32));
             await checkBackground();
           }
-          await tester.pumpAndSettle();
+          await settleAsyncPages();
           await checkBackground(header: true);
           navigator.currentState!.pop();
           await tester.pump();
@@ -210,7 +235,7 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await settleAsyncPages();
         expect(find.byType(ThemeWallpaper), findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
       });
