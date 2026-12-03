@@ -528,3 +528,10 @@ resolution before publishing the track to synchronous lyric consumers. Do not
 wait for preparation before publishing the selection. Regress a held lyric read,
 an already-open consumer and superseded prepared-lease cleanup with real audio.
 Keep online concurrency and existing stale-selection guards intact.
+
+When MP4 discovery already parsed an ALAC format, consume that format to produce
+the validated compact layout on the same worker and share normal registration.
+Carry the discovery response's length/strong ETag into playback and preserve the
+ALAC-only Range requirement. Do not retain decoder bodies or add a URL cache.
+Measure the complete metadata-free preparation chain separately from declared
+codec admission; keep unrecognized-container discovery best effort.

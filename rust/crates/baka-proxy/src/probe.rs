@@ -14,6 +14,23 @@ use symphonia::core::{
 };
 use tokio::sync::mpsc;
 
+pub(super) enum Codec {
+    Dtsx,
+    Alac(super::alac::Layout),
+    Eac3,
+}
+
+#[cfg(test)]
+impl Codec {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Dtsx => "dtsx",
+            Self::Alac(_) => "alac",
+            Self::Eac3 => "eac3",
+        }
+    }
+}
+
 struct BoundedReader {
     inner: RemoteReader,
     remaining: u64,
@@ -46,14 +63,35 @@ impl MediaSource for BoundedReader {
 pub(super) async fn mp4_codec(
     shared: Arc<Shared>,
     src: Url,
-    headers: HeaderMap,
+    mut headers: HeaderMap,
     total: u64,
-) -> Result<Option<&'static str>> {
+) -> Result<Option<Codec>> {
     let permit = shared
         .flac_workers
         .clone()
         .try_acquire_owned()
         .map_err(|_| "PCM discovery workers busy")?;
+    // Keep the validated first response unread until a fresh offset-zero reader
+    // owns it. Initial network failures remain optional discovery failures.
+    let Ok(Ok((response, source_total, skip))) = tokio::time::timeout(
+        Duration::from_secs(15),
+        upstream(&shared.client, &src, &headers, 0, super::flac::WINDOW - 1),
+    )
+    .await
+    else {
+        return Ok(None);
+    };
+    if source_total != total || skip != 0 {
+        return Ok(None);
+    }
+    let range_admitted = response.status() == StatusCode::PARTIAL_CONTENT;
+    let etag = response.headers().get("etag").cloned().filter(|v| {
+        v.to_str()
+            .is_ok_and(|s| s.starts_with('"') && s.ends_with('"') && s.len() >= 2)
+    });
+    if let Some(etag) = &etag {
+        headers.insert("if-match", etag.clone());
+    }
     let session = Arc::new(Session {
         src,
         headers,
@@ -73,51 +111,68 @@ pub(super) async fn mp4_codec(
             sender.clone(),
             total,
         );
+        remote.pin_etag(etag.clone());
+        remote.reuse_initial_response(response);
         remote.retain_prefix();
         let mut reader = BoundedReader {
             inner: remote,
             remaining: MAX_LAYOUT,
         };
         if baka_dtsx_container::Mp4Index::read(&mut reader, Default::default()).is_ok() {
-            return Some("dtsx");
+            return Ok(Some(Codec::Dtsx));
         }
-        reader.seek(SeekFrom::Start(0)).ok()?;
+        if reader.seek(SeekFrom::Start(0)).is_err() {
+            return Ok(None);
+        }
         reader.remaining = MAX_LAYOUT;
-        identify(reader)
+        identify(reader, total, etag, range_admitted)
     })
     .await
     .map_err(|_| "MP4 discovery worker failed")?;
     drop(receiver);
-    Ok(codec)
+    codec
 }
 
-fn identify(reader: BoundedReader) -> Option<&'static str> {
+fn identify(
+    reader: BoundedReader,
+    total: u64,
+    etag: Option<HeaderValue>,
+    range_admitted: bool,
+) -> Result<Option<Codec>> {
     let mut probe = Probe::default();
     probe.register_format::<symphonia::default::formats::IsoMp4Reader>();
     let mut hint = Hint::new();
     hint.with_extension("m4a");
-    let format = probe
-        .probe(
-            &hint,
-            MediaSourceStream::new(Box::new(reader), Default::default()),
-            FormatOptions::default(),
-            MetadataOptions::default()
-                .limit_tag_bytes(Limit::Maximum(64 * 1024))
-                .limit_visual_bytes(Limit::Maximum(0)),
-        )
-        .ok()?;
+    let Ok(format) = probe.probe(
+        &hint,
+        MediaSourceStream::new(Box::new(reader), Default::default()),
+        FormatOptions::default(),
+        MetadataOptions::default()
+            .limit_tag_bytes(Limit::Maximum(64 * 1024))
+            .limit_visual_bytes(Limit::Maximum(0)),
+    ) else {
+        return Ok(None);
+    };
     for track in format.tracks() {
         let Some(params) = track.codec_params.as_ref().and_then(|p| p.audio()) else {
             continue;
         };
         if params.codec == CODEC_ID_ALAC {
-            return Some("alac");
+            if !range_admitted {
+                return Err("ALAC playback requires HTTP Range".into());
+            }
+            let mut reader = super::local_alac::AlacReader::from_format(format, false)
+                .map_err(|e| format!("ALAC: {e}"))?
+                .ok_or("ALAC source changed codec")?;
+            return super::alac::inspect(&mut reader, total, etag)
+                .map(|layout| Some(Codec::Alac(layout)))
+                .map_err(|e| format!("ALAC: {e}"));
         }
         if params.codec == CODEC_ID_EAC3 {
-            return Some("eac3");
+            return Ok(Some(Codec::Eac3));
         }
     }
-    None
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -172,8 +227,8 @@ mod tests {
             .unwrap()
     }
 
-    // Exactly the original algorithm: independent readers, with prefix retention
-    // disabled by default. Keep this separate from the optimized constructor.
+    // Unoptimized-reader comparator: independent parsers, with prefix retention
+    // disabled. ALAC layout validation still uses the shared constructor.
     async fn baseline(shared: Arc<Shared>, src: Url, total: u64) -> Option<&'static str> {
         let runtime = tokio::runtime::Handle::current();
         let (sender, _receiver) = mpsc::channel(2);
@@ -199,7 +254,10 @@ mod tests {
             if baka_dtsx_container::Mp4Index::read(&mut reader(), Default::default()).is_ok() {
                 Some("dtsx")
             } else {
-                identify(reader())
+                identify(reader(), total, None, true)
+                    .ok()
+                    .flatten()
+                    .map(|codec| codec.name())
             }
         })
         .await
@@ -256,7 +314,8 @@ mod tests {
             assert_eq!(
                 mp4_codec(proxy.shared.clone(), url, HeaderMap::new(), total)
                     .await
-                    .unwrap(),
+                    .unwrap()
+                    .map(|codec| codec.name()),
                 expected
             );
             let after = origin.requests.load(Ordering::SeqCst);

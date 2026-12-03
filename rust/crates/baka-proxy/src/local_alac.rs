@@ -138,6 +138,14 @@ impl AlacReader {
                     .limit_visual_bytes(Limit::Maximum(0)),
             )
             .map_err(io::Error::other)?;
+        Self::from_format(format, flac)
+    }
+
+    /// Reuse a completed container probe without reopening its media source.
+    pub(super) fn from_format(
+        format: Box<dyn FormatReader>,
+        flac: bool,
+    ) -> io::Result<Option<Self>> {
         let Some(track) = format.tracks().iter().find(|t| {
             t.codec_params
                 .as_ref()

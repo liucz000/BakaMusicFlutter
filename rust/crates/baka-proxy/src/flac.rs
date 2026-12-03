@@ -278,20 +278,27 @@ impl MediaProxy {
             _ => return Err("FLAC header request failed or timed out".into()),
         };
         if probe.get(4..8) == Some(b"ftyp") {
+            let parent = self.alac_parent(&src);
             let codec =
                 super::probe::mp4_codec(self.shared.clone(), src.clone(), headers.clone(), total)
                     .await?;
             if let Some(codec) = codec {
                 let mut source = source;
-                source["codec"] = serde_json::json!(codec);
                 match codec {
-                    "dtsx" => return self.prepare_dtsx_playback(source).await,
-                    "alac" => return self.prepare_alac_playback(source, !apple).await,
-                    "eac3" => {
+                    super::probe::Codec::Dtsx => {
+                        source["codec"] = serde_json::json!("dtsx");
+                        return self.prepare_dtsx_playback(source).await;
+                    }
+                    super::probe::Codec::Alac(layout) => {
+                        source["codec"] = serde_json::json!("alac");
+                        return self
+                            .prepare_alac_layout(source, src, headers, layout, !apple, parent);
+                    }
+                    super::probe::Codec::Eac3 => {
+                        source["codec"] = serde_json::json!("eac3");
                         source["audioInfo"]["codec"] = serde_json::json!("eac3");
                         return self.prepare_eac3_playback(source).await;
                     }
-                    _ => unreachable!(),
                 }
             }
         }

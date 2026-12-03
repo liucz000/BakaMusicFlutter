@@ -42,7 +42,7 @@ impl MediaSource for DiscoveryReader {
         self.inner.byte_len()
     }
 }
-fn inspect(
+pub(super) fn inspect(
     reader: &mut AlacReader,
     source_total: u64,
     etag: Option<HeaderValue>,
@@ -71,7 +71,7 @@ fn inspect(
 impl MediaProxy {
     pub(super) async fn prepare_alac_playback(
         &self,
-        mut source: Value,
+        source: Value,
         pcm_primary: bool,
     ) -> Result<Value> {
         let declared = [
@@ -114,22 +114,7 @@ impl MediaProxy {
         if let Some(etag) = &etag {
             headers.insert("if-match", etag.clone());
         }
-        let parent = if src.host_str() == Some("127.0.0.1") && src.port() == Some(self.port) {
-            let token = src
-                .path()
-                .strip_prefix("/stream/")
-                .and_then(|p| p.split('.').next());
-            let sessions = self
-                .shared
-                .sessions
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            token
-                .and_then(|t| sessions.get(t))
-                .map(|e| e.session.clone())
-        } else {
-            None
-        };
+        let parent = self.alac_parent(&src);
         let provisional = Arc::new(Session {
             src: src.clone(),
             headers: headers.clone(),
@@ -169,6 +154,44 @@ impl MediaProxy {
         let Some(layout) = layout else {
             return Ok(source);
         };
+        self.prepare_alac_layout(source, src, headers, layout, pcm_primary, parent)
+    }
+
+    pub(super) fn alac_parent(&self, src: &Url) -> Option<Arc<Session>> {
+        if src.host_str() != Some("127.0.0.1") || src.port() != Some(self.port) {
+            return None;
+        }
+        let token = src
+            .path()
+            .strip_prefix("/stream/")
+            .and_then(|p| p.split('.').next());
+        let sessions = self
+            .shared
+            .sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        token
+            .and_then(|t| sessions.get(t))
+            .map(|e| e.session.clone())
+    }
+
+    pub(super) fn prepare_alac_layout(
+        &self,
+        mut source: Value,
+        src: Url,
+        mut headers: HeaderMap,
+        layout: Layout,
+        pcm_primary: bool,
+        parent: Option<Arc<Session>>,
+    ) -> Result<Value> {
+        if source["playbackDecoder"] == "rust-alac-pcm"
+            || source["audioInfo"]["decoder"] == "symphonia"
+        {
+            return Ok(source);
+        }
+        if let Some(etag) = &layout.etag {
+            headers.insert("if-match", etag.clone());
+        }
         let header = &layout.header;
         let channels = u16::from_le_bytes(header[22..24].try_into().unwrap());
         let rate = u32::from_le_bytes(header[24..28].try_into().unwrap());
