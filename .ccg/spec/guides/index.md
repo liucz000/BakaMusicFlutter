@@ -100,6 +100,9 @@ Borrow immutable parsed-request strings only within the resolver call; construct
 owned output before releasing the request. Verify original validation diagnostics
 as well as order/duplicate semantics. Do not cache mutable track IDs solely by
 object identity.
+Serde borrowed `&str` fields change expected-type error text from owned `String`.
+Use a borrowed `Cow<str>` when retaining that diagnostic contract, and compare
+malformed-field errors against the original decoder as well as valid output.
 PCM range packing must preserve byte-level ranges, including empty EOF slices,
 sub-sample intervals and partial first/last samples. Do not force alignment to
 sample frames. Retained packet scratch reduces allocator churn but can keep more

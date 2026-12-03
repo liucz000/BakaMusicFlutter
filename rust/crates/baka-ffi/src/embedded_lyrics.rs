@@ -3,6 +3,7 @@
 use baka_plugin_host::lyric_native::{Line, export};
 use serde::Deserialize;
 use serde_json::Value;
+use std::borrow::Cow;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,15 +25,18 @@ struct Options {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Request {
+struct Request<'a> {
     lines: Vec<Line>,
-    raw: String,
+    // Cow retains the original String diagnostics while borrowing Value text.
+    #[serde(borrow)]
+    raw: Cow<'a, str>,
     options: Options,
 }
 
 pub(super) fn export(value: &Value) -> Result<String, String> {
-    let request: Request = serde_json::from_value(value.clone())
-        .map_err(|e| format!("embedded_lyrics_invalid_request: {e}"))?;
+    // Borrow the parsed request rather than cloning its entire rich lyric tree.
+    let request =
+        Request::deserialize(value).map_err(|e| format!("embedded_lyrics_invalid_request: {e}"))?;
     let mut order = Vec::new();
     for part in request.options.order {
         let part = match part {
