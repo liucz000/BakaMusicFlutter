@@ -1,6 +1,7 @@
 //! Download serializer ported from BakaMusic common/download-postprocess.ts.
 //! Input is the decoded, repaired native model, never plugin ciphertext.
 use super::{Line, Word};
+use std::fmt::{self, Write as _};
 
 /// Shared admission limit for a complete embedded document, including XML markup.
 pub const EMBEDDED_LYRIC_BYTE_LIMIT: usize = super::DOCUMENT_BYTE_LIMIT;
@@ -55,14 +56,29 @@ impl Default for Options {
     }
 }
 
-fn timestamp(seconds: f64) -> String {
+struct Timestamp(u64);
+
+impl fmt::Display for Timestamp {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ms = self.0;
+        write!(
+            formatter,
+            "{:02}:{:02}.{:03}",
+            ms / 60_000,
+            ms / 1000 % 60,
+            ms % 1000
+        )
+    }
+}
+
+fn timestamp(seconds: f64) -> Timestamp {
     // Round before splitting so 59.9996 becomes 01:00.000, not 00:59.1000.
     let ms = if seconds.is_finite() {
         (seconds.max(0.) * 1000.).round() as u64
     } else {
         0
     };
-    format!("{:02}:{:02}.{:03}", ms / 60_000, ms / 1000 % 60, ms % 1000)
+    Timestamp(ms)
 }
 fn words_line(time: f64, words: &[Word], end: f64, text: &str) -> String {
     let mut out = format!("[{}]", timestamp(time));
@@ -73,22 +89,23 @@ fn words_line(time: f64, words: &[Word], end: f64, text: &str) -> String {
         .then(|| text.find(&timed_text))
         .flatten()
     else {
-        return format!("[{}]{}", timestamp(time), text);
+        out.push_str(text);
+        return out;
     };
     let prefix = &text[..start];
     let suffix = &text[start + timed_text.len()..];
     if !prefix.is_empty() {
-        out.push_str(&format!("<{}>{prefix}", timestamp(time)));
+        write!(out, "<{}>{prefix}", timestamp(time)).unwrap();
     }
     let mut last_end = end.max(time);
     for word in words {
-        out.push_str(&format!("<{}>{}", timestamp(word.start_time), word.text));
+        write!(out, "<{}>{}", timestamp(word.start_time), word.text).unwrap();
         last_end = last_end.max(word.end_time).max(word.start_time);
     }
     if !suffix.is_empty() {
-        out.push_str(&format!("<{}>{suffix}", timestamp(last_end)));
+        write!(out, "<{}>{suffix}", timestamp(last_end)).unwrap();
     }
-    out.push_str(&format!("<{}>", timestamp(last_end)));
+    write!(out, "<{}>", timestamp(last_end)).unwrap();
     out
 }
 
@@ -1026,9 +1043,9 @@ mod tests {
     }
     #[test]
     fn metadata_offset_rounding_and_modes() {
-        assert_eq!(timestamp(59.9996), "01:00.000");
-        assert_eq!(timestamp(-1.), "00:00.000");
-        assert_eq!(timestamp(f64::NAN), "00:00.000");
+        assert_eq!(timestamp(59.9996).to_string(), "01:00.000");
+        assert_eq!(timestamp(-1.).to_string(), "00:00.000");
+        assert_eq!(timestamp(f64::NAN).to_string(), "00:00.000");
         let raw = "[ti:Song]\n[offset:500]\n[1000,1000]Hi(1000,1000)";
         let lines = parse_core(raw).unwrap();
         assert_eq!(
