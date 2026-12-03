@@ -137,29 +137,47 @@ impl Library {
         if ids.len() > 64 {
             return Err(Error::InvalidInput);
         }
-        let mut stmt = self.db.prepare_cached(r#"SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
+        let sql = if ids.len() <= 1 {
+            // Artwork cards read one asset: avoid JSON expansion and sorting.
+            r#"SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
             m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorite_assets f WHERE f.asset_id=a.id)
-            FROM assets a JOIN tracks t ON t.asset_id=a.id LEFT JOIN track_metadata m ON m.asset_id=a.id WHERE a.id=?1"#)?;
-        let mut result = Vec::new();
-        for id in ids {
-            let row = stmt
-                .query_row([id], |r| {
-                    Ok((
-                        row_asset(r)?,
-                        r.get::<_, Option<String>>(8)?,
-                        r.get::<_, bool>(9)?,
-                        r.get::<_, bool>(10)?,
-                    ))
-                })
-                .optional()?;
-            if let Some((asset, payload, stale, favorite)) = row {
-                result.push(MetadataEntry {
-                    asset,
-                    metadata: payload.map(|p| serde_json::from_str(&p)).transpose()?,
-                    stale,
-                    favorite,
-                });
-            }
+            FROM assets a JOIN tracks t ON t.asset_id=a.id
+            LEFT JOIN track_metadata m ON m.asset_id=a.id WHERE a.id=?1"#
+        } else {
+            r#"SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
+            m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorite_assets f WHERE f.asset_id=a.id)
+            FROM json_each(?1) requested
+            CROSS JOIN assets a ON a.id=requested.value
+            JOIN tracks t ON t.asset_id=a.id
+            LEFT JOIN track_metadata m ON m.asset_id=a.id
+            ORDER BY requested.key"#
+        };
+        let mut stmt = self.db.prepare_cached(sql)?;
+        // The request ordinal preserves duplicates and caller order, while the
+        // bound JSON array keeps arbitrary IDs out of the SQL grammar.
+        let batch_input;
+        let input = if ids.len() <= 1 {
+            ids.first().map(String::as_str)
+        } else {
+            batch_input = serde_json::to_string(ids)?;
+            Some(batch_input.as_str())
+        };
+        let mut cursor = stmt.query([input])?;
+        let mut result = Vec::with_capacity(ids.len());
+        // Unique joins return at most one row per requested occurrence. Stop
+        // at that bound so single-ID reads keep the original one-step path.
+        for _ in 0..ids.len() {
+            let Some(row) = cursor.next()? else { break };
+            let asset = row_asset(row)?;
+            let payload: Option<String> = row.get(8)?;
+            let stale = row.get(9)?;
+            let favorite = row.get(10)?;
+            result.push(MetadataEntry {
+                asset,
+                metadata: payload.map(|p| serde_json::from_str(&p)).transpose()?,
+                stale,
+                favorite,
+            });
         }
         Ok(result)
     }

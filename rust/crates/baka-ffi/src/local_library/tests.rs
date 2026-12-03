@@ -17,6 +17,70 @@ fn open(owner: &mut Owner, path: &Path) -> String {
 }
 
 #[test]
+fn metadata_batch_json_preserves_requested_occurrences_and_bounds() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut owner = Owner::default();
+    let handle = open(&mut owner, directory.path());
+    let source = owner
+        .command(action(&handle, json!({"op":"createSource"})))
+        .unwrap()["sourceId"]
+        .clone();
+    let generation = owner
+        .command(action(&handle, json!({"op":"startScan","source":source})))
+        .unwrap()["generation"]
+        .clone();
+    owner
+        .command(action(
+            &handle,
+            json!({"op":"commitBatch","source":source,"generation":generation,
+                "sequence":"0","complete":true,"observations":[
+                    {"locator":"a.flac","size":1,"modifiedMs":1},
+                    {"locator":"b.flac","size":2,"modifiedMs":1}]}),
+        ))
+        .unwrap();
+    let assets = owner
+        .command(action(
+            &handle,
+            json!({"op":"page","source":source,"limit":2}),
+        ))
+        .unwrap();
+    for count in [0, 1, 2, 50, 64] {
+        let requested: Vec<_> = (0..count)
+            .map(|i| assets[(i + 1) % 2]["id"].clone())
+            .collect();
+        let rows = owner
+            .command(action(
+                &handle,
+                json!({"op":"metadataByIds","assetIds":requested}),
+            ))
+            .unwrap();
+        assert_eq!(rows.as_array().unwrap().len(), count);
+        for (row, id) in rows.as_array().unwrap().iter().zip(requested) {
+            assert_eq!(row["asset"]["id"], id);
+            assert!(row["metadata"].is_null());
+        }
+    }
+    let mixed = owner
+        .command(action(
+            &handle,
+            json!({"op":"metadataByIds","assetIds":[assets[1]["id"],"missing",assets[0]["id"]]}),
+        ))
+        .unwrap();
+    assert_eq!(mixed[0]["asset"]["id"], assets[1]["id"]);
+    assert_eq!(mixed[1]["asset"]["id"], assets[0]["id"]);
+    assert_eq!(mixed.as_array().unwrap().len(), 2);
+    assert_eq!(
+        owner
+            .command(action(
+                &handle,
+                json!({"op":"metadataByIds","assetIds":vec![assets[0]["id"].clone();65]}),
+            ))
+            .unwrap_err(),
+        "local_library_invalid_input"
+    );
+}
+
+#[test]
 fn removing_source_releases_binding_and_rejects_late_scan_steps() {
     let database = tempfile::tempdir().unwrap();
     let music = tempfile::tempdir().unwrap();

@@ -1,7 +1,11 @@
 use super::*;
 
 fn fixture(count: usize) -> (Library, String) {
-    let mut library = Library::open(":memory:").unwrap();
+    fixture_at(count, ":memory:")
+}
+
+fn fixture_at(count: usize, path: impl AsRef<std::path::Path>) -> (Library, String) {
+    let mut library = Library::open(path).unwrap();
     let source = library.create_source().unwrap();
     let generation = library.start_scan(&source).unwrap();
     for (sequence, start) in (0..count).step_by(128).enumerate() {
@@ -61,12 +65,12 @@ fn fixture(count: usize) -> (Library, String) {
     (library, source)
 }
 
-// Frozen per-ID reader, including metadata parsing and the 64-ID bound.
+// Frozen cached per-ID reader, including metadata parsing and the 64-ID bound.
 fn original_metadata(library: &Library, ids: &[String]) -> Result<Vec<MetadataEntry>> {
     if ids.len() > 64 {
         return Err(Error::InvalidInput);
     }
-    let mut stmt = library.db.prepare(r#"SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
+    let mut stmt = library.db.prepare_cached(r#"SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
             m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorite_assets f WHERE f.asset_id=a.id)
             FROM assets a JOIN tracks t ON t.asset_id=a.id LEFT JOIN track_metadata m ON m.asset_id=a.id WHERE a.id=?1"#)?;
     let mut result = Vec::new();
@@ -133,7 +137,7 @@ fn cached_metadata_preserves_order_duplicates_missing_and_flags() {
         .db
         .execute("UPDATE assets SET available=0 WHERE id=?1", [&ids[7]])
         .unwrap();
-    for count in [0, 1, 2, 16, 64, 65] {
+    for count in [0, 1, 2, 16, 50, 63, 64, 65] {
         let input: Vec<_> = (0..count)
             .map(|index| ids[index % ids.len()].clone())
             .rev()
@@ -149,14 +153,14 @@ fn cached_metadata_preserves_order_duplicates_missing_and_flags() {
         format!("{}' OR 1=1 --", ids[0]),
         format!("{}\n\"\\", ids[0]),
     ] {
-        compare(&library, &[special.clone()]);
+        compare(&library, std::slice::from_ref(&special));
         compare(
             &library,
             &[ids[1].clone(), special, ids[0].clone(), ids[1].clone()],
         );
     }
     let mut state = 1481u64;
-    for count in [2, 8, 32, 64] {
+    for count in [2, 8, 32, 50, 64] {
         for _ in 0..30 {
             let input: Vec<_> = (0..count)
                 .map(|_| {
@@ -173,6 +177,48 @@ fn cached_metadata_preserves_order_duplicates_missing_and_flags() {
         .set_source_availability(&source, generation, "offline")
         .unwrap();
     compare(&library, &ids[..64]);
+}
+
+#[test]
+fn batch_keeps_cross_source_identity_and_missing_tracks_without_filtering_offline() {
+    let (mut library, _) = fixture(2);
+    let first = ids(&library);
+    let source = library.create_source().unwrap();
+    let generation = library.start_scan(&source).unwrap();
+    library
+        .commit_batch(
+            &source,
+            generation,
+            0,
+            vec![Observation {
+                locator: "folder/0.flac".into(),
+                size: 42,
+                modified_ms: Some(100),
+            }],
+            true,
+        )
+        .unwrap();
+    let second = library.page(&source, None, 1).unwrap().remove(0);
+    library
+        .set_source_availability(&source, generation, "offline")
+        .unwrap();
+    library
+        .db
+        .execute("DELETE FROM tracks WHERE asset_id=?1", [&first[1]])
+        .unwrap();
+    let requested = [
+        second.id.clone(),
+        first[1].clone(),
+        first[0].clone(),
+        second.id.clone(),
+    ];
+    compare(&library, &requested);
+    let rows = library.metadata_by_ids(&requested).unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].asset.source_id, source);
+    assert_eq!(rows[1].asset.id, first[0]);
+    assert_eq!(rows[2].asset.id, second.id);
+    assert!(rows[0].metadata.is_none());
 }
 
 #[test]
@@ -268,40 +314,47 @@ fn reused_statement_observes_edits_rebinds_after_errors_and_reprepares_schema() 
 }
 
 #[test]
-#[ignore = "isolated host CPU comparison; not device or disk latency"]
+#[ignore = "warm host reader comparison; not device or cold disk latency"]
 fn metadata_statement_cpu_comparison() {
     use std::{hint::black_box, time::Instant};
-    let (library, _) = fixture(130);
-    let ids = ids(&library);
-    for count in [1, 16, 64] {
-        let input = &ids[..count];
-        let run = |candidate: bool| {
-            let start = Instant::now();
-            for _ in 0..300 {
-                let result = if candidate {
-                    library.metadata_by_ids(black_box(input))
-                } else {
-                    original_metadata(&library, black_box(input))
-                };
-                black_box(result.unwrap());
+    let directory = tempfile::tempdir().unwrap();
+    let (memory, _) = fixture(130);
+    let (file, _) = fixture_at(130, directory.path().join("metadata.db"));
+    measure_metadata_reads("memory", &memory);
+    measure_metadata_reads("file", &file);
+
+    fn measure_metadata_reads(storage: &str, library: &Library) {
+        let ids = ids(library);
+        for count in [1, 16, 50, 64] {
+            let input = &ids[..count];
+            let run = |candidate: bool| {
+                let start = Instant::now();
+                for _ in 0..300 {
+                    let result = if candidate {
+                        library.metadata_by_ids(black_box(input))
+                    } else {
+                        original_metadata(library, black_box(input))
+                    };
+                    black_box(result.unwrap());
+                }
+                start.elapsed()
+            };
+            run(false);
+            run(true);
+            let mut samples = [Vec::new(), Vec::new()];
+            for round in 0..7 {
+                for offset in 0..2 {
+                    let candidate = (round + offset) % 2 == 1;
+                    samples[usize::from(candidate)].push(run(candidate));
+                }
             }
-            start.elapsed()
-        };
-        run(false);
-        run(true);
-        let mut samples = [Vec::new(), Vec::new()];
-        for round in 0..7 {
-            for offset in 0..2 {
-                let candidate = (round + offset) % 2 == 1;
-                samples[usize::from(candidate)].push(run(candidate));
+            for sample in &mut samples {
+                sample.sort();
             }
+            eprintln!(
+                "metadata {storage} IDs={count}, 300 calls: median cached-per-ID={:?}, batched={:?}",
+                samples[0][3], samples[1][3]
+            );
         }
-        for sample in &mut samples {
-            sample.sort();
-        }
-        eprintln!(
-            "metadata IDs={count}, 300 calls: median original={:?}, cached={:?}",
-            samples[0][3], samples[1][3]
-        );
     }
 }

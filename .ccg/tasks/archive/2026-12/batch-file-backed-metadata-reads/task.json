@@ -1,0 +1,12 @@
+{
+  "id": "batch-file-backed-metadata-reads",
+  "title": "Batch file-backed metadata reads with a direct single-ID path",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "high",
+  "domain": "native",
+  "currentPhase": "completed",
+  "nextAction": "Archived with native metadata batch optimization and production-feature evidence",
+  "createdAt": "2026-12-03T15:13:45.737025Z",
+  "branch": "main"
+}
