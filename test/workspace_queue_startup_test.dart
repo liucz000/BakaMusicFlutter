@@ -77,7 +77,10 @@ class _Resolver extends QualityResolver {
       resolvedTrack: track,
       source: MediaSource(
         url: track.isLocal
-            ? 'file:///original-local.wav'
+            ? File('rust/crates/baka-ffi/tests/tag_fixtures/tone.flac')
+                  .absolute
+                  .uri
+                  .toString()
             : 'https://example.test/audio',
       ),
       quality: '128k',
@@ -266,8 +269,13 @@ void runWorkspaceQueueStartupTest({
         return;
       } else {
         resolver.gate.complete();
-        await audio.played.future.timeout(const Duration(seconds: 3));
+        try {
+          await audio.played.future.timeout(const Duration(seconds: 3));
+        } on TimeoutException {
+          fail('Startup playback did not begin: ${player.playbackError.value}');
+        }
       }
+      expect(player.playbackError.value, isNull);
       expect(resolver.requests, 1);
       expect(resolver.tracks.single.isLocal, localOwner);
       expect(audio.initial, savedPosition);

@@ -82,7 +82,10 @@ class _Request {
       resolvedTrack: track,
       source: MediaSource(
         url: track.isLocal
-            ? 'file:///original-local.wav'
+            ? File('rust/crates/baka-ffi/tests/tag_fixtures/tone.flac')
+                  .absolute
+                  .uri
+                  .toString()
             : 'https://example.test/${track.id}',
       ),
       quality: '128k',

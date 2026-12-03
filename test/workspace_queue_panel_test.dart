@@ -92,7 +92,10 @@ class _Resolver extends QualityResolver {
       resolvedTrack: track,
       source: MediaSource(
         url: track.isLocal
-            ? 'file:///original-local.wav'
+            ? File('rust/crates/baka-ffi/tests/tag_fixtures/tone.flac')
+                  .absolute
+                  .uri
+                  .toString()
             : 'https://example.test/audio',
       ),
       quality: '128k',

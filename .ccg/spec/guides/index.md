@@ -478,6 +478,11 @@ Play-by-ID input is a lookup seed, not an established track identity. Use the pr
 
 ## Local original audio preparation
 
+Playback tests that reach source loading must supply a real audio fixture with
+an absolute file URI. Native preparation can replace that URI with a leased
+local stream; verify the served original bytes rather than requiring URI
+identity. Keep native source validation enabled in queue and lifecycle tests.
+
 Prepare local playback while the OS asset binding is live, then retain an owned
 original handle through the installed source lease. Feed authorized original
 ranges into the shared codec preparation and compatibility-source policy;

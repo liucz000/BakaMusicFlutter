@@ -1,0 +1,12 @@
+{
+  "id": "fix-workspace-startup-tests",
+  "title": "Diagnose and fix local workspace startup regressions",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "player",
+  "currentPhase": "completed",
+  "nextAction": "Archived with atomic test-fix commit",
+  "createdAt": "2026-12-03",
+  "branch": "main"
+}

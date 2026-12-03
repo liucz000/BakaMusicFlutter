@@ -15,6 +15,8 @@ import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+class _LocalStreamHttp extends HttpOverrides {}
+
 class _Audio extends AudioPlayer {
   final processing = StreamController<ProcessingState>.broadcast();
   int stops = 0;
@@ -74,7 +76,10 @@ class _Resolver extends QualityResolver {
       resolvedTrack: track,
       source: MediaSource(
         url: track.isLocal
-            ? 'file:///original-local.wav'
+            ? File('rust/crates/baka-ffi/tests/tag_fixtures/tone.flac')
+                  .absolute
+                  .uri
+                  .toString()
             : 'https://example.test/audio',
       ),
       quality: '128k',
@@ -198,7 +203,27 @@ void main() {
     final onlineBeforeLocal = prefs.getString(onlineKey);
     await player.playWorkspaceDraft(WorkspaceMode.local);
     await handler.pause();
-    expect(audio.sources.last, 'file:///original-local.wav');
+    expect(player.playbackError.value, isNull);
+    final client = _LocalStreamHttp().createHttpClient(null)
+      ..findProxy = (_) => 'DIRECT';
+    try {
+      // Preparation exposes the original through a leased local stream.
+      final response = await (await client.getUrl(
+        Uri.parse(audio.sources.last),
+      )).close();
+      expect(response.statusCode, HttpStatus.ok);
+      final bytes = await response.fold<List<int>>([], (bytes, chunk) {
+        bytes.addAll(chunk);
+        return bytes;
+      });
+      expect(
+        bytes,
+        await File('rust/crates/baka-ffi/tests/tag_fixtures/tone.flac')
+            .readAsBytes(),
+      );
+    } finally {
+      client.close(force: true);
+    }
     expect(player.queueNotifier.value.current!.id, 'local-track');
     expect(prefs.getString(onlineKey), onlineBeforeLocal);
     expect(player.workspaceDraft(WorkspaceMode.online).current!.id, 1);
