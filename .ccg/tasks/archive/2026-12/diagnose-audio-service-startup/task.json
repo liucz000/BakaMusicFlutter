@@ -1,0 +1,12 @@
+{
+  "id": "diagnose-audio-service-startup",
+  "title": "Investigate reported Android audio service startup failure",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "android",
+  "currentPhase": "completed",
+  "nextAction": "Diagnosis delivered; native recovery fix and affected-device verification remain proposed",
+  "createdAt": "2026-12-03T12:22:24.466604Z",
+  "branch": "main"
+}
