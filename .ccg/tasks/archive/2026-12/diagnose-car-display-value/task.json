@@ -1,0 +1,12 @@
+{
+  "title": "Diagnose car display UI through value-realization",
+  "currentPhase": "completed",
+  "branch": "main",
+  "createdAt": "2026-12-03T12:40:47.6058958Z",
+  "domain": "product",
+  "status": "completed",
+  "risk": "low",
+  "id": "diagnose-car-display-value",
+  "nextAction": "Archived diagnosis; no UI implementation requested",
+  "complexity": "S"
+}
