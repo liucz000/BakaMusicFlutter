@@ -1,5 +1,7 @@
 import 'support/local_tagged_flac.dart';
 
+import 'package:baka_music/features/search/search_page.dart';
+
 import 'package:baka_music/features/local_music/local_track_list.dart';
 import 'package:baka_music/features/collections/collection_page.dart';
 import 'package:baka_music/widgets/track_identity_menu.dart';
@@ -161,7 +163,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
   }
 
-  Future<void> openMenu(WidgetTester tester, {Track? track}) async {
+  Future<void> openMenu(
+    WidgetTester tester, {
+    Track? track,
+    bool allowLocalSearch = false,
+  }) async {
     await tester.pumpWidget(
       MiuixSystemTheme(
         child: MaterialApp(
@@ -173,6 +179,7 @@ void main() {
                     context,
                     track ?? song,
                     fromPlayer: true,
+                    allowLocalSearch: allowLocalSearch,
                     extraItems: const [BakaMenuItem('sleepTimer', '定时停止')],
                   );
                 },
@@ -667,6 +674,31 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  for (final cover in [false, true]) {
+    actionsTest(
+      'online local song reuses ${cover ? 'cover' : 'lyric'} search',
+      (tester) async {
+        await openMenu(tester, track: tagged, allowLocalSearch: true);
+        final label = cover ? '搜索封面' : '搜索歌词';
+        for (var i = 0; i < 12 && find.text(label).evaluate().isEmpty; i++) {
+          await tester.drag(find.byType(ListView).last, const Offset(0, -160));
+          await tester.pumpAndSettle();
+        }
+        await tap(tester, label);
+        await waitFor(tester, find.byType(SearchPage));
+        final page = tester.widget<SearchPage>(find.byType(SearchPage));
+        expect(page.selectCover, cover);
+        expect(page.selectLyric, !cover);
+        expect(page.lyricTarget, cover ? isNull : same(tagged));
+        expect(find.byIcon(Icons.restart_alt_rounded), findsNothing);
+        expect(audio.plays, 0);
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await tester.pumpAndSettle();
+        await finishAction(tester);
+      },
+    );
+  }
 
   actionsTest('online song keeps original download and search actions', (
     tester,

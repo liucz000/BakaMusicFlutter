@@ -8,6 +8,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+mod embed;
 mod document_lyrics;
 mod document_tree;
 mod documents;
@@ -74,6 +75,16 @@ enum Command {
     Execute {
         handle: String,
         action: Action,
+    },
+    EmbedMedia {
+        handle: String,
+        #[serde(rename = "assetId")]
+        asset_id: String,
+        #[serde(rename = "trackId")]
+        track_id: String,
+        lyrics: Option<String>,
+        #[serde(rename = "coverBase64")]
+        cover_base64: Option<String>,
     },
     ResolveAsset {
         handle: String,
@@ -593,6 +604,9 @@ impl Owner {
                 self.documents.remove(&asset_id);
                 Ok(Value::Null)
             }
+            Command::EmbedMedia { handle, asset_id, track_id, lyrics, cover_base64 } => {
+                self.embed_media(&handle, &asset_id, &track_id, lyrics, cover_base64)
+            }
             Command::ResolveAsset { handle, asset_id }
             | Command::ResolveMetadata { handle, asset_id }
             | Command::ResolveLyrics { handle, asset_id }
@@ -663,8 +677,11 @@ impl Owner {
                     return Err("local_library_asset_outside_root".into());
                 }
                 if lyrics_only {
-                    return Ok(json!({"assetId":asset.id,"trackId":asset.track_id,
-                        "lyrics":lyrics::read(&canonical, &root.directory)}));
+                    let root_directory = root.directory.clone();
+                    let preferred = self.library(&handle)?.prefer_embedded_lyrics(&asset.id, false).map_err(|e| e.to_string())?;
+                    let embedded = preferred.then(|| lyrics::read_document(std::fs::File::open(&canonical)));
+                    let value = embedded.filter(|value| value["source"] != "none").unwrap_or_else(|| lyrics::read(&canonical, &root_directory));
+                    return Ok(json!({"assetId":asset.id,"trackId":asset.track_id,"lyrics":value}));
                 }
                 if artwork_only {
                     let artwork = self

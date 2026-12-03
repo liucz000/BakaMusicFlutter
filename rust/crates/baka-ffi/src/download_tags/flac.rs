@@ -110,9 +110,10 @@ fn update(blocks: Vec<Block>, request: &Request, picture: Option<&Picture>) -> R
             for _ in 0..count {
                 let value = le_string(&mut reader)?;
                 let key = value.split(|b| *b == b'=').next().unwrap_or_default();
-                let replaced = [b"TITLE".as_slice(), b"ARTIST"]
-                    .iter()
-                    .any(|k| key.eq_ignore_ascii_case(k))
+                let replaced = (!request.preserve_identity
+                    && [b"TITLE".as_slice(), b"ARTIST"]
+                        .iter()
+                        .any(|k| key.eq_ignore_ascii_case(k)))
                     || (request.album.is_some() && key.eq_ignore_ascii_case(b"ALBUM"))
                     || (request.album_artist.is_some() && key.eq_ignore_ascii_case(b"ALBUMARTIST"))
                     || (request.lyrics.is_some()
@@ -137,8 +138,14 @@ fn update(blocks: Vec<Block>, request: &Request, picture: Option<&Picture>) -> R
         }
     }
     for (key, value) in [
-        ("TITLE", Some(&request.title)),
-        ("ARTIST", Some(&request.artist)),
+        (
+            "TITLE",
+            (!request.preserve_identity).then_some(&request.title),
+        ),
+        (
+            "ARTIST",
+            (!request.preserve_identity).then_some(&request.artist),
+        ),
         ("ALBUM", request.album.as_ref()),
         ("ALBUMARTIST", request.album_artist.as_ref()),
         ("LYRICS", request.lyrics.as_ref()),

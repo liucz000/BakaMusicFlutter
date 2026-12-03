@@ -43,6 +43,11 @@ class Library extends Fake implements LocalLibraryService {
   }
 
   @override
+  Future<void> bindTreeDocument(String id, int fd, String name) async {
+    calls.add('bindTree:$fd:$name');
+  }
+
+  @override
   Future<void> releaseDocument(String id) async {
     calls.add('release');
   }
@@ -99,16 +104,19 @@ void main() {
   late AndroidOriginalMusicAccess access;
   String? pick;
   Object? failure;
+  bool writable = false;
   setUp(() {
     library = Library();
     access = AndroidOriginalMusicAccess(library, channel: channel);
     pick = uri;
     failure = null;
+    writable = false;
     messenger.setMockMethodCallHandler(channel, (call) async {
       library.calls.add(call.method);
       if (call.method == 'pick') return pick;
       if (call.method == 'open') {
         expect((call.arguments as Map)['uri'], uri);
+        writable = (call.arguments as Map)['writable'] == true;
         if (failure != null) throw failure!;
         return {'token': 'held', 'fd': 42, 'uri': uri, 'name': 'song.wav'};
       }
@@ -116,6 +124,87 @@ void main() {
     });
   });
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  test(
+    'write holds rw original binding until native mutation finishes',
+    () async {
+      final held = Completer<int>();
+      final write = access.write('asset', () {
+        library.calls.add('write');
+        return held.future;
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(writable, isTrue);
+      expect(library.calls, ['open', 'bind:42', 'write']);
+      held.complete(7);
+      expect(await write, 7);
+      expect(library.calls, ['open', 'bind:42', 'write', 'release', 'close']);
+    },
+  );
+  test(
+    'failed native write releases and closes original before next read',
+    () async {
+      await expectLater(
+        access.write('asset', () async => throw StateError('write failed')),
+        throwsStateError,
+      );
+      expect(writable, isTrue);
+      expect(library.calls, ['open', 'bind:42', 'release', 'close']);
+      library.calls.clear();
+      expect(await access.read('asset', () async => 9), 9);
+      expect(writable, isFalse);
+      expect(library.calls, ['open', 'bind:42', 'release', 'close']);
+    },
+  );
+  test(
+    'read-only refusal never mutates or marks readable source offline',
+    () async {
+      failure = PlatformException(code: 'original_music_read_only');
+      await expectLater(
+        access.write('asset', () async => fail('must not write')),
+        throwsA(
+          isA<PlatformException>().having(
+            (error) => error.code,
+            'code',
+            'original_music_read_only',
+          ),
+        ),
+      );
+      expect(writable, isTrue);
+      expect(library.calls, ['open']);
+      expect(library.availability, LocalSourceAvailability.available);
+    },
+  );
+  test('tree writes bind original through tree identity contract', () async {
+    library.reference = LocalLibraryService.documentTreePrefix + uri;
+    expect(await access.write('asset', () async => 3), 3);
+    expect(writable, isTrue);
+    expect(library.calls, ['open', 'bindTree:42:song.wav', 'release', 'close']);
+  });
+  test(
+    'writes serialize with reads so bindings cannot replace each other',
+    () async {
+      final held = Completer<void>();
+      final first = access.write('asset', () => held.future);
+      final second = access.read('asset', () async => 9);
+      await Future<void>.delayed(Duration.zero);
+      expect(writable, isTrue);
+      expect(library.calls, ['open', 'bind:42']);
+      held.complete();
+      await first;
+      expect(await second, 9);
+      expect(writable, isFalse);
+      expect(library.calls, [
+        'open',
+        'bind:42',
+        'release',
+        'close',
+        'open',
+        'bind:42',
+        'release',
+        'close',
+      ]);
+    },
+  );
   test(
     'native availability changes publish to the UI before reading or failure',
     () async {

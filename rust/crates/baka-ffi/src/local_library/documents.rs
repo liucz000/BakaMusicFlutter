@@ -13,7 +13,7 @@ pub(super) struct Binding {
     pub(super) uri: String,
     pub(super) name: String,
     pub(super) file: File,
-    observed: Observation,
+    pub(super) observed: Observation,
     pub(super) lyric_choices: Vec<(String, String)>,
 }
 

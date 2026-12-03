@@ -62,8 +62,10 @@ class OriginalMusicPlugin : FlutterPlugin, ActivityAware, PluginRegistry.NewInte
         // Temporary grants remain temporary. Only the OS can grant persistence.
         if ((flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0 &&
             (flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
+            val granted = flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             try { context.contentResolver.takePersistableUriPermission(uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: SecurityException) { }
+                granted) } catch (_: SecurityException) { }
         }
     }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
@@ -101,7 +103,8 @@ class OriginalMusicPlugin : FlutterPlugin, ActivityAware, PluginRegistry.NewInte
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "audio/*"
                     putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "application/ogg"))
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                 }
                 picker = result
                 try { host.startActivityForResult(intent, 4207) }
@@ -113,6 +116,7 @@ class OriginalMusicPlugin : FlutterPlugin, ActivityAware, PluginRegistry.NewInte
     }
     private fun open(call: MethodCall, result: MethodChannel.Result) {
         val raw = call.argument<String>("uri")
+        val writable = call.argument<Boolean>("writable") == true
         val uri = raw?.let(Uri::parse)
         if (raw == null || raw.length > 4000 || uri?.scheme != "content" ||
             uri.authority.isNullOrEmpty() || raw.contains('\u0000')) {
@@ -126,7 +130,14 @@ class OriginalMusicPlugin : FlutterPlugin, ActivityAware, PluginRegistry.NewInte
             var file: ParcelFileDescriptor? = null
             try {
                 OriginalTreeReadAccess.requireRead(context, uri)
-                val opened = context.contentResolver.openFileDescriptor(uri, "r")
+                if (writable && android.provider.DocumentsContract.isTreeUri(uri) &&
+                    context.checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    throw SecurityException("original_music_read_only")
+                }
+                // rw keeps the original bytes intact until Rust has validated
+                // the tag update; w/rwt would truncate at descriptor admission.
+                val opened = context.contentResolver.openFileDescriptor(uri, if (writable) "rw" else "r")
                     ?: throw java.io.FileNotFoundException()
                 file = opened
                 // Whole, seekable resources only. No pipes, subfile offsets or copy fallback.
@@ -154,7 +165,8 @@ class OriginalMusicPlugin : FlutterPlugin, ActivityAware, PluginRegistry.NewInte
                 file = null // Ownership transferred to the main-thread handle table.
             } catch (failure: Exception) {
                 file?.close()
-                val code = if (failure is SecurityException) "original_music_permission_required"
+                val code = if (writable && failure is SecurityException) "original_music_read_only"
+                    else if (failure is SecurityException) "original_music_permission_required"
                     else "original_music_unavailable"
                 main.post { opening--; if (attached) result.error(code, null, null) }
             }

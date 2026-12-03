@@ -16,6 +16,24 @@ impl Library {
         {
             return Err(Error::InvalidInput);
         }
+        if self.source(&expected.source_id)?.kind != "mediaStore" {
+            return Ok(false);
+        }
+        self.refresh_embedded_observation(expected, generation, observed)
+    }
+
+    /// Refresh a validated original after an explicit authorized tag edit.
+    pub fn refresh_embedded_observation(
+        &mut self,
+        expected: &Asset,
+        generation: u64,
+        observed: &Observation,
+    ) -> Result<bool> {
+        if observed.locator != expected.observed.locator
+            || observed.modified_ms.is_none_or(|m| m < 0)
+        {
+            return Err(Error::InvalidInput);
+        }
         let size = signed(observed.size)?;
         let tx = self
             .db
@@ -27,7 +45,10 @@ impl Library {
         let source = sources::read(&tx, &expected.source_id)?;
         if current.as_ref() != Some(expected)
             || !expected.available
-            || source.kind != "mediaStore"
+            || !matches!(
+                source.kind.as_str(),
+                "mediaStore" | "directory" | "documentTree"
+            )
             || source.availability != "available"
             || source.generation != generation.to_string()
         {
@@ -47,6 +68,23 @@ impl Library {
         )?;
         tx.commit()?;
         Ok(true)
+    }
+
+    /// Durable explicit lyric selection, independent of container tag vocabulary.
+    pub fn prefer_embedded_lyrics(&mut self, asset_id: &str, select: bool) -> Result<bool> {
+        self.asset(asset_id)?;
+        self.db.execute_batch("CREATE TABLE IF NOT EXISTS embedded_lyric_preferences(asset_id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE)")?;
+        if select {
+            self.db.execute(
+                "INSERT OR IGNORE INTO embedded_lyric_preferences(asset_id) VALUES(?1)",
+                [asset_id],
+            )?;
+        }
+        Ok(self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM embedded_lyric_preferences WHERE asset_id=?1)",
+            [asset_id],
+            |row| row.get(0),
+        )?)
     }
 
     pub fn record_original(

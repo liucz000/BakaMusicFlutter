@@ -103,7 +103,7 @@ class DocumentTreePlugin : FlutterPlugin, ActivityAware,
                 if (host == null || picker != null) { result.error("original_music_busy", null, null); return }
                 picker = result
                 try {
-                    host.startActivityForResult(MusicDirectoryPicker.intent(), 4208)
+                    host.startActivityForResult(MusicDirectoryPicker.intent(write = true), 4208)
                 } catch (_: Exception) { picker = null; result.error("original_music_unavailable", null, null) }
             }
             "probe" -> execute(result) { probe(tree(call.argument<String>("uri"))) }
@@ -231,7 +231,9 @@ class DocumentTreePlugin : FlutterPlugin, ActivityAware,
         execute(result) {
             val uri = tree(raw.toString())
             if (data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0 && data.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION != 0) {
-                try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: SecurityException) { }
+                val granted = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                try { context.contentResolver.takePersistableUriPermission(uri, granted) } catch (_: SecurityException) { }
             }
             probe(uri)
         }

@@ -1815,6 +1815,67 @@ class PlayerService {
     } catch (_) {}
   }
 
+  final _localOriginalMutations = <String, Future<void>>{};
+
+  /// Quiesce original readers while a provider edits its file in place.
+  Future<T> withLocalOriginalMutation<T>(
+    Track target,
+    Future<T> Function() operation,
+  ) async {
+    final assetId = target.raw['assetId'];
+    if (!target.isLocal || assetId is! String) {
+      throw StateError('local_media_invalid_identity');
+    }
+    if (_localOriginalMutations.containsKey(assetId)) {
+      throw StateError('local_media_write_in_progress');
+    }
+    final barrier = Completer<void>();
+    _localOriginalMutations[assetId] = barrier.future;
+    bool selected() {
+      final current = currentTrack.value;
+      return current?.providerId == target.providerId &&
+          current?.id == target.id &&
+          current?.raw['assetId'] == assetId;
+    }
+
+    final resumePosition = position;
+    final quality = activeQualityNotifier.value;
+    int? restoreToken;
+    var failed = false;
+    try {
+      if (selected() && _videoActive) {
+        throw StateError('local_media_video_active');
+      }
+      if (selected()) {
+        final wasPlaying = _desiredPlaying;
+        final stopping = handler.stop();
+        restoreToken = _playToken;
+        _pendingPlaybackToken = restoreToken;
+        _resumePositionMs = resumePosition;
+        _setDesiredPlaying(wasPlaying);
+        await stopping;
+      }
+      return await operation();
+    } catch (_) {
+      failed = true;
+      rethrow;
+    } finally {
+      _localOriginalMutations.remove(assetId);
+      barrier.complete();
+      if (restoreToken != null && restoreToken == _playToken && selected()) {
+        try {
+          await _playCurrent(
+            seekTo: _resumePositionMs ?? resumePosition,
+            autoPlay: _desiredPlaying,
+            preferredQuality: quality,
+          );
+        } catch (_) {
+          if (!failed) rethrow;
+        }
+      }
+    }
+  }
+
   /// Recreate the decoder/sink while retaining selection, position and pause.
   Future<void> reloadAudioEffects() async {
     if (currentTrack.value == null ||
@@ -2046,6 +2107,11 @@ class PlayerService {
               })
               .catchError((Object _) {}),
         );
+      }
+      final originalMutation = _localOriginalMutations[track.raw['assetId']];
+      if (track.isLocal && originalMutation != null) {
+        await originalMutation;
+        if (token != _playToken) return;
       }
       var resolved = await resolve();
       if (token != _playToken) return;

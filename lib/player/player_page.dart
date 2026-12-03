@@ -882,6 +882,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     context,
     track,
     fromPlayer: true,
+    allowLocalSearch: !widget.localWorkspace,
     extraItems: [
       BakaMenuItem(
         'sleepTimer',

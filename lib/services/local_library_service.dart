@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../rust/bridge.dart';
+import 'local_writable_asset_access.dart';
 
 /// Best-effort native tags/properties; status is parsed, limited or unavailable.
 class LocalAudioMetadata {
@@ -709,6 +710,29 @@ class LocalLibraryService {
     return access is LocalLyricAssetAccess
         ? access.readLyrics(assetId, operation)
         : _withAsset(assetId, operation);
+  }
+
+  /// Updates only selected media tags on the authorized original.
+  Future<Map<String, dynamic>> embedMedia({
+    required String assetId,
+    required String trackId,
+    String? lyrics,
+    String? coverBase64,
+  }) async {
+    Future<Map<String, dynamic>> operation() async => Map<String, dynamic>.from(
+      await _directoryCommand({
+        'op': 'embedMedia',
+        'assetId': assetId,
+        'trackId': trackId,
+        'lyrics': ?lyrics,
+        'coverBase64': ?coverBase64,
+      }) as Map,
+    );
+    final access = assetAccess;
+    final result = access is LocalWritableAssetAccess
+        ? await (access as LocalWritableAssetAccess).write(assetId, operation)
+        : await _withAsset(assetId, operation);
+    return result;
   }
 
   /// Best-effort embedded art; validates the bound source without updating tags.

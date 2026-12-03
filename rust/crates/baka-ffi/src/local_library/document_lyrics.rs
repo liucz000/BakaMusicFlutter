@@ -134,7 +134,22 @@ impl Owner {
                 Ok((suffix, documents::open_fd(e.fd)?))
             })
             .collect::<Result<Vec<_>, String>>()?;
-        let result = lyrics::read_tree_document(binding.file.try_clone(), files);
+        let media = binding.file.try_clone();
+        let preferred = self
+            .library(handle)?
+            .prefer_embedded_lyrics(id, false)
+            .map_err(|e| e.to_string())?;
+        let embedded = preferred.then(|| {
+            lyrics::read_document(
+                media
+                    .as_ref()
+                    .map_err(|e| std::io::Error::new(e.kind(), e.to_string()))
+                    .and_then(std::fs::File::try_clone),
+            )
+        });
+        let result = embedded
+            .filter(|value| value["source"] != "none")
+            .unwrap_or_else(|| lyrics::read_tree_document(media, files));
         self.document_lyrics_context(handle, id)?;
         let asset = self.library(handle)?.asset(id).map_err(|e| e.to_string())?;
         Ok(json!({"assetId":asset.id,"trackId":asset.track_id,"lyrics":result}))

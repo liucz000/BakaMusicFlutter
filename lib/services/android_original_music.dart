@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'local_library_service.dart';
 import 'local_music_session.dart';
+import 'local_writable_asset_access.dart';
 
 /// Android original URI mailbox, separate from the iOS copied-document inbox.
 class AndroidOriginalMusicInbox extends ChangeNotifier {
@@ -77,9 +78,10 @@ class AndroidOriginalMusicInbox extends ChangeNotifier {
   }
 }
 
-/// Platform access is scoped around a serialized native read. No URI-to-path
+/// Platform access is scoped around serialized native reads and writes. No URI-to-path
 /// conversion, file copies, or descriptor persistence in Flutter.
-class AndroidOriginalMusicAccess implements LocalLyricAssetAccess {
+class AndroidOriginalMusicAccess
+    implements LocalLyricAssetAccess, LocalWritableAssetAccess {
   AndroidOriginalMusicAccess(
     this.library, {
     MethodChannel? channel,
@@ -101,10 +103,12 @@ class AndroidOriginalMusicAccess implements LocalLyricAssetAccess {
 
   Future<T> _open<T>(
     String uri,
-    Future<T> Function(Map<String, dynamic>) work,
-  ) async {
+    Future<T> Function(Map<String, dynamic>) work, {
+    bool writable = false,
+  }) async {
     final opened = await _channel.invokeMapMethod<String, dynamic>('open', {
       'uri': uri,
+      if (writable) 'writable': true,
     });
     if (opened == null) {
       throw const FormatException('original_music_empty_handle');
@@ -255,7 +259,18 @@ class AndroidOriginalMusicAccess implements LocalLyricAssetAccess {
   }
 
   @override
-  Future<T> read<T>(String assetId, Future<T> Function() operation) {
+  Future<T> read<T>(String assetId, Future<T> Function() operation) =>
+      _access(assetId, operation);
+
+  @override
+  Future<T> write<T>(String assetId, Future<T> Function() operation) =>
+      _access(assetId, operation, writable: true);
+
+  Future<T> _access<T>(
+    String assetId,
+    Future<T> Function() operation, {
+    bool writable = false,
+  }) {
     final next = _tail.then((_) async {
       final asset = await library.asset(assetId);
       var source = await library.source(asset.sourceId);
@@ -293,10 +308,11 @@ class AndroidOriginalMusicAccess implements LocalLyricAssetAccess {
           } finally {
             await library.releaseDocument(assetId);
           }
-        });
+        }, writable: writable);
       } on PlatformException catch (failure) {
-        if (failure.code == 'original_music_permission_required' ||
-            failure.code == 'original_music_unavailable') {
+        if (!writable &&
+            (failure.code == 'original_music_permission_required' ||
+                failure.code == 'original_music_unavailable')) {
           var availability =
               failure.code == 'original_music_permission_required'
               ? LocalSourceAvailability.permissionRequired

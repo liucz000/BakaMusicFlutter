@@ -1,0 +1,12 @@
+{
+  "id": "local-player-search-embed",
+  "branch": "main",
+  "risk": "medium",
+  "currentPhase": "completed",
+  "status": "completed",
+  "createdAt": "2026-12-03T04:39:20.0528963Z",
+  "nextAction": "已完成验证，归档并提交",
+  "domain": "player",
+  "title": "本地歌曲复用歌词封面搜索并内嵌原文件",
+  "complexity": "L"
+}

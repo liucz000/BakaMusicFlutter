@@ -1,5 +1,17 @@
 # Shared testing and performance conventions
 
+## Local original media edits
+
+Search selections for a local song must embed into its authorized original
+before publishing playback updates. Preserve unrelated tags and audio, validate
+both track and asset identity, and scope Android writable descriptors through
+the native operation. A refused write must not mark a readable source offline.
+Verify actual tag readback and reopen, including a pre-existing lyric sidecar;
+container-specific custom tags are not a portable selection preference.
+Provider descriptors cannot offer filesystem atomic replacement: reconcile
+the actual original observation after a late write error without reporting
+success or substituting a copied music file.
+
 ## Embedded lyric download preferences
 
 Treat absent per-job lyric options as the legacy export contract, never as a

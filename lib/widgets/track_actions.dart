@@ -21,6 +21,7 @@ import 'track_identity_menu.dart';
 import '../data/model/models.dart';
 import '../services/library_service.dart';
 import '../services/local_library_service.dart';
+import '../services/local_track_media_editor.dart';
 import '../services/player_service.dart';
 import '../services/track_share_service.dart';
 import '../rust/bridge.dart';
@@ -32,6 +33,7 @@ Future<void> showTrackActions(
   Track track, {
   Future<void> Function()? onRemove,
   bool fromPlayer = false,
+  bool allowLocalSearch = false,
   LocalLibraryService? localLibrary,
   void Function(String message)? onFeedback,
   List<BakaMenuItem<String>> extraItems = const [],
@@ -158,13 +160,13 @@ Future<void> showTrackActions(
           RustBridge.instance.canPlayMusicVideo(track))
         BakaMenuItem('mv', tr("播放 MV"), icon: Icons.music_video_rounded),
       if (fromPlayer) ...[
-        if (!track.isLocal)
+        if (!track.isLocal || allowLocalSearch)
           BakaMenuItem(
             'search',
             tr("搜索歌词"),
             iconWidget: const TrackActionIcon(TrackActionIconKind.searchLyrics),
           ),
-        if (!track.isLocal)
+        if (!track.isLocal || allowLocalSearch)
           BakaMenuItem(
             'cover',
             tr("搜索封面"),
@@ -225,14 +227,36 @@ Future<void> showTrackActions(
           ),
         );
         if (action == 'cover' && result is String) {
-          await PlayerService.instance.updateArtwork(track, result);
+          if (track.isLocal) {
+            final library =
+                localLibrary ??
+                await LibraryService.instance.localLibraryFor(track);
+            await LocalTrackMediaEditor(
+              library,
+              RustBridge.instance,
+              PlayerService.instance,
+            ).applyCover(track, result);
+          } else {
+            await PlayerService.instance.updateArtwork(track, result);
+          }
           if (context.mounted) {
             ScaffoldMessenger.of(context)
                 .showSnackBar(SnackBar(content: Text(tr("封面已更新"))));
           }
         }
         if (action == 'search' && result is Track) {
-          await PlayerService.instance.updateLyricSource(track, result);
+          if (track.isLocal) {
+            final library =
+                localLibrary ??
+                await LibraryService.instance.localLibraryFor(track);
+            await LocalTrackMediaEditor(
+              library,
+              RustBridge.instance,
+              PlayerService.instance,
+            ).applyLyrics(track, result);
+          } else {
+            await PlayerService.instance.updateLyricSource(track, result);
+          }
           if (context.mounted) {
             ScaffoldMessenger.of(context)
                 .showSnackBar(SnackBar(content: Text(tr("歌词已更新"))));
@@ -494,13 +518,16 @@ class _TrackSearchPageState extends State<_TrackSearchPage> {
       topBar: MiuixSmallTopAppBar(
         title: widget.selectCover ? tr("搜索封面") : tr("搜索歌词"),
         actions: [
-          Tooltip(
-            message: tr("恢复默认{0}", [widget.selectCover ? tr('封面') : tr('歌词')]),
-            child: MiuixIconButton(
-              onPressed: _resetting ? null : _reset,
-              child: const Icon(Icons.restart_alt_rounded),
+          if (!widget.track.isLocal)
+            Tooltip(
+              message: tr("恢复默认{0}", [
+                widget.selectCover ? tr('封面') : tr('歌词'),
+              ]),
+              child: MiuixIconButton(
+                onPressed: _resetting ? null : _reset,
+                child: const Icon(Icons.restart_alt_rounded),
+              ),
             ),
-          ),
         ],
         navigationIcon: IconButton(
           tooltip: tr("返回"),

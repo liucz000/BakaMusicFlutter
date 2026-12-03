@@ -27,13 +27,89 @@ static WRITER: Mutex<()> = Mutex::new(());
 
 #[derive(Deserialize, Default)]
 pub(super) struct Request {
-    path: String,
+    pub(super) path: String,
     title: String,
     artist: String,
     album: Option<String>,
     album_artist: Option<String>,
+    pub(super) lyrics: Option<String>,
+    pub(super) cover_base64: Option<String>,
+    #[serde(skip)]
+    preserve_identity: bool,
+}
+
+pub(super) fn media_request(
+    path: String,
     lyrics: Option<String>,
     cover_base64: Option<String>,
+) -> Request {
+    Request {
+        path,
+        lyrics,
+        cover_base64,
+        preserve_identity: true,
+        ..Default::default()
+    }
+}
+
+/// Edit the directly authorized provider descriptor without materializing music.
+/// Providers do not offer the directory writer's atomic rename guarantee.
+pub(super) fn write_bound_media(file: &mut File, request: &Request) -> Result<()> {
+    let _guard = WRITER.lock().map_err(|_| "Tag writer lock poisoned")?;
+    let before = file.metadata()?;
+    let pic = picture(request)?;
+    let expected_cover = pic.as_ref().map(|picture| picture.data().to_vec());
+    file.rewind()?;
+    let mut tagged = Probe::new(&mut *file)
+        .guess_file_type()?
+        .options(ParseOptions::new().read_properties(false))
+        .read()?;
+    let ty = tagged.primary_tag_type();
+    if tagged.primary_tag().is_none() {
+        tagged.insert_tag(Tag::new(ty));
+    }
+    let tag = tagged.primary_tag_mut().ok_or("Missing primary tag")?;
+    let key = if ty == TagType::Id3v2 {
+        ItemKey::UnsyncLyrics
+    } else {
+        ItemKey::Lyrics
+    };
+    if let Some(value) = &request.lyrics {
+        tag.insert_text(key, value.clone());
+    }
+    if let Some(pic) = pic {
+        tag.remove_picture_type(PictureType::CoverFront);
+        tag.push_picture(pic);
+    }
+    let after = file.metadata()?;
+    if after.len() != before.len() || after.modified()? != before.modified()? {
+        return Err("Source changed while preparing tags".into());
+    }
+    file.rewind()?;
+    tag.save_to(file, WriteOptions::default())?;
+    file.sync_all()?;
+    file.rewind()?;
+    let readback = Probe::new(&mut *file)
+        .guess_file_type()?
+        .options(ParseOptions::new().read_properties(false))
+        .read()?;
+    let result = readback.primary_tag().ok_or("Tag readback missing")?;
+    if request
+        .lyrics
+        .as_deref()
+        .is_some_and(|value| result.get_string(key) != Some(value))
+    {
+        return Err("Lyrics readback mismatch".into());
+    }
+    if expected_cover.as_ref().is_some_and(|expected| {
+        !result
+            .pictures()
+            .iter()
+            .any(|picture| picture.data() == expected)
+    }) {
+        return Err("Cover readback mismatch".into());
+    }
+    Ok(())
 }
 
 fn normalize_cover(bytes: Vec<u8>) -> Result<Vec<u8>> {
@@ -97,7 +173,97 @@ fn copy_hash<R: Read, W: Write>(input: &mut R, output: &mut W) -> Result<(u64, [
     Ok((count, hash.finalize().into()))
 }
 
-fn write_tags(request: &Request) -> Result<serde_json::Value> {
+/// Replace the directory entry while readers retain their original inode.
+/// Windows MoveFileEx cannot replace an open destination even when it shares
+/// delete access; Windows 10 POSIX rename semantics provide that guarantee.
+fn persist_original(temporary: tempfile::NamedTempFile, destination: &Path) -> std::io::Result<()> {
+    #[cfg(not(windows))]
+    {
+        temporary
+            .persist(destination)
+            .map(|_| ())
+            .map_err(|error| error.error)
+    }
+    #[cfg(windows)]
+    {
+        use std::{
+            ffi::c_void,
+            os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle},
+        };
+        #[repr(C)]
+        struct RenameInfo {
+            flags: u32,
+            root: *mut c_void,
+            length: u32,
+            name: [u16; 1],
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn SetFileInformationByHandle(
+                file: *mut c_void,
+                class: u32,
+                information: *const c_void,
+                size: u32,
+            ) -> i32;
+        }
+        let mut name: Vec<u16> = destination.as_os_str().encode_wide().collect();
+        // FILE_RENAME_INFO consumes an NT object-manager name, whereas
+        // canonicalize returns the Win32 verbatim-path spelling.
+        if name.starts_with(&[92, 92, 63, 92]) {
+            name[1] = 63; // \\?\ -> \??\, retaining long-path support.
+        }
+        let offset = std::mem::offset_of!(RenameInfo, name);
+        let bytes = offset
+            .checked_add(
+                name.len()
+                    .checked_mul(2)
+                    .ok_or_else(|| std::io::Error::other("Tag destination too long"))?,
+            )
+            .ok_or_else(|| std::io::Error::other("Tag destination too long"))?;
+        let mut aligned = vec![0usize; bytes.div_ceil(std::mem::size_of::<usize>())];
+        let information = aligned.as_mut_ptr().cast::<RenameInfo>();
+        // The aligned buffer contains the header plus the full counted UTF-16 name.
+        unsafe {
+            (*information).flags = 3; // REPLACE_IF_EXISTS | POSIX_SEMANTICS
+            (*information).root = std::ptr::null_mut();
+            (*information).length = u32::try_from(name.len() * 2)
+                .map_err(|_| std::io::Error::other("Tag destination too long"))?;
+            std::ptr::copy_nonoverlapping(
+                name.as_ptr(),
+                aligned.as_mut_ptr().cast::<u8>().add(offset).cast::<u16>(),
+                name.len(),
+            );
+        }
+        // DELETE access is required for rename. Its lifetime ends before callers
+        // reopen the result, including readers that do not themselves share delete.
+        let rename_error = {
+            let handle = std::fs::OpenOptions::new()
+                .access_mode(0x0001_0000 | 0x80)
+                .share_mode(7)
+                .open(temporary.path())?;
+            let result = unsafe {
+                SetFileInformationByHandle(
+                    handle.as_raw_handle(),
+                    22,
+                    information.cast(),
+                    u32::try_from(bytes)
+                        .map_err(|_| std::io::Error::other("Tag destination too long"))?,
+                )
+            };
+            // CloseHandle must not overwrite the rename diagnostic.
+            (result == 0).then(std::io::Error::last_os_error)
+        };
+        if let Some(error) = rename_error {
+            return Err(error);
+        }
+        // The temporary name no longer exists. Its destructor only cleans that
+        // old name; the newly published destination remains owned by the user.
+        drop(temporary);
+        Ok(())
+    }
+}
+
+pub(super) fn write_tags(request: &Request) -> Result<serde_json::Value> {
     write_transaction(request, |_| Ok(()))
 }
 
@@ -163,9 +329,8 @@ fn write_transaction_inner(
         temporary.as_file().set_permissions(before.permissions())?;
         let size = temporary.as_file().metadata()?.len();
         drop(source);
-        if let Err(error) = temporary.persist(&path) {
-            return Err(error.error.into());
-        }
+        persist_original(temporary, &path)
+            .map_err(|error| format!("Atomic tag replacement failed: {error}"))?;
         Ok(serde_json::json!({"size":size,"source_size":before.len(),"verification":verification}))
     };
     // Preparation may be long. Only the final replacement holds the policy lock.
@@ -194,6 +359,7 @@ pub(super) fn write_task_tags(
 }
 
 fn write_lofty(path: &Path, request: &Request, pic: Option<Picture>) -> Result<()> {
+    let expected_cover = pic.as_ref().map(|picture| picture.data().to_vec());
     let mut file = Probe::open(path)?
         .guess_file_type()?
         .options(ParseOptions::new().read_properties(false))
@@ -212,7 +378,9 @@ fn write_lofty(path: &Path, request: &Request, pic: Option<Picture>) -> Result<(
         (ItemKey::TrackTitle, &request.title),
         (ItemKey::TrackArtist, &request.artist),
     ] {
-        tag.insert_text(key, value.clone());
+        if !request.preserve_identity {
+            tag.insert_text(key, value.clone());
+        }
     }
     if let Some(value) = &request.album {
         tag.insert_text(ItemKey::AlbumTitle, value.clone());
@@ -239,8 +407,14 @@ fn write_lofty(path: &Path, request: &Request, pic: Option<Picture>) -> Result<(
         .read()?;
     let tag = readback.primary_tag().ok_or("Tag readback missing")?;
     for (key, expected) in [
-        (ItemKey::TrackTitle, Some(&request.title)),
-        (ItemKey::TrackArtist, Some(&request.artist)),
+        (
+            ItemKey::TrackTitle,
+            (!request.preserve_identity).then_some(&request.title),
+        ),
+        (
+            ItemKey::TrackArtist,
+            (!request.preserve_identity).then_some(&request.artist),
+        ),
         (ItemKey::AlbumTitle, request.album.as_ref()),
         (ItemKey::AlbumArtist, request.album_artist.as_ref()),
     ] {
@@ -256,8 +430,12 @@ fn write_lofty(path: &Path, request: &Request, pic: Option<Picture>) -> Result<(
     {
         return Err("Lyrics readback mismatch".into());
     }
-    if request.cover_base64.is_some() && tag.pictures().is_empty() {
-        return Err("Cover readback missing".into());
+    if expected_cover.as_ref().is_some_and(|expected| {
+        !tag.pictures()
+            .iter()
+            .any(|picture| picture.data() == expected)
+    }) {
+        return Err("Cover readback mismatch".into());
     }
     Ok(())
 }
@@ -289,6 +467,183 @@ mod tests {
     use super::*;
     use std::ffi::CString;
 
+    fn audio_bytes(bytes: &[u8], flac: bool) -> &[u8] {
+        if flac {
+            let mut offset = 4;
+            loop {
+                let last = bytes[offset] & 128 != 0;
+                let size = u32::from_be_bytes([
+                    0,
+                    bytes[offset + 1],
+                    bytes[offset + 2],
+                    bytes[offset + 3],
+                ]) as usize;
+                offset += 4 + size;
+                if last {
+                    return &bytes[offset..];
+                }
+            }
+        }
+        if bytes.get(4..8) == Some(b"ftyp") {
+            let mut offset = 0;
+            while offset + 8 <= bytes.len() {
+                let length =
+                    u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
+                assert!(length >= 8);
+                if &bytes[offset + 4..offset + 8] == b"mdat" {
+                    return &bytes[offset + 8..offset + length];
+                }
+                offset += length;
+            }
+            panic!("Missing mdat");
+        }
+        let offset = if bytes.starts_with(b"ID3") {
+            10 + bytes[6..10]
+                .iter()
+                .fold(0usize, |v, b| (v << 7) | *b as usize)
+        } else {
+            0
+        };
+        let end = if bytes.len() >= 128 && &bytes[bytes.len() - 128..bytes.len() - 125] == b"TAG" {
+            bytes.len() - 128
+        } else {
+            bytes.len()
+        };
+        &bytes[offset..end]
+    }
+
+    #[test]
+    fn authorized_descriptor_preserves_audio_and_unrelated_tags() {
+        for (name, bytes) in [
+            (
+                "tone.flac",
+                include_bytes!("../tests/tag_fixtures/tone.flac").as_slice(),
+            ),
+            (
+                "tone.mp3",
+                include_bytes!("../tests/tag_fixtures/tone.mp3").as_slice(),
+            ),
+            (
+                "tone.m4a",
+                include_bytes!("../../baka-proxy/tests/fixtures/alac/tone-aac.m4a").as_slice(),
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let request: Request = serde_json::from_value(serde_json::json!({"path":path,"title":"Keep title","artist":"Keep artist","album":"Keep album"})).unwrap();
+            write_tags(&request).unwrap();
+            let before = std::fs::read(&path).unwrap();
+            let mut file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&path)
+                .unwrap();
+            let request = media_request(
+                String::new(),
+                Some("[00:01.000]New lyrics".into()),
+                Some(
+                    base64::engine::general_purpose::STANDARD
+                        .encode(include_bytes!("../tests/tag_fixtures/cover.png")),
+                ),
+            );
+            write_bound_media(&mut file, &request).unwrap();
+            let after = std::fs::read(&path).unwrap();
+            assert_eq!(
+                audio_bytes(&before, name.ends_with("flac")),
+                audio_bytes(&after, name.ends_with("flac"))
+            );
+            let tagged = Probe::open(&path).unwrap().read().unwrap();
+            let tag = tagged.primary_tag().unwrap();
+            assert_eq!(tag.get_string(ItemKey::TrackTitle), Some("Keep title"));
+            assert_eq!(tag.get_string(ItemKey::TrackArtist), Some("Keep artist"));
+            assert_eq!(tag.get_string(ItemKey::AlbumTitle), Some("Keep album"));
+            assert_eq!(
+                tag.pictures()[0].data(),
+                include_bytes!("../tests/tag_fixtures/cover.png")
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reader_denying_delete_keeps_original_and_cleans_prepared_tags() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tone.mp3");
+        let bytes = include_bytes!("../tests/tag_fixtures/tone.mp3");
+        std::fs::write(&path, bytes).unwrap();
+        let _held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .open(&path)
+            .unwrap();
+        let error = write_tags(&media_request(
+            path.to_str().unwrap().into(),
+            Some("[00:01.000]New".into()),
+            None,
+        ))
+        .unwrap_err();
+        assert!(error.to_string().contains("Atomic tag replacement failed"));
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn held_original_reader_retains_bytes_across_atomic_tag_replacement() {
+        for (name, bytes) in [
+            (
+                "tone.flac",
+                include_bytes!("../tests/tag_fixtures/tone.flac").as_slice(),
+            ),
+            (
+                "tone.mp3",
+                include_bytes!("../tests/tag_fixtures/tone.mp3").as_slice(),
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let mut held = File::open(&path).unwrap();
+            let lyrics = "[00:01.000]New lyrics";
+            write_tags(&media_request(
+                path.to_str().unwrap().into(),
+                Some(lyrics.into()),
+                None,
+            ))
+            .unwrap();
+            let mut original = Vec::new();
+            held.rewind().unwrap();
+            held.read_to_end(&mut original).unwrap();
+            assert_eq!(original, bytes);
+            let cover = base64::engine::general_purpose::STANDARD
+                .encode(include_bytes!("../tests/tag_fixtures/cover.png"));
+            write_tags(&media_request(
+                path.to_str().unwrap().into(),
+                None,
+                Some(cover),
+            ))
+            .unwrap();
+            original.clear();
+            held.rewind().unwrap();
+            held.read_to_end(&mut original).unwrap();
+            assert_eq!(original, bytes);
+            let tagged = Probe::open(&path).unwrap().read().unwrap();
+            let tag = tagged.primary_tag().unwrap();
+            let key = if name.ends_with("mp3") {
+                ItemKey::UnsyncLyrics
+            } else {
+                ItemKey::Lyrics
+            };
+            assert_eq!(tag.get_string(key), Some(lyrics));
+            assert_eq!(
+                tag.pictures()[0].data(),
+                include_bytes!("../tests/tag_fixtures/cover.png")
+            );
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+    }
+
     #[test]
     fn real_flac_and_mp3_roundtrip_with_cover_and_lyrics() {
         let dir = tempfile::tempdir().unwrap();
@@ -306,6 +661,7 @@ mod tests {
             std::fs::write(&path, input).unwrap();
             let request = Request {
                 path: path.to_str().unwrap().into(),
+                preserve_identity: false,
                 title: "中文标题".into(),
                 artist: "A / B".into(),
                 album: Some("Album".into()),
@@ -420,6 +776,7 @@ mod tests {
         let result = write_transaction(
             &Request {
                 path: path.to_str().unwrap().into(),
+                preserve_identity: false,
                 title: "new".into(),
                 ..Default::default()
             },
