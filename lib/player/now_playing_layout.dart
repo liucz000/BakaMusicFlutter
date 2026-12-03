@@ -170,7 +170,11 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
     ],
   );
 
-  Widget _immersivePortrait(BoxConstraints bounds, bool compact) {
+  Widget _immersivePortrait(
+    BoxConstraints bounds,
+    bool compact,
+    PageController pages,
+  ) {
     final inset = bounds.maxWidth < 360 ? 16.0 : 28.0;
     final metadata = Column(
       mainAxisSize: MainAxisSize.min,
@@ -197,7 +201,22 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
     return Stack(
       children: [
         Positioned.fill(
-          child: KeyedSubtree(key: _coverKey, child: widget.immersiveCover!),
+          child: AnimatedBuilder(
+            animation: pages,
+            child: KeyedSubtree(key: _coverKey, child: widget.immersiveCover!),
+            builder: (context, child) {
+              final page =
+                  pages.hasClients && pages.position.hasContentDimensions
+                  ? pages.page ?? pages.initialPage.toDouble()
+                  : pages.initialPage.toDouble();
+              return Opacity(
+                opacity: AdaptiveLayout.from(MediaQuery.of(context)).isLandscape
+                    ? 1
+                    : 1 - page.clamp(0.0, 1.0),
+                child: child,
+              );
+            },
+          ),
         ),
         if (compact)
           Positioned.fill(
@@ -528,19 +547,20 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
           showLyrics: widget.showLyrics,
           onPageChanged: widget.onPageChanged,
           onLyricsVisibilityChanged: widget.onLyricsVisibilityChanged,
-          cover:
-              (widget.immersiveCover == null
-                  ? null
-                  : _immersivePortrait(bounds, needsScroll)) ??
-              LayoutBuilder(
-                builder: (_, area) => Center(
-                  child: widget.coverBuilder(
-                    math
-                        .min(area.maxWidth, area.maxHeight - 24)
-                        .clamp(48.0, 440.0),
+          coverBuilder: widget.immersiveCover == null
+              ? null
+              : (pages) => _immersivePortrait(bounds, needsScroll, pages),
+          cover: widget.immersiveCover != null
+              ? null
+              : LayoutBuilder(
+                  builder: (_, area) => Center(
+                    child: widget.coverBuilder(
+                      math
+                          .min(area.maxWidth, area.maxHeight - 24)
+                          .clamp(48.0, 440.0),
+                    ),
                   ),
                 ),
-              ),
           lyrics: widget.immersiveCover == null
               ? lyrics
               : Column(
@@ -662,15 +682,17 @@ class _CoverLyricPager extends StatefulWidget {
   const _CoverLyricPager({
     super.key,
     required this.showLyrics,
-    required this.cover,
+    this.cover,
+    this.coverBuilder,
     required this.lyrics,
     this.onPageChanged,
     this.onLyricsVisibilityChanged,
     this.axis = Axis.horizontal,
-  });
+  }) : assert(cover != null || coverBuilder != null);
   final Axis axis;
   final bool showLyrics;
-  final Widget cover;
+  final Widget? cover;
+  final Widget Function(PageController pages)? coverBuilder;
   final Widget lyrics;
   final ValueChanged<bool>? onPageChanged;
   final ValueChanged<bool>? onLyricsVisibilityChanged;
@@ -780,7 +802,9 @@ class _CoverLyricPagerState extends State<_CoverLyricPager> {
         }
       },
       children: [
-        _RetainedPage(child: widget.cover),
+        _RetainedPage(
+          child: widget.coverBuilder?.call(controller) ?? widget.cover!,
+        ),
         _RetainedPage(
           child: TickerMode(enabled: _lyricsVisible, child: widget.lyrics),
         ),

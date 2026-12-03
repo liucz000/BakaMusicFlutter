@@ -1,0 +1,12 @@
+{
+  "domain": "frontend",
+  "risk": "medium",
+  "title": "沉浸模式竖屏封面与歌词切换淡入淡出",
+  "createdAt": "2026-12-03T07:58:52.819854Z",
+  "complexity": "M",
+  "branch": "main",
+  "nextAction": "Archived; device visual comparison pending",
+  "status": "completed",
+  "id": "immersive-cover-page-fade",
+  "currentPhase": "completed"
+}
