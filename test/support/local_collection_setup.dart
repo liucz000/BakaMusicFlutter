@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:baka_music/data/db/library_db.dart';
+import 'package:baka_music/widgets/baka_pull_to_refresh.dart';
 import 'package:baka_music/services/library_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:baka_music/l10n/strings.dart';
@@ -82,9 +83,11 @@ Future<void> refreshCollection(WidgetTester tester) async {
   final state = tester.state<ScrollableState>(find.byType(Scrollable).first);
   state.position.jumpTo(0);
   await tester.pumpAndSettle();
-  tester
-      .state<RefreshIndicatorState>(find.byType(RefreshIndicator).first)
-      .show();
+  final refresh = find.byType(BakaPullToRefresh).first;
+  final scrollable = find
+      .descendant(of: refresh, matching: find.byType(Scrollable))
+      .first;
+  await tester.drag(scrollable, const Offset(0, 400));
   await tester.pumpAndSettle();
 }
 

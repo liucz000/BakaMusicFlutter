@@ -1,3 +1,4 @@
+import '../../widgets/baka_pull_to_refresh.dart';
 import '../../widgets/alphabetic_rail.dart';
 import '../../widgets/track_actions.dart';
 import '../collections/collection_page.dart';
@@ -1022,7 +1023,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
             preferPosition: AutoScrollPosition.begin,
           );
         },
-        child: RefreshIndicator(
+        child: BakaPullToRefresh(
           onRefresh: _refresh,
           child: ListView.builder(
             physics: const AlwaysScrollableScrollPhysics(),

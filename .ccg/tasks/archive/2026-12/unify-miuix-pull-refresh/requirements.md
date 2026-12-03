@@ -1,0 +1,2 @@
+# Requirements
+Unify only existing local pull-to-refresh surfaces with the online home Miuix presentation through one shared widget. Keep discovery browse and comments MD3 refresh unchanged. Extract online home presentation into the shared component without changing its appearance. Preserve callbacks, cache policies, scroll state, pagination and source synchronization. Local browsing refresh is part of the existing P0 music browsing journey; no new product scope. Preserve unrelated pending edits. External Claude is disabled.

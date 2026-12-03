@@ -1,3 +1,5 @@
+import 'package:baka_music/widgets/baka_pull_to_refresh.dart';
+
 import 'support/local_collection_setup.dart'
     show reachCollectionEnd, resetCollectionScroll;
 
@@ -415,6 +417,71 @@ Widget host(
 
 void main() {
   testWidgets(
+    'short local song list refreshes by drag below workspace header',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final library = Library();
+      final pending = Completer<void>();
+      var refreshes = 0;
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            home: LocalWorkspaceShell(
+              miniPlayer: const SizedBox.shrink(),
+              hasPlayer: false,
+              pageBuilder: (context, index, _) => WorkspacePageScaffold(
+                title: 'Music',
+                subtitle: 'Browse songs',
+                content: (padding) => AdaptivePageBody(
+                  padding: padding,
+                  builder: (_, insets) => Padding(
+                    padding: insets.copyWith(bottom: 0),
+                    child: LocalTrackList(
+                      library: library,
+                      source: 'other',
+                      onPlay: (_) async {},
+                      onRefresh: () async {
+                        refreshes++;
+                        await pending.future;
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final refresh = find.byType(BakaPullToRefresh);
+      final list = find.descendant(
+        of: refresh,
+        matching: find.byType(ListView),
+      );
+      expect(
+        tester.getRect(refresh).top,
+        greaterThanOrEqualTo(
+          tester.getRect(find.byType(WorkspaceTopAppBar)).bottom,
+        ),
+      );
+      final before = tester.element(find.byType(MusicTrackTile));
+      await tester.drag(list, const Offset(0, 400));
+      for (var frame = 0; frame < 30 && refreshes == 0; frame++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(refreshes, 1);
+      expect(tester.element(find.byType(MusicTrackTile)), same(before));
+      pending.complete();
+      await tester.pump(const Duration(milliseconds: 1200));
+      await tester.pumpAndSettle();
+      expect(library.requests, [('other', null, 50), ('other', null, 50)]);
+      expect(tester.element(find.byType(MusicTrackTile)), same(before));
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
     'music play all snapshots the full result and requires queue confirmation',
     (tester) async {
       final library = Library();
@@ -495,7 +562,7 @@ void main() {
       final before = tester.element(find.byType(MusicTrackTile).first);
       library.indexPending = Completer<Map<String, dynamic>>();
       final refreshing = tester
-          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .widget<BakaPullToRefresh>(find.byType(BakaPullToRefresh))
           .onRefresh();
       await tester.pump(const Duration(milliseconds: 1100));
       expect(tester.element(find.byType(MusicTrackTile).first), same(before));
@@ -520,8 +587,8 @@ void main() {
     expect(rows, findsWidgets);
     final before = tester.element(rows.first);
     library.pending = Completer<List<LocalMetadataEntry>>();
-    final indicator = tester.widget<RefreshIndicator>(
-      find.byType(RefreshIndicator),
+    final indicator = tester.widget<BakaPullToRefresh>(
+      find.byType(BakaPullToRefresh),
     );
     final refreshing = indicator.onRefresh();
     await tester.pump(const Duration(milliseconds: 1100));
@@ -827,7 +894,7 @@ void main() {
     expect(find.textContaining('需要重新授予文件访问权限'), findsOneWidget);
     await resetCollectionScroll(tester);
     final refreshing = tester
-        .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+        .widget<BakaPullToRefresh>(find.byType(BakaPullToRefresh))
         .onRefresh();
     await tester.pump(const Duration(milliseconds: 1100));
     await tester.pumpAndSettle();
@@ -1185,7 +1252,7 @@ void main() {
       );
       await resetCollectionScroll(tester);
       final refreshing = tester
-          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .widget<BakaPullToRefresh>(find.byType(BakaPullToRefresh))
           .onRefresh();
       await tester.pump(const Duration(milliseconds: 1100));
       await tester.pumpAndSettle();

@@ -1,3 +1,5 @@
+import 'package:baka_music/widgets/baka_pull_to_refresh.dart';
+
 import 'support/local_collection_setup.dart';
 import 'support/local_favorite_action.dart';
 
@@ -235,7 +237,7 @@ void main() {
       await tester.pumpAndSettle();
       first.artistPending = Completer<List<LocalArtist>>();
       tester
-          .widget<RefreshIndicator>(find.byType(RefreshIndicator).first)
+          .widget<BakaPullToRefresh>(find.byType(BakaPullToRefresh).first)
           .onRefresh();
       await tester.pump(const Duration(seconds: 1));
       expect(first.cursors.last, isNull);
@@ -254,7 +256,7 @@ void main() {
       expect(find.text('下一页'), findsNothing);
       first.artistPending = Completer<List<LocalArtist>>();
       tester
-          .widget<RefreshIndicator>(find.byType(RefreshIndicator).first)
+          .widget<BakaPullToRefresh>(find.byType(BakaPullToRefresh).first)
           .onRefresh();
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpWidget(host(second, 'two'));

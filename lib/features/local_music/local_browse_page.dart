@@ -1,3 +1,5 @@
+import '../../widgets/baka_pull_to_refresh.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -152,7 +154,8 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
 
   Widget _buildPage(BuildContext context) {
     final theme = MiuixTheme.of(context);
-    Widget content(EdgeInsets insets) => RefreshIndicator(
+    Widget content(EdgeInsets insets) => BakaPullToRefresh(
+      contentPadding: insets,
       onRefresh: _refresh,
       child: AlphabeticListView<LocalCollectionSummary>(
         items: _items,

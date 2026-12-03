@@ -1,3 +1,5 @@
+import 'package:baka_music/widgets/baka_pull_to_refresh.dart';
+
 import 'dart:async';
 
 import 'package:baka_music/features/collections/collection_page.dart';
@@ -177,7 +179,7 @@ void main() {
     final pending = Completer<List<LocalCollectionSummary>>();
     second.pending = pending;
     final refreshing = tester
-        .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+        .widget<BakaPullToRefresh>(find.byType(BakaPullToRefresh))
         .onRefresh();
     await tester.pump(const Duration(milliseconds: 1100));
     await tester.pumpWidget(const SizedBox());

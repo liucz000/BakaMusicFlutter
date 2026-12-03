@@ -569,3 +569,11 @@ Embedded lyrics default to ELRC. Share the saved format/content/timing preferenc
 The optional complex-only strategy classifies selected repaired content in Rust, not the source extension: vocal roles, independent overlapping vocal rows, selected ruby/word readings and word clocks that ELRC cannot represent require TTML. Ordinary translation/romanization shares its vocal interval and must not count as a second singer. TTML retains explicit secondary roles, independent word clocks and vocal agents; ELRC simplification cannot promise equivalent semantic re-import. Keep the external LRC output independent.
 
 A matching generated companion may yield to embedded structure after recognized metadata headers are removed; edited text/timestamps stay authoritative. Apply word-mode flags per vocal/secondary track rather than document-wide, and never infer word timing from a synthesized paragraph-clock token. Validate both serialized formats against the same byte/parser bounds used for local reads. Windows directory tagging prefers ordinary atomic replacement, retaining POSIX replacement for held original readers; verify publication as well as preparation.
+
+## Shared Miuix pull-to-refresh
+
+Miuix browsing pages reuse BakaPullToRefresh for translated feedback and pending
+operation lifetime; retain page-owned callbacks and original scroll controllers.
+Keep short/empty children always scrollable. Pass only insets still owned by the
+scroll content: physically consumed shell/header padding must not be added twice.
+Discovery browse and comments retain their Material refresh presentation.

@@ -12,6 +12,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../widgets/baka_menu.dart';
+import '../../widgets/baka_pull_to_refresh.dart';
 
 import '../../rust/bridge.dart';
 import '../../plugins/plugin_display_name.dart';
@@ -624,12 +625,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final artworkSize = compact ? 112.0 : ((width - 28) / 3).clamp(72.0, 164.0);
     final titleGap = compact ? 8.0 : 10.0;
     _resizeCarousel(artworkSize + 14);
-    return MiuixPullToRefresh(
+    return BakaPullToRefresh(
       isRefreshing: _loading,
-      onRefresh: () => unawaited(_load(cachePolicy: CachePolicy.refresh)),
+      onRefresh: () => _load(cachePolicy: CachePolicy.refresh),
       // The shell already owns app-bar scrolling; only share its content inset.
       contentPadding: widget.padding,
-      refreshTexts: [tr('下拉刷新'), tr('松开刷新'), tr('正在刷新'), tr('刷新结束')],
       child: ListView(
         key: const PageStorageKey('discovery-home'),
         physics: const AlwaysScrollableScrollPhysics(),

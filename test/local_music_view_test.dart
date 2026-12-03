@@ -192,13 +192,25 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.drag(find.byType(ListView).first, const Offset(0, 500));
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
+      for (var frame = 0; frame < 30 && refreshes == 0; frame++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
       expect(refreshes, 1);
-      expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+      expect(
+        tester
+            .widget<MiuixPullToRefresh>(find.byType(MiuixPullToRefresh))
+            .isRefreshing,
+        isTrue,
+      );
+      expect(session.library.allQueries, [null]);
       release.complete();
       await tester.pumpAndSettle();
-      expect(find.byType(RefreshProgressIndicator), findsNothing);
+      expect(
+        tester
+            .widget<MiuixPullToRefresh>(find.byType(MiuixPullToRefresh))
+            .isRefreshing,
+        isFalse,
+      );
       expect(find.byIcon(Icons.refresh_rounded), findsNothing);
       await tester.enterText(
         find.byKey(const ValueKey('local-library-search')),

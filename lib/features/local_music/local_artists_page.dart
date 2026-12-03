@@ -1,3 +1,4 @@
+import '../../widgets/baka_pull_to_refresh.dart';
 import '../../widgets/alphabetic_list_view.dart';
 import 'local_collection_artwork.dart';
 
@@ -121,7 +122,8 @@ class _LocalArtistsPageState extends State<LocalArtistsPage> {
     ),
     content: (padding) => AdaptivePageBody(
       padding: padding,
-      builder: (context, insets) => RefreshIndicator(
+      builder: (context, insets) => BakaPullToRefresh(
+        contentPadding: insets,
         onRefresh: _load,
         child: AlphabeticListView<LocalArtist>(
           items: _artists,

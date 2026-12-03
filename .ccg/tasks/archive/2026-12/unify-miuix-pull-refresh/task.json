@@ -1,0 +1,12 @@
+{
+  "risk": "medium",
+  "createdAt": "2026-12-03T13:35:47.4425339Z",
+  "complexity": "L",
+  "domain": "frontend",
+  "title": "统一所有下拉刷新为在线首页 Miuix 样式",
+  "id": "unify-miuix-pull-refresh",
+  "status": "completed",
+  "currentPhase": "completed",
+  "nextAction": "Archived with implementation and validation",
+  "branch": "main"
+}
