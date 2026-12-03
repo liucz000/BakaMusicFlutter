@@ -20,6 +20,15 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
+    const font = String.fromEnvironment('player.qaFont');
+    if (font.isNotEmpty) {
+      for (final family in ['Roboto', 'sans-serif', 'Segoe UI']) {
+        await (FontLoader(family)..addFont(
+              File(font).readAsBytes().then(ByteData.sublistView),
+            ))
+            .load();
+      }
+    }
     SharedPreferences.setMockInitialValues({});
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
@@ -48,16 +57,26 @@ void main() {
     });
   });
 
-  for (final (width, compact) in [
-    (280.0, false),
-    (360.0, false),
-    (280.0, true),
-    (360.0, true),
+  for (final (width, compact, scale) in [
+    (280.0, false, 1.0),
+    (360.0, false, 1.0),
+    (280.0, true, 1.0),
+    (360.0, true, 1.0),
+    (280.0, false, 1.1),
+    (360.0, false, 1.1),
+    (280.0, true, 1.1),
+    (360.0, true, 1.1),
+    (280.0, false, 1.5),
+    (360.0, false, 1.5),
+    (280.0, true, 1.5),
+    (360.0, true, 1.5),
+    (360.0, false, 2.0),
+    (360.0, true, 2.0),
   ]) {
     for (final dark in [false, true]) {
       testWidgets(
         'real player retains progress and centered cover through morph '
-        'width=$width dark=$dark compact=$compact',
+        'width=$width dark=$dark compact=$compact scale=$scale',
         (tester) async {
           final controller = ScrollNavigationController();
           addTearDown(controller.dispose);
@@ -65,6 +84,13 @@ void main() {
             MiuixTheme(
               data: dark ? MiuixThemeData.dark() : MiuixThemeData.light(),
               child: MaterialApp(
+                theme: ThemeData(platform: TargetPlatform.android),
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: TextScaler.linear(scale),
+                  ),
+                  child: child!,
+                ),
                 home: Scaffold(
                   body: Align(
                     alignment: Alignment.bottomCenter,
@@ -120,6 +146,11 @@ void main() {
             tester.getSize(find.byType(PlaybackProgress)).width,
             greaterThan(0),
           );
+          final progress = tester.getRect(find.byType(PlaybackProgress));
+          expect(progress.top, greaterThanOrEqualTo(capsule.top));
+          expect(progress.bottom, lessThanOrEqualTo(capsule.bottom));
+          expect(cover.top, greaterThanOrEqualTo(capsule.top));
+          expect(cover.bottom, lessThanOrEqualTo(capsule.bottom));
           controller.reveal();
           await tester.pump();
           final enteringWidth = progressWidth();

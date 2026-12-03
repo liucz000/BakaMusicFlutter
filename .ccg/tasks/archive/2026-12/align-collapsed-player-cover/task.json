@@ -1,0 +1,12 @@
+{
+  "id": "align-collapsed-player-cover",
+  "title": "Fix collapsed player cover displaced by scaled font metrics",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived with the atomic fix commit",
+  "createdAt": "2026-12-03T05:54:38.0358013Z",
+  "branch": "main"
+}

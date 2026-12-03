@@ -1,0 +1,1 @@
+Keep collapsed artwork centered in the fixed 64dp capsule with device fonts and system text scaling. Preserve expanded appearance, title ellipsis, progress, controls and dock transitions. Do not use a fixed artwork offset. External Claude analysis/review is disabled by the machine override; use local review.

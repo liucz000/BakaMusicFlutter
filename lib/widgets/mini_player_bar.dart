@@ -65,39 +65,38 @@ class MiniPlayerBar extends StatelessWidget {
                         context,
                         localWorkspace: localWorkspace,
                       ),
-                child: Column(
-                  mainAxisSize: collapse > 0
-                      ? MainAxisSize.max
-                      : MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        collapse > 0 ? (compact ? 12 : 8) : 10,
-                        compact ? 4 : 7,
-                        6,
-                        compact ? 4 : 7,
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: PlayerTrackSwipeContent(
-                              offset: offset,
-                              child: MiniPlayerTrackTransition(
-                                contentKey: current == null
-                                    ? null
-                                    : (current.providerId, current.id),
-                                animate: !swipeTransition,
-                                child: Row(
-                                  children: [
-                                    TrackArtwork(
-                                      url: current?.artwork,
-                                      size: compact ? 40 : 48,
-                                      radius: compact ? 14 : 24,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
+                child: Align(
+                  heightFactor: collapse > 0 ? null : 1,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      collapse > 0 ? (compact ? 12 : 8) : 10,
+                      compact ? 4 : 7,
+                      6,
+                      compact ? 4 : 7,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: PlayerTrackSwipeContent(
+                            offset: offset,
+                            child: MiniPlayerTrackTransition(
+                              contentKey: current == null
+                                  ? null
+                                  : (current.providerId, current.id),
+                              animate: !swipeTransition,
+                              child: Row(
+                                children: [
+                                  TrackArtwork(
+                                    url: current?.artwork,
+                                    size: compact ? 40 : 48,
+                                    radius: compact ? 14 : 24,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: _MiniPlayerMetadataFit(
+                                      collapsed: collapse > 0,
                                       child: Column(
+                                        mainAxisSize: MainAxisSize.min,
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
@@ -136,70 +135,91 @@ class MiniPlayerBar extends StatelessWidget {
                                         ],
                                       ),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                          StreamBuilder<bool>(
-                            stream: player.playingStream,
-                            initialData: player.isPlaying,
-                            builder: (_, snapshot) => IconButton(
-                              tooltip: snapshot.data == true
-                                  ? tr("暂停")
-                                  : tr("播放"),
-                              onPressed: current == null
-                                  ? null
-                                  : player.togglePlayPause,
-                              icon: Icon(
-                                snapshot.data == true
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                size: 30,
-                              ),
+                        ),
+                        StreamBuilder<bool>(
+                          stream: player.playingStream,
+                          initialData: player.isPlaying,
+                          builder: (_, snapshot) => IconButton(
+                            tooltip: snapshot.data == true
+                                ? tr("暂停")
+                                : tr("播放"),
+                            onPressed: current == null
+                                ? null
+                                : player.togglePlayPause,
+                            icon: Icon(
+                              snapshot.data == true
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              size: 30,
                             ),
                           ),
-                          if (compact)
-                            IconButton(
-                              tooltip: tr('下一首'),
-                              onPressed: current == null ? null : player.next,
-                              icon: const Icon(Icons.skip_next_rounded),
-                            ),
-                          ClipRect(
-                            child: Align(
-                              widthFactor: 1 - collapse,
-                              child: IgnorePointer(
-                                ignoring: collapse > 0,
-                                child: ExcludeSemantics(
-                                  excluding: collapse > 0,
-                                  child: IconButton(
-                                    tooltip: tr("播放队列"),
-                                    icon: const Icon(Icons.queue_music_rounded),
-                                    onPressed: () => openPlayerQueue(
-                                      context,
-                                      localWorkspace: localWorkspace,
-                                      initialWorkspace:
-                                          player.workspaceQueues &&
-                                              current == null
-                                          ? (localWorkspace
-                                                ? WorkspaceMode.local
-                                                : WorkspaceMode.online)
-                                          : null,
-                                    ),
+                        ),
+                        if (compact)
+                          IconButton(
+                            tooltip: tr('下一首'),
+                            onPressed: current == null ? null : player.next,
+                            icon: const Icon(Icons.skip_next_rounded),
+                          ),
+                        ClipRect(
+                          child: Align(
+                            widthFactor: 1 - collapse,
+                            child: IgnorePointer(
+                              ignoring: collapse > 0,
+                              child: ExcludeSemantics(
+                                excluding: collapse > 0,
+                                child: IconButton(
+                                  tooltip: tr("播放队列"),
+                                  icon: const Icon(Icons.queue_music_rounded),
+                                  onPressed: () => openPlayerQueue(
+                                    context,
+                                    localWorkspace: localWorkspace,
+                                    initialWorkspace:
+                                        player.workspaceQueues &&
+                                            current == null
+                                        ? (localWorkspace
+                                              ? WorkspaceMode.local
+                                              : WorkspaceMode.online)
+                                        : null,
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+/// Keep the fixed collapsed frame independent of font metrics. A finite text
+/// width preserves ellipsis before fitting unusually tall system fonts.
+class _MiniPlayerMetadataFit extends StatelessWidget {
+  const _MiniPlayerMetadataFit({required this.collapsed, required this.child});
+
+  final bool collapsed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!collapsed) return child;
+    return LayoutBuilder(
+      builder: (context, constraints) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: SizedBox(width: constraints.maxWidth, child: child),
       ),
     );
   }

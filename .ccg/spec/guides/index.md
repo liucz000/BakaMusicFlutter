@@ -486,3 +486,10 @@ adapter cleanup, failed pause/load and abandoned queued loads. Pin the original,
 primary and fallback chain before publication; fail and clean up if capacity
 removed a candidate during construction. Compare decoded PCM and seek ranges
 with the online path, and keep host decoding proof separate from device output.
+
+## Collapsed player font metrics
+
+Fixed-height collapsed players must pass finite vertical constraints to their
+content. A centered Column still top-aligns overflowing children when remaining
+space becomes negative. Regress actual font metrics and system text scaling,
+not only the default test font; keep artwork centered independently of metadata.
