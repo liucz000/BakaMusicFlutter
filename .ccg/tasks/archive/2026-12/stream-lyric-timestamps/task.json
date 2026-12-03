@@ -1,0 +1,13 @@
+{
+  "id": "stream-lyric-timestamps",
+  "title": "Write lyric timestamps directly into output buffers",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "native-lyrics",
+  "currentPhase": "completed",
+  "nextAction": "Archived; direct timestamp writes verified on host",
+  "createdAt": "2026-12-03T10:58:22.2229932Z",
+  "branch": "main",
+  "implementationCommit": "338a237"
+}
