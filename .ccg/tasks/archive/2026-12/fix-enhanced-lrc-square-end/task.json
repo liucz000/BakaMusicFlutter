@@ -1,0 +1,12 @@
+{
+  "branch": "main",
+  "status": "completed",
+  "id": "fix-enhanced-lrc-square-end",
+  "createdAt": "2026-12-03T04:30:39.5829843Z",
+  "currentPhase": "completed",
+  "title": "Recognize embedded enhanced LRC with square-bracket end timestamps",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "native",
+  "nextAction": "Archived with native compatibility fix"
+}

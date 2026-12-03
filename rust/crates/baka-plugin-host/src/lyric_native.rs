@@ -3,8 +3,8 @@
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 pub mod export;
-pub mod lyricon;
 mod formats;
+pub mod lyricon;
 mod rules;
 mod secondary;
 mod speakers;
@@ -155,6 +155,20 @@ fn parse_basic(raw: &str) -> Result<Vec<Line>, String> {
                 out.push(l);
             }
         } else if STAMP.is_match(s) {
+            // SPL permits angle word starts with a square-bracket line end.
+            // Normalize only that terminal marker before square-word detection.
+            let enhanced_end = STAMP
+                .find_iter(s)
+                .last()
+                .filter(|end| end.end() == s.len() && ANGLE.is_match(&s[..end.start()]))
+                .map(|end| {
+                    format!(
+                        "{}<{}>",
+                        &s[..end.start()],
+                        &s[end.start() + 1..end.end() - 1]
+                    )
+                });
+            let s = enhanced_end.as_deref().unwrap_or(s);
             let stamps: Vec<_> = STAMP.captures_iter(s).collect();
             let body = &s[stamps.last().unwrap().get(0).unwrap().end()..];
             // Inline square-word syntax is distinct from repeated leading timestamps.
@@ -368,6 +382,38 @@ mod tests {
         let lines = parse_core("[00:01.00]<00:01.00>a<00:01.00>b<00:02.00>").unwrap();
         assert_eq!(lines[0].lrc, "ab");
         assert_eq!(lines[0].words[0].duration, 0.);
+    }
+    #[test]
+    fn enhanced_accepts_spl_square_end_without_collapsing_words() {
+        let body = "<00:23.088>甲<00:23.300>乙<00:23.728>丙<00:24.080>丁<00:24.400>戊<00:24.928>己<00:25.368>庚";
+        let square = format!("[00:23.088]{body}[00:25.751]");
+        let angle = format!("[00:23.088]{body}<00:25.751>");
+        let expected = parse(&angle, None, None, None).unwrap();
+        let actual = parse(&square, None, None, None).unwrap();
+        assert_eq!(actual, expected);
+        assert_eq!(actual[0].words.len(), 7);
+        assert_eq!(actual[0].lrc, "甲乙丙丁戊己庚");
+        assert_eq!(actual[0].words[0].start_time, 23.088);
+        assert_eq!(actual[0].words[0].end_time, 23.3);
+        assert_eq!(actual[0].words[6].end_time, 25.751);
+        for offset in ["[offset:500]\n", "[offset:-250]\n"] {
+            assert_eq!(
+                parse(&format!("{offset}{square}"), None, None, None).unwrap(),
+                parse(&format!("{offset}{angle}"), None, None, None).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn square_word_timing_and_repeated_line_timestamps_keep_their_meaning() {
+        let lines = parse_core("[00:01.00]甲[00:02.00]乙[00:03.00]").unwrap();
+        assert_eq!(lines[0].lrc, "甲乙");
+        assert_eq!(lines[0].words.len(), 2);
+        assert_eq!(lines[0].words[1].end_time, 3.);
+        let repeated = parse_core("[00:01.00][00:05.00]same line").unwrap();
+        assert_eq!(repeated.len(), 2);
+        assert_eq!((repeated[0].time, repeated[1].time), (1., 5.));
+        assert!(repeated.iter().all(|line| line.words.is_empty()));
     }
     #[test]
     fn rich_rules_stay_explicit() {

@@ -642,6 +642,31 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "read-only local media proof; set BAKA_EMBEDDED_LYRIC_SAMPLE"]
+    fn embedded_spl_local_sample_preserves_word_timing() {
+        let path = PathBuf::from(std::env::var_os("BAKA_EMBEDDED_LYRIC_SAMPLE").unwrap())
+            .canonicalize()
+            .unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let result = read(&path, path.parent().unwrap());
+        assert_eq!(result["source"], "embedded");
+        let lines = result["parsedLines"].as_array().unwrap();
+        assert_eq!(lines.len(), 29);
+        assert!(lines.iter().all(|line| {
+            line["hasWordTimeline"] == true
+                && line["words"]
+                    .as_array()
+                    .is_some_and(|words| words.len() > 1)
+                && !line["lrc"].as_str().unwrap().contains(['<', '>'])
+        }));
+        assert_eq!(lines[0]["words"].as_array().unwrap().len(), 7);
+        assert_eq!(lines[0]["words"][0]["startTime"], 23.088);
+        assert_eq!(lines[0]["words"][0]["endTime"], 23.3);
+        assert_eq!(lines[0]["words"][6]["endTime"], 25.751);
+        assert_eq!(std::fs::read(path).unwrap(), before);
+    }
+
+    #[test]
     fn embedded_enhanced_lrc_preserves_primary_roman_and_translation() {
         use lofty::{
             config::WriteOptions,
