@@ -100,6 +100,34 @@ mod tests {
     }
 
     #[test]
+    fn automatic_format_keeps_common_original_and_romanization_tracks_as_elrc() {
+        let line = json!({
+            "time":1,"endTime":4,"lrc":"AB","translation":"Translated",
+            "romanization":"aa bb","hasWordTimeline":true,
+            "hasRomanizationWordTimeline":true,
+            "words":[{"text":"A","startTime":1,"endTime":1.3,"romanWord":"aa"},
+                {"text":"B","startTime":1.5,"endTime":2.5,"romanWord":"bb"}],
+            "romanizationWords":[{"text":"aa ","startTime":1.1,"endTime":1.4},
+                {"text":"bb","startTime":1.7,"endTime":2.7}]
+        });
+        for romanization in [false, true] {
+            for original in [false, true] {
+                let output = export(&json!({
+                    "lines":[line],"raw":"",
+                    "options":{"format":"complexTtml","order":["original","romanization","translation"],
+                        "wordByWord":original,"romanizationWordByWord":romanization}
+                })).unwrap();
+                assert!(output.starts_with("[00:01.000]"));
+                let rows: Vec<_> = output.lines().collect();
+                assert_eq!(rows.len(), 3);
+                assert_eq!(rows[0].contains("<00:"), original);
+                assert_eq!(rows[1].contains("<00:"), romanization);
+                assert!(rows[2].contains("Translated"));
+            }
+        }
+    }
+
+    #[test]
     fn auto_format_routes_selected_parallel_vocals_to_ttml() {
         let output = export(&json!({
             "lines":[{"time":1,"endTime":4,"lrc":"Main"},{"time":2,"endTime":3,"lrc":"Other"}],
