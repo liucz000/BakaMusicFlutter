@@ -1,0 +1,12 @@
+{
+  "branch": "main",
+  "createdAt": "2026-12-03T09:33:05.8001224Z",
+  "risk": "medium",
+  "nextAction": "Product assessment delivered; implementation deferred after user redirection",
+  "complexity": "M",
+  "title": "Assess immersive player transition value and header compatibility",
+  "status": "completed",
+  "currentPhase": "completed",
+  "id": "fix-stationary-immersive-cover",
+  "domain": "frontend"
+}
