@@ -1466,9 +1466,52 @@ class PlayerService {
   /// Bind/unbind the explicitly opened local library. Queue URIs are resolved
   /// anew at playback; changing workspace does not touch the installed source.
   void setLocalMediaResolver(LocalMediaResolver? resolver) {
+    final changed = !identical(_resolver.localResolver, resolver);
     _resolver.localResolver = resolver;
     LibraryService.bindLocalLibrary(resolver?.library);
     RustBridge.instance.localLyricLoader = resolver?.resolveLyrics;
+    if (changed) unawaited(_restoreLocalArtwork());
+  }
+
+  // Restore presentation independently of audio admission. The library may be
+  // bound before or after the saved queue; never resolve/load a source here.
+  Future<void> _restoreLocalArtwork() async {
+    final track = currentTrack.value;
+    final resolver = _resolver.localResolver;
+    final assetId = track?.raw['assetId'];
+    if (track == null ||
+        !track.isLocal ||
+        resolver == null ||
+        assetId is! String ||
+        assetId.isEmpty ||
+        !_needsSelectedSource ||
+        _pendingPlaybackToken != null) {
+      return;
+    }
+    final token = _playToken;
+    bool isCurrent() =>
+        token == _playToken &&
+        identical(resolver, _resolver.localResolver) &&
+        identical(track, currentTrack.value) &&
+        _needsSelectedSource &&
+        _pendingPlaybackToken == null;
+    try {
+      final asset = await resolver.library.asset(assetId);
+      if (!isCurrent() ||
+          asset.id != assetId ||
+          asset.trackId != track.id ||
+          !asset.available) {
+        return;
+      }
+      final artwork = await resolver.library.resolveArtwork(assetId);
+      if (!isCurrent()) return;
+      currentTrack.value = Track.fromJson({
+        ...track.toPluginJson(),
+        'artwork': artwork,
+      }, providerId: track.providerId);
+    } catch (_) {
+      // Missing art or unavailable original files do not block silent restore.
+    }
   }
 
   // ---- 队列操作 ----
@@ -2367,6 +2410,7 @@ class PlayerService {
         _resumePositionMs = _queueResumePosition ?? Duration.zero;
         currentTrack.value = _queue.isEmpty ? null : _queue[_queueIndex];
         _publishQueue();
+        unawaited(_restoreLocalArtwork());
         _startupAutoplayPending =
             _queue.isNotEmpty &&
             RustBridge.instance.playbackQueue({
@@ -2398,6 +2442,7 @@ class PlayerService {
       shuffleNotifier.value = _shuffle;
       currentTrack.value = _queue.isEmpty ? null : _queue[_queueIndex];
       _publishQueue();
+      unawaited(_restoreLocalArtwork());
       restoredQueue = _queue.isNotEmpty;
     } catch (_) {
       // 坏档不阻塞启动。
@@ -2442,8 +2487,8 @@ class PlayerService {
   Stream<bool> get playingStream => _playingChanges.stream;
   // Keep stream identity stable across UI rebuilds. Read the resume override
   // for each event so restore/stop updates do not require a new subscription.
-  late final Stream<Duration> positionStream =
-      handler.player.positionStream.map((value) => _resumePositionMs ?? value);
+  late final Stream<Duration> positionStream = handler.player.positionStream
+      .map((value) => _resumePositionMs ?? value);
   Stream<Duration?> get durationStream => handler.player.durationStream;
   Duration get position => _resumePositionMs ?? handler.player.position;
   Duration? get duration => handler.player.duration;

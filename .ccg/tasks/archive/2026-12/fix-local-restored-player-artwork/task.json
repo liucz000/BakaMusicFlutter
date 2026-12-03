@@ -1,0 +1,12 @@
+{
+  "id": "fix-local-restored-player-artwork",
+  "createdAt": "2026-12-03T04:18:28.6490721Z",
+  "status": "completed",
+  "branch": "main",
+  "currentPhase": "completed",
+  "risk": "medium",
+  "domain": "frontend",
+  "nextAction": "Archive and commit verified fix",
+  "complexity": "M",
+  "title": "Restore local player cover without starting playback"
+}
