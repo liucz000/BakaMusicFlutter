@@ -9,6 +9,7 @@ import 'package:baka_music/ui/shell/scroll_navigation.dart';
 import 'package:baka_music/widgets/glass_dock.dart';
 import 'package:baka_music/widgets/mini_player_bar.dart';
 import 'package:baka_music/widgets/playback_progress.dart';
+import 'package:baka_music/widgets/track_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -47,10 +48,16 @@ void main() {
     });
   });
 
-  for (final width in [280.0, 360.0]) {
+  for (final (width, compact) in [
+    (280.0, false),
+    (360.0, false),
+    (280.0, true),
+    (360.0, true),
+  ]) {
     for (final dark in [false, true]) {
       testWidgets(
-        'real player retains progress through morph width=$width dark=$dark',
+        'real player retains progress and centered cover through morph '
+        'width=$width dark=$dark compact=$compact',
         (tester) async {
           final controller = ScrollNavigationController();
           addTearDown(controller.dispose);
@@ -72,7 +79,10 @@ void main() {
                           index: 0,
                           onSelected: (_) {},
                         ),
-                        player: const MiniPlayerBar(localWorkspace: true),
+                        player: MiniPlayerBar(
+                          localWorkspace: true,
+                          compact: compact,
+                        ),
                       ),
                     ),
                   ),
@@ -99,6 +109,13 @@ void main() {
           expect(tester.takeException(), isNull);
           await tester.pumpAndSettle();
           expect(find.byType(PlaybackProgress), findsOneWidget);
+          final capsule = tester.getRect(find.byType(MiniPlayerBar));
+          final cover = tester.getRect(find.byType(TrackArtwork));
+          expect(cover.center.dy, closeTo(capsule.center.dy, .01));
+          expect(
+            cover.center.dx,
+            closeTo(capsule.left + capsule.height / 2, .01),
+          );
           expect(
             tester.getSize(find.byType(PlaybackProgress)).width,
             greaterThan(0),

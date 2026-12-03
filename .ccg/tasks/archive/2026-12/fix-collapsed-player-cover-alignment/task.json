@@ -1,0 +1,12 @@
+{
+  "branch": "main",
+  "id": "fix-collapsed-player-cover-alignment",
+  "createdAt": "2026-12-03T04:13:00.356064Z",
+  "complexity": "S",
+  "domain": "frontend",
+  "title": "Fix cover alignment in auto-collapsed dock capsule",
+  "currentPhase": "completed",
+  "status": "completed",
+  "risk": "low",
+  "nextAction": "Archived with the atomic fix commit"
+}

@@ -66,11 +66,14 @@ class MiniPlayerBar extends StatelessWidget {
                         localWorkspace: localWorkspace,
                       ),
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisSize: collapse > 0
+                      ? MainAxisSize.max
+                      : MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Padding(
                       padding: EdgeInsets.fromLTRB(
-                        10,
+                        collapse > 0 ? (compact ? 12 : 8) : 10,
                         compact ? 4 : 7,
                         6,
                         compact ? 4 : 7,
