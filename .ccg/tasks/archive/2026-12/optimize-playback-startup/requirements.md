@@ -1,0 +1,2 @@
+# Requirements
+Inspect commits after 0.6.0 (b96e097), focusing on shared decoder startup. Remove demonstrated redundant blocking work without changing codec support, PCM, cancellation, workspace admission, original-file access or lease lifetime. Preserve existing user edits. Verify request counts and existing audio regression coverage; host evidence is not device latency evidence. External Claude is disabled.

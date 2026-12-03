@@ -1,0 +1,13 @@
+{
+  "id": "optimize-playback-startup",
+  "title": "Optimize post-0.6.0 playback startup performance",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "audio",
+  "currentPhase": "completed",
+  "nextAction": "Archived; device startup timing remains separate verification",
+  "createdAt": "2026-12-03",
+  "branch": "main",
+  "implementationCommit": "af12101"
+}
