@@ -1,0 +1,12 @@
+{
+  "id": "optimize-local-catalog-rebuilds",
+  "title": "Optimize recent catalog rebuild and retained-child lookup costs",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived with the atomic performance change",
+  "createdAt": "2026-12-03T15:06:22.5266391Z",
+  "branch": "main"
+}

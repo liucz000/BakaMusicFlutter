@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Catalog extends Fake implements LocalLibraryService {
+  int metadataReads = 0;
   bool empty = false;
   bool failing = false;
   Completer<List<LocalCollectionSummary>>? pending;
@@ -37,7 +38,10 @@ class _Catalog extends Fake implements LocalLibraryService {
   }
 
   @override
-  Future<List<LocalMetadataEntry>> metadataByIds(List<String> ids) async => [];
+  Future<List<LocalMetadataEntry>> metadataByIds(List<String> ids) async {
+    metadataReads++;
+    return [];
+  }
 }
 
 Widget _host(_Catalog library, LocalBrowseKind kind, {int revision = 0}) =>
@@ -76,6 +80,45 @@ List<String> _titles(WidgetTester tester) => tester
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets(
+    'filter reindexes retained cards without reloading their artwork',
+    (tester) async {
+      final library = _Catalog();
+      await tester.pumpWidget(_host(library, LocalBrowseKind.albums));
+      await _settle(tester);
+      final middle = find.byKey(const ValueKey(('source', 'Middle')));
+      final element = middle.evaluate().single;
+      final reads = library.metadataReads;
+      await tester.tap(
+        find.byKey(const ValueKey('local-category-search-toggle')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'middle');
+      await tester.pumpAndSettle();
+      expect(_titles(tester), ['Middle']);
+      expect(middle.evaluate().single, same(element));
+      expect(library.metadataReads, reads);
+      final delegate =
+          tester.widget<SliverGrid>(find.byType(SliverGrid)).delegate
+              as SliverChildBuilderDelegate;
+      expect(
+        delegate.findChildIndexCallback!(const ValueKey(('source', 'Middle'))),
+        0,
+      );
+      expect(
+        delegate.findChildIndexCallback!(const ValueKey(('source', 'Alpha'))),
+        isNull,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('local-category-search-toggle')),
+      );
+      await tester.pumpAndSettle();
+      expect(_titles(tester), ['Alpha', 'Middle', 'Zulu']);
+      expect(middle.evaluate().single, same(element));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'category search starts closed and clearing empty results restores rows',

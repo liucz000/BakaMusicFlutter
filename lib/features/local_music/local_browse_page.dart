@@ -14,6 +14,7 @@ import '../../ui/shell/workspace_content_body.dart';
 import '../../rust/collection_order.dart';
 import '../../widgets/music_search_decoration.dart';
 import 'local_catalog_controls.dart';
+import 'local_catalog_view.dart';
 import 'local_collection_artwork.dart';
 import 'local_collection_navigation.dart';
 import 'local_workspace_surface.dart';
@@ -60,6 +61,7 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
   @override
   bool get wantKeepAlive => widget.embedded;
   List<LocalCollectionSummary> _items = const [];
+  final _catalogView = LocalCatalogView();
   bool _loading = true, _failed = false, _opening = false;
   int _request = 0;
   String _sort = 'title';
@@ -414,19 +416,13 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
   Widget _buildPage(BuildContext context) {
     final theme = MiuixTheme.of(context);
     final query = _search.text.trim().toLowerCase();
-    final visible = query.isEmpty
-        ? _items
-        : _items
-              .where(
-                (item) =>
-                    _title(item).toLowerCase().contains(query) ||
-                    (item.album?.displayAlbumArtists
-                            .join(' ')
-                            .toLowerCase()
-                            .contains(query) ??
-                        false),
-              )
-              .toList();
+    final view = _catalogView.update(
+      items: _items,
+      query: query,
+      presentation: (widget.kind, activeLanguage),
+      titleOf: _title,
+    );
+    final visible = view.items;
     Widget content(EdgeInsets insets) => LayoutBuilder(
       builder: (context, constraints) {
         final textScaler = MediaQuery.textScalerOf(context);
@@ -464,18 +460,11 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
         final summaryHeight = lineHeight(theme.textStyles.footnote1);
         final summaryLines =
             1 +
-            (visible.any(
-                  (item) => item.album?.displayAlbumArtists.isNotEmpty ?? false,
-                )
+            (view.hasAlbumArtists ? 1 : 0) +
+            (widget.kind == LocalBrowseKind.folders && view.hasDirectory
                 ? 1
                 : 0) +
-            (widget.kind == LocalBrowseKind.folders &&
-                    visible.any((item) => item.relativeDirectory.isNotEmpty)
-                ? 1
-                : 0) +
-            (!widget.embedded ||
-                    widget.source != null ||
-                    visible.any((item) => item.availability != 'available')
+            (!widget.embedded || widget.source != null || view.hasUnavailable
                 ? 1
                 : 0);
         // Reserve captions that are actually shown, including offline status.
@@ -601,10 +590,7 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
                         childCount: visible.length,
                         findChildIndexCallback: (key) {
                           if (key is! ValueKey<(String, String)>) return null;
-                          final index = visible.indexWhere(
-                            (item) => (item.sourceId, item.key) == key.value,
-                          );
-                          return index < 0 ? null : index;
+                          return view.indexOf(key.value);
                         },
                       ),
                     ),
