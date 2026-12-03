@@ -1,0 +1,16 @@
+{
+  "id": "optimize-post-060-startup",
+  "title": "Optimize remaining post-0.6.0 unified playback startup bottlenecks",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "audio",
+  "currentPhase": "completed",
+  "nextAction": "No implementation work pending; physical-device first-sound timing is separate validation",
+  "createdAt": "2026-12-03",
+  "branch": "main",
+  "implementationCommits": [
+    "b75bf92",
+    "07127d8"
+  ]
+}
