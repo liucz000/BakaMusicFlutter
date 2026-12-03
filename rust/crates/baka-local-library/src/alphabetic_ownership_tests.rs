@@ -183,3 +183,188 @@ fn complete_browse_index_moves_rows_without_duplicate_string_trees() {
         original_bytes - moved_bytes
     );
 }
+
+// Frozen pre-counting browse paths, retaining the previous row-move optimization.
+fn baseline_index(library: &Library, scope: &Value) -> Result<Value> {
+    let field = |key: &str| scope[key].as_str();
+    let pattern = field("query")
+        .filter(|s| !s.trim().is_empty())
+        .map(metadata::search_pattern)
+        .transpose()?;
+    let mut stmt = library.db.prepare(r#"SELECT a.id,t.id,a.source_id,
+            COALESCE(NULLIF(json_extract(m.payload,'$.title'),''),NULLIF(json_extract(m.payload,'$.fileName'),''),'未读取标题')
+            FROM assets a JOIN tracks t ON t.asset_id=a.id LEFT JOIN track_metadata m ON m.asset_id=a.id
+            WHERE (?1 IS NULL OR a.source_id=?1)
+            AND (?1 IS NOT NULL OR a.id IN (SELECT id FROM visible_assets))
+            AND (?2=0 OR EXISTS(SELECT 1 FROM favorite_assets f WHERE f.asset_id=a.id))
+            AND (?3 IS NULL OR EXISTS(SELECT 1 FROM artist_memberships x WHERE x.asset_id=a.id AND x.name=?3))
+            AND (?4 IS NULL OR EXISTS(SELECT 1 FROM album_memberships x WHERE x.asset_id=a.id AND x.candidate_key=?4))
+            AND (?5 IS NULL OR EXISTS(SELECT 1 FROM asset_directories x WHERE x.asset_id=a.id AND x.directory_id=?5))
+            AND (?6 IS NULL OR baka_search_fold(a.locator) LIKE ?6 ESCAPE '\' OR baka_search_fold(COALESCE(m.search_text,'')) LIKE ?6 ESCAPE '\')
+            ORDER BY a.id LIMIT 50001"#)?;
+    let mut rows = stmt.query_map(params![field("source"), scope["favorites"].as_bool().unwrap_or(false),field("artist"),field("album"),field("folder"),pattern], |r| {
+            Ok(json!({"assetId":r.get::<_,String>(0)?,"trackId":r.get::<_,String>(1)?,"sourceId":r.get::<_,String>(2)?,"title":r.get::<_,String>(3)?}))
+        })?.collect::<std::result::Result<Vec<_>,_>>()?;
+    if rows.len() > 50000 || serde_json::to_vec(&rows)?.len() > 8 * 1024 * 1024 {
+        return Err(Error::InvalidInput);
+    }
+    // Sort borrowed titles; the returned permutation owns no row borrows.
+    let mut sorted = order_text(rows.iter().map(|v| v["title"].as_str().unwrap()));
+    let entries = sorted["indices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| rows[i.as_u64().unwrap() as usize].take())
+        .collect();
+    // Each native sort index occurs once, so move rows rather than cloning
+    // them into a temporary Vec and serializing that Vec into Values again.
+    Ok(Value::Object(serde_json::Map::from_iter([
+        ("entries".into(), Value::Array(entries)),
+        ("sections".into(), sorted["sections"].take()),
+    ])))
+}
+
+fn baseline_playback(library: &Library, scope: &Value) -> Result<Value> {
+    let transaction = library.db.unchecked_transaction()?;
+    if let Some(source) = scope["source"].as_str() {
+        library.source(source)?;
+    }
+    let index = baseline_index(library, scope)?;
+    let entries = index["entries"].as_array().ok_or(Error::InvalidInput)?;
+    if entries.len() > 10000 {
+        return Err(Error::BrowseTooLarge);
+    }
+    let mut tracks = Vec::new();
+    let mut skipped = 0;
+    let mut bytes = 0;
+    let mut availability = std::collections::HashMap::new();
+    for chunk in entries.chunks(64) {
+        let ids: Vec<_> = chunk
+            .iter()
+            .map(|entry| entry["assetId"].as_str().unwrap().to_owned())
+            .collect();
+        for entry in library.metadata_by_ids(&ids)? {
+            let available = match availability.get(&entry.asset.source_id) {
+                Some(available) => *available,
+                None => {
+                    let available =
+                        library.source(&entry.asset.source_id)?.availability == "available";
+                    availability.insert(entry.asset.source_id.clone(), available);
+                    available
+                }
+            };
+            if !available || !entry.asset.available {
+                skipped += 1;
+                continue;
+            }
+            bytes += serde_json::to_vec(&entry)?.len();
+            if bytes > 8 * 1024 * 1024 {
+                return Err(Error::BrowseTooLarge);
+            }
+            tracks.push(entry);
+        }
+    }
+    transaction.commit()?;
+    Ok(json!({"tracks": tracks, "skipped": skipped}))
+}
+
+#[test]
+fn counted_json_size_matches_normal_encoding_and_errors() {
+    const LIMIT: usize = 8 * 1024 * 1024;
+    for value in [
+        Value::Null,
+        json!(true),
+        json!([0, -1, 1.013, 1e30]),
+        json!({"text":"中文🙂\u{0000}\n\t\r\\\"","nested":[{},[],null]}),
+        json!("x".repeat(LIMIT - 3)),
+        json!("x".repeat(LIMIT - 2)),
+        json!("x".repeat(LIMIT - 1)),
+    ] {
+        let actual = encoded_size(&value).unwrap();
+        let expected = serde_json::to_vec(&value).unwrap().len();
+        assert_eq!(actual, expected);
+        assert_eq!(actual > LIMIT, expected > LIMIT);
+    }
+    let invalid_key = std::collections::BTreeMap::from([(vec![1u8, 2], 3)]);
+    assert_eq!(
+        encoded_size(&invalid_key).unwrap_err().to_string(),
+        serde_json::to_vec(&invalid_key).unwrap_err().to_string()
+    );
+    struct Failed;
+    impl serde::Serialize for Failed {
+        fn serialize<S: serde::Serializer>(
+            &self,
+            _serializer: S,
+        ) -> std::result::Result<S::Ok, S::Error> {
+            Err(serde::ser::Error::custom("fixture serializer failure"))
+        }
+    }
+    assert_eq!(
+        encoded_size(&Failed).unwrap_err().to_string(),
+        serde_json::to_vec(&Failed).unwrap_err().to_string()
+    );
+}
+
+#[test]
+fn counting_budget_avoids_the_discarded_json_byte_buffer() {
+    let value = json!({"text":"x".repeat(1024*1024),"words":["空","\n","\0","🙂"]});
+    drop(serde_json::to_vec(&value).unwrap());
+    let expected = encoded_size(&value).unwrap();
+    let (bytes, original_allocated) = allocations::measured(|| serde_json::to_vec(&value).unwrap());
+    let (actual, counted_allocated) = allocations::measured(|| encoded_size(&value).unwrap());
+    assert_eq!(actual, bytes.len());
+    assert_eq!(actual, expected);
+    assert!(original_allocated >= actual);
+    assert_eq!(counted_allocated, 0);
+    eprintln!(
+        "1MiB JSON budget: Rust requested bytes original={original_allocated}, counted={counted_allocated}"
+    );
+}
+
+#[test]
+fn counted_browse_snapshot_preserves_results_order_skips_and_allocations() {
+    let (mut library, source) = fixture(1000);
+    for scope in [
+        json!({}),
+        json!({"source":source}),
+        json!({"favorites":true}),
+        json!({"query":"张三"}),
+        json!({"artist":"Artist 2"}),
+        json!({"source":"missing"}),
+    ] {
+        let expected = baseline_playback(&library, &scope).map_err(|e| e.to_string());
+        let actual = library
+            .browse_scope_playback(&scope)
+            .map_err(|e| e.to_string());
+        assert_eq!(actual, expected);
+    }
+    let scope = json!({"source":source});
+    drop(baseline_playback(&library, &scope).unwrap());
+    drop(library.browse_scope_playback(&scope).unwrap());
+    let (expected, original_bytes) =
+        allocations::measured(|| baseline_playback(&library, &scope).unwrap());
+    let (actual, counted_bytes) =
+        allocations::measured(|| library.browse_scope_playback(&scope).unwrap());
+    assert_eq!(actual, expected);
+    assert_eq!(
+        serde_json::to_vec(&actual).unwrap(),
+        serde_json::to_vec(&expected).unwrap()
+    );
+    assert_eq!(actual["tracks"].as_array().unwrap().len(), 1000);
+    assert!(
+        original_bytes > counted_bytes + 512 * 1024,
+        "original={original_bytes}, counted={counted_bytes}"
+    );
+    eprintln!(
+        "1000-track snapshot: Rust requested bytes original={original_bytes}, counted={counted_bytes}, saved={}",
+        original_bytes - counted_bytes
+    );
+    let generation = library.source(&source).unwrap().generation.parse().unwrap();
+    library
+        .set_source_availability(&source, generation, "offline")
+        .unwrap();
+    assert_eq!(
+        library.browse_scope_playback(&scope).unwrap(),
+        baseline_playback(&library, &scope).unwrap()
+    );
+}

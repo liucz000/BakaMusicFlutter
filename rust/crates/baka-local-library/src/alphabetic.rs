@@ -74,7 +74,7 @@ impl Library {
         let mut rows = stmt.query_map(params![field("source"), scope["favorites"].as_bool().unwrap_or(false),field("artist"),field("album"),field("folder"),pattern], |r| {
             Ok(json!({"assetId":r.get::<_,String>(0)?,"trackId":r.get::<_,String>(1)?,"sourceId":r.get::<_,String>(2)?,"title":r.get::<_,String>(3)?}))
         })?.collect::<std::result::Result<Vec<_>,_>>()?;
-        if rows.len() > 50000 || serde_json::to_vec(&rows)?.len() > 8 * 1024 * 1024 {
+        if rows.len() > 50000 || encoded_size(&rows)? > 8 * 1024 * 1024 {
             return Err(Error::InvalidInput);
         }
         // Sort borrowed titles; the returned permutation owns no row borrows.

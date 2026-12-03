@@ -532,6 +532,26 @@ impl Library {
             .collect::<std::result::Result<Vec<_>, _>>()?)
     }
 }
+/// Count the normal JSON encoding without retaining a temporary byte buffer.
+fn encoded_size(value: &(impl serde::Serialize + ?Sized)) -> Result<usize> {
+    struct Counter(usize);
+    impl std::io::Write for Counter {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 = self
+                .0
+                .checked_add(bytes.len())
+                .ok_or_else(|| std::io::Error::other("JSON size overflow"))?;
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut counter = Counter(0);
+    serde_json::to_writer(&mut counter, value)?;
+    Ok(counter.0)
+}
+
 fn signed(value: u64) -> Result<i64> {
     i64::try_from(value).map_err(|_| Error::InvalidInput)
 }
