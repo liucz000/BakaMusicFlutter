@@ -652,8 +652,11 @@ void main() {
     expect(player.currentTrack.value?.raw['assetId'], assets.last.id);
     expect(player.queueNotifier.value.tracks, hasLength(2));
     expect(player.position, Duration.zero);
-    expect(preparations, attemptsBefore);
+    // Silent restore opens a selected local library, but never prepares audio.
+    // This fixture's initial opener is a no-op, so explicit play retries below.
+    expect(preparations, attemptsBefore + 1);
     expect(audio.plays, 2);
+    expect(audio.installed, hasLength(2));
     prepare = () async {
       throw StateError('local_rebind_failed');
     };
@@ -678,17 +681,25 @@ void main() {
     // A late reopen may bind the owner, but cannot revive a cleared selection.
     await player.stop();
     player.setLocalMediaResolver(null);
+    // Leave the library unbound through silent restore so the play request,
+    // rather than restoration, owns the delayed opening exercised below.
+    prepare = () async {};
     await player.restoreFromPrefs();
+    final attemptsBeforePendingPlay = preparations;
     final gate = Completer<void>();
     prepare = () async {
       await gate.future;
       player.setLocalMediaResolver(LocalMediaResolver(library));
     };
     final pendingPlay = handler.play();
-    for (var i = 0; i < 100 && preparations < attemptsBefore + 3; i++) {
+    for (
+      var i = 0;
+      i < 100 && preparations < attemptsBeforePendingPlay + 1;
+      i++
+    ) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
-    expect(preparations, attemptsBefore + 3);
+    expect(preparations, attemptsBeforePendingPlay + 1);
     await player.clearQueue();
     gate.complete();
     await pendingPlay;

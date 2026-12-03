@@ -503,3 +503,15 @@ Fixed-height collapsed players must pass finite vertical constraints to their
 content. A centered Column still top-aligns overflowing children when remaining
 space becomes negative. Regress actual font metrics and system text scaling,
 not only the default test font; keep artwork centered independently of metadata.
+
+## Startup work and discovery measurements
+
+Silent restore publishes queue readiness before optional tag/artwork hydration;
+keep required source binding awaited and fence late presentation by selection and
+resolver ownership. Tests observe eventual presentation explicitly and hold I/O
+to prove readiness does not await it. MP4 discovery can retain bounded already-read
+prefix bytes and a suspended Range response across tail seeks and parser fallback;
+keep both independent parser budgets and cancellation before cached hits. Compare
+against a retention-disabled original reader, include fragmented-response resume,
+EOF/backward replay and parked cancellation. Requested range lengths do not prove
+actual network transfer, peak memory or device latency.

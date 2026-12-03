@@ -364,6 +364,8 @@ pub(super) struct RemoteReader {
     position: u64,
     window_start: u64,
     window: Vec<u8>,
+    retained_prefix: Option<Vec<u8>>,
+    retained_prefix_response: Option<reqwest::Response>,
     response: Option<reqwest::Response>,
     expected_etag: Option<HeaderValue>,
     cancellation: Option<baka_dtsx_stream::Cancellation>,
@@ -387,6 +389,8 @@ impl RemoteReader {
             position: 0,
             window_start: 0,
             window: Vec::new(),
+            retained_prefix: None,
+            retained_prefix_response: None,
             response: None,
             expected_etag: None,
             cancellation: None,
@@ -405,6 +409,12 @@ impl RemoteReader {
     pub(super) fn received_bytes(&self) -> Arc<std::sync::atomic::AtomicU64> {
         self.received_bytes.clone()
     }
+
+    /// Discovery may revisit the header after a tail-moov seek. Retain only
+    /// bytes already received, bounded by WINDOW; never initiate extra I/O.
+    pub(super) fn retain_prefix(&mut self) {
+        self.retained_prefix = Some(Vec::new());
+    }
 }
 
 impl Read for RemoteReader {
@@ -415,6 +425,20 @@ impl Read for RemoteReader {
         if out.is_empty() || self.position >= self.total {
             return Ok(0);
         }
+        if let Some(prefix) = &self.retained_prefix {
+            if self.position < prefix.len() as u64 {
+                let offset = self.position as usize;
+                let n = out.len().min(prefix.len() - offset);
+                out[..n].copy_from_slice(&prefix[offset..offset + n]);
+                self.position += n as u64;
+                return Ok(n);
+            }
+            if self.position == prefix.len() as u64 && self.retained_prefix_response.is_some() {
+                self.window.clone_from(prefix);
+                self.window_start = 0;
+                self.response = self.retained_prefix_response.take();
+            }
+        }
         if self.position < self.window_start
             || self.position >= self.window_start + self.window.len() as u64
         {
@@ -424,6 +448,9 @@ impl Read for RemoteReader {
             if self.position != self.window_start + self.window.len() as u64
                 || self.response.is_none()
             {
+                if self.window_start == 0 && self.retained_prefix.is_some() {
+                    self.retained_prefix_response = self.response.take();
+                }
                 self.response = None;
                 self.window.clear();
                 self.window_start = self.position;
@@ -491,6 +518,11 @@ impl Read for RemoteReader {
             self.received_bytes
                 .fetch_add(chunk.len() as u64, std::sync::atomic::Ordering::Relaxed);
             self.window.extend_from_slice(&chunk[..n]);
+            if self.window_start == 0 {
+                if let Some(prefix) = &mut self.retained_prefix {
+                    prefix.extend_from_slice(&self.window[prefix.len()..]);
+                }
+            }
             if self.window.len() == size as usize {
                 self.response = None;
             }

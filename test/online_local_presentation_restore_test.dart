@@ -173,6 +173,27 @@ void runOnlineLocalPresentationRestoreTest({bool workspaceQueues = false}) {
         },
       );
       final player = PlayerService.instance;
+      Future<void> waitForPresentation() async {
+        final ready = Completer<void>();
+        void observe() {
+          final track = player.currentTrack.value;
+          if (track?.id == asset.trackId &&
+              track?.title == 'Original title' &&
+              track?.artwork != null &&
+              !ready.isCompleted) {
+            ready.complete();
+          }
+        }
+
+        player.currentTrack.addListener(observe);
+        try {
+          observe();
+          await ready.future.timeout(const Duration(seconds: 5));
+        } finally {
+          player.currentTrack.removeListener(observe);
+        }
+      }
+
       addTearDown(() async {
         player.setLocalMediaResolver(null);
         if (opened) await library.close();
@@ -198,8 +219,10 @@ void runOnlineLocalPresentationRestoreTest({bool workspaceQueues = false}) {
       expect(bridge.localLyricLoader, isNull);
       expect(audio.source, isNull);
       final savedPosition = player.position;
+      final presentation = waitForPresentation();
       openingGate.complete();
       await restoring;
+      await presentation;
 
       final track = player.currentTrack.value!;
       expect(track.id, asset.trackId);
@@ -236,6 +259,7 @@ void runOnlineLocalPresentationRestoreTest({bool workspaceQueues = false}) {
 
       if (workspaceQueues) return; // Native workspace restore is one-shot.
       await player.restoreFromPrefs();
+      await waitForPresentation();
       expect(openings, 2, reason: 'An already bound library is reused');
       expect(player.currentTrack.value!.title, 'Original title');
 

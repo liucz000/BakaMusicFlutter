@@ -2511,6 +2511,8 @@ class PlayerService {
 
   /// Restore saved state. Opt-in playback resolves in the background so
   /// a slow/unavailable source never holds up application startup.
+  /// Presentation tags and artwork also hydrate in the background after the
+  /// required local library setup, without delaying queue readiness or autoplay.
   Future<void> restoreFromPrefs() async {
     var restoredQueue = false;
     var startupAutoplayAllowed = false;
@@ -2546,7 +2548,7 @@ class PlayerService {
         await _prepareRestoredLocalLibrary();
         currentTrack.value = _queue.isEmpty ? null : _queue[_queueIndex];
         _publishQueue();
-        await _restoreLocalPresentation();
+        unawaited(_restoreLocalPresentation());
         _startupAutoplayPending =
             _queue.isNotEmpty &&
             RustBridge.instance.playbackQueue({
@@ -2579,7 +2581,7 @@ class PlayerService {
       await _prepareRestoredLocalLibrary();
       currentTrack.value = _queue.isEmpty ? null : _queue[_queueIndex];
       _publishQueue();
-      await _restoreLocalPresentation();
+      unawaited(_restoreLocalPresentation());
       restoredQueue = _queue.isNotEmpty;
     } catch (_) {
       // 坏档不阻塞启动。
