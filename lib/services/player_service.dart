@@ -2069,6 +2069,9 @@ class PlayerService {
     _pendingPlaybackToken = token;
     final nativeToken = _beginNativeSelection();
     final track = _queue[_queueIndex];
+    final requestQuality =
+        preferredQuality ??
+        (track.isLocal ? null : lastPlayedQualityNotifier.value);
     var displayTrack = track;
     final previous = currentTrack.value;
     // Silent restore enriches presentation without rewriting the queue seed.
@@ -2119,7 +2122,7 @@ class PlayerService {
       fresh ? 'resolveFreshSource' : 'resolveSource',
       () => _resolver.resolveDetailed(
         track,
-        preferred: preferredQuality,
+        preferred: requestQuality,
         token: nativeToken,
         fresh: fresh || freshSource || reconnectLive,
         fallback: !reconnectLive,

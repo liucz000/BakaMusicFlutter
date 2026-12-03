@@ -186,9 +186,20 @@ void runOnlineQualityRestoreTest({bool workspaceQueues = false}) {
     expect(player.currentTrack.value!.id, 1);
     expect(player.lastPlayedQualityNotifier.value, '320k');
 
+    // Resume requests the remembered tier even after a global preference change.
+    final resumed = player.togglePlayPause();
+    final resumeRequest = await resolver.request(0);
+    expect(resumeRequest.preferred, '320k');
+    // If unavailable, normal resolver fallback can supply a different actual tier.
+    resumeRequest.succeed('192k');
+    await resumed;
+    expect(player.lastPlayedQualityNotifier.value, '192k');
+    expect(player.activeQualityNotifier.value, '192k');
+    expect(player.preferredQuality, 'flac');
+
     // Equal-looking numeric and string IDs must not share the remembered tier.
     final failing = player.playAt(0);
-    final failedRequest = await resolver.request(0);
+    final failedRequest = await resolver.request(1);
     expect(failedRequest.preferred, 'flac');
     expect(player.lastPlayedQualityNotifier.value, isNull);
     failedRequest.result.completeError(StateError('source unavailable'));
@@ -197,30 +208,30 @@ void runOnlineQualityRestoreTest({bool workspaceQueues = false}) {
 
     // A stale resolver completion cannot overwrite the newly selected track.
     final stale = player.playAt(0);
-    final staleRequest = await resolver.request(1);
+    final staleRequest = await resolver.request(2);
     final current = player.playAt(1);
-    final currentRequest = await resolver.request(2);
+    final currentRequest = await resolver.request(3);
     staleRequest.succeed('hires');
     await stale;
-    expect(player.lastPlayedQualityNotifier.value, '320k');
+    expect(player.lastPlayedQualityNotifier.value, '192k');
 
     // Resolution is insufficient: retain the old tier until source installation.
     audio.loadEntered = Completer<void>();
     audio.loadGate = Completer<void>();
-    currentRequest.succeed('192k');
+    currentRequest.succeed('hires');
     await audio.loadEntered!.future.timeout(const Duration(seconds: 3));
-    expect(player.lastPlayedQualityNotifier.value, '320k');
+    expect(player.lastPlayedQualityNotifier.value, '192k');
     audio.loadGate!.completeError(StateError('audio load failed'));
     await current;
-    expect(player.lastPlayedQualityNotifier.value, '320k');
+    expect(player.lastPlayedQualityNotifier.value, '192k');
 
     audio.loadGate = Completer<void>();
     audio.loadEntered = Completer<void>();
     final staleLoad = player.playAt(1);
-    (await resolver.request(3)).succeed('hires');
+    (await resolver.request(4)).succeed('hires');
     await audio.loadEntered!.future.timeout(const Duration(seconds: 3));
     final superseding = player.playAt(0);
-    final supersedingRequest = await resolver.request(4);
+    final supersedingRequest = await resolver.request(5);
     audio.loadGate!.complete();
     await staleLoad;
     expect(player.lastPlayedQualityNotifier.value, isNull);
@@ -230,8 +241,8 @@ void runOnlineQualityRestoreTest({bool workspaceQueues = false}) {
     audio.loadGate = null;
     audio.loadEntered = null;
     final success = player.playAt(1);
-    final successfulRequest = await resolver.request(5);
-    expect(player.lastPlayedQualityNotifier.value, '320k');
+    final successfulRequest = await resolver.request(6);
+    expect(player.lastPlayedQualityNotifier.value, '192k');
     successfulRequest.succeed('128k');
     await success;
     expect(player.lastPlayedQualityNotifier.value, '128k');

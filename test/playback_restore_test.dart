@@ -20,6 +20,7 @@ class StartupResolver extends QualityResolver {
   StartupResolver(super.bridge);
   final gate = Completer<void>();
   var calls = 0;
+  final requestedQualities = <String?>[];
 
   @override
   Future<ResolvedMedia> resolveDetailed(
@@ -31,6 +32,7 @@ class StartupResolver extends QualityResolver {
     bool softwareFlac = false,
   }) async {
     calls++;
+    requestedQualities.add(preferred);
     await gate.future;
     return ResolvedMedia(
       requestedTrack: track,
@@ -62,6 +64,12 @@ void main() {
           'positionMs': 42000,
           'loopMode': 'off',
           'shuffle': false,
+          'lastPlaybackQuality': {
+            'providerId': 'test',
+            'kind': 'music',
+            'id': 1,
+            'quality': 'flac',
+          },
         }),
       });
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -92,6 +100,7 @@ void main() {
       expect(audio.plays, 0);
       expect(player.autoPlayOnStartupNotifier.value, false);
       expect(resolver.calls, 0);
+      expect(player.lastPlayedQualityNotifier.value, 'flac');
       final restoredSnapshot = player.queueNotifier.value;
       await player.cycleLoopMode();
       expect(player.queueNotifier.value.tracks, same(restoredSnapshot.tracks));
@@ -118,6 +127,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
       expect(audio.plays, 1);
+      expect(resolver.requestedQualities, ['flac']);
       await player.setAutoPlayOnStartup(false);
       expect(prefs.getBool(PlayerService.autoPlayOnStartupKey), false);
       await player.clearQueue();

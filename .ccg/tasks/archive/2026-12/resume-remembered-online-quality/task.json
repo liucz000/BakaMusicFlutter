@@ -1,0 +1,12 @@
+{
+  "id": "resume-remembered-online-quality",
+  "title": "Resolve resumed online playback using remembered actual quality",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "playback",
+  "currentPhase": "completed",
+  "nextAction": "Archived with atomic fix commit",
+  "createdAt": "2026-12-03T13:50:18.212503+00:00",
+  "branch": "main"
+}

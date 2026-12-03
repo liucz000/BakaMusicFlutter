@@ -530,7 +530,7 @@ route frame zero through lyric completion; settled-only layout tests miss jumps.
 
 ## Startup work and discovery measurements
 
-Remembered online quality belongs to the native queue and exact requested song identity. Record the actual resolved tier only after a current source loads successfully. Restore it as presentation metadata, separately from active-source diagnostics and global quality preferences; silent restore must not resolve or prepare media. Preserve it through checkpoint progress writes and inactive workspace drafts.
+Remembered online quality belongs to the native queue and exact requested song identity. Record the actual resolved tier only after a current source loads successfully. Restore it separately from active-source diagnostics and global quality preferences; silent restore must not resolve or prepare media. Source requests for that song use explicit per-request quality first, then its remembered tier, then the global preference, with the existing fallback policy. Preserve it through checkpoint progress writes and inactive workspace drafts.
 
 Silent restore publishes queue readiness before optional tag/artwork hydration;
 keep required source binding awaited and fence late presentation by selection and
