@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/data/db/library_db.dart';
+import 'package:baka_music/download/embedded_lyric_options.dart';
+import 'package:baka_music/download/embedded_lyric_preferences.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/services/local_media_resolver.dart';
@@ -257,6 +259,32 @@ void main() {
       expect(expectedLines.first['hasRomanizationWordTimeline'], isTrue);
       expect(expectedLines.first['words'], hasLength(2));
       expect(expectedLines.last['hasWordTimeline'], isFalse);
+      final lyricPrefs = await SharedPreferences.getInstance();
+      // The editor shares download settings even without an open download
+      // service, and each manual write observes the latest saved policy.
+      await editor.applyLyrics(target, selected);
+      var embedded = utf8.decode(
+        await original.readAsBytes(),
+        allowMalformed: true,
+      );
+      expect(embedded, contains('[00:01.000]'));
+      expect(embedded, isNot(contains('<tt ')));
+      for (final format in [
+        EmbeddedLyricFormat.ttml,
+        EmbeddedLyricFormat.complexTtml,
+      ]) {
+        await lyricPrefs.setString(
+          EmbeddedLyricPreferences.key,
+          jsonEncode(EmbeddedLyricOptions(format: format).toJson()),
+        );
+        await editor.applyLyrics(target, selected);
+        embedded = utf8.decode(
+          await original.readAsBytes(),
+          allowMalformed: true,
+        );
+        expect(embedded, contains('<tt '));
+        expect(embedded, contains('ttm:role="x-bg"'));
+      }
       await player.updateLyricSource(target, selected);
       await editor.applyLyrics(target, selected);
       expect(await original.readAsBytes(), isNot(originalBytes));

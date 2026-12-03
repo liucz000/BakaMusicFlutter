@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/download/download_service.dart';
 import 'package:baka_music/download/embedded_lyric_options.dart';
+import 'package:baka_music/download/embedded_lyric_preferences.dart';
 import 'package:baka_music/download/native_download_coordinator.dart';
 import 'package:baka_music/download/ios_download_storage.dart';
 import 'package:baka_music/rust/bridge.dart';
@@ -82,6 +83,31 @@ class _Fixture {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'local-only reads use the shared preference and default to ELRC',
+    () async {
+      for (final saved in [null, 'null', 'broken-json', '{"order":[]}']) {
+        SharedPreferences.setMockInitialValues(
+          saved == null ? {} : {_key: saved},
+        );
+        expect(
+          (await EmbeddedLyricPreferences.load()).format,
+          EmbeddedLyricFormat.elrc,
+        );
+      }
+      for (final format in EmbeddedLyricFormat.values) {
+        final options = EmbeddedLyricOptions(format: format);
+        SharedPreferences.setMockInitialValues({
+          _key: jsonEncode(options.toJson()),
+        });
+        expect(
+          (await EmbeddedLyricPreferences.load()).toJson(),
+          options.toJson(),
+        );
+      }
+    },
+  );
 
   test('fresh preferences persist the new default across restart', () async {
     final fixture = await _Fixture.open({});
@@ -227,6 +253,7 @@ void main() {
       final fixture = await _Fixture.open({'download.writeLyricFile': true});
       final service = fixture.service;
       const first = EmbeddedLyricOptions(
+        format: EmbeddedLyricFormat.complexTtml,
         order: [EmbeddedLyricPart.romanization, EmbeddedLyricPart.original],
         wordByWord: true,
         romanizationWordByWord: false,
@@ -243,6 +270,7 @@ void main() {
         isTrue,
       );
       const second = EmbeddedLyricOptions(
+        format: EmbeddedLyricFormat.ttml,
         order: [EmbeddedLyricPart.translation],
       );
       await service.setPostprocessOptions(
@@ -319,11 +347,17 @@ void main() {
       fixture.service.settingsNotifier.addListener(() => notifications++);
       final saving = fixture.service.setPostprocessOptions(
         fixture.service.settingsNotifier.value.postprocess.copyWith(
-          embeddedLyrics: EmbeddedLyricOptions.legacy,
+          embeddedLyrics: const EmbeddedLyricOptions(
+            format: EmbeddedLyricFormat.ttml,
+          ),
         ),
       );
       await store.entered!.future;
       expect(notifications, 0);
+      expect(
+        (await EmbeddedLyricPreferences.load()).format,
+        EmbeddedLyricFormat.elrc,
+      );
       expect(
         fixture.service.settingsNotifier.value.postprocess.embeddedLyrics
             ?.toJson(),
@@ -332,11 +366,15 @@ void main() {
       store.release!.complete();
       await saving;
       expect(notifications, 1);
+      expect(
+        (await EmbeddedLyricPreferences.load()).format,
+        EmbeddedLyricFormat.ttml,
+      );
       await fixture.reopen();
       expect(
         fixture.service.settingsNotifier.value.postprocess.embeddedLyrics
             ?.toJson(),
-        EmbeddedLyricOptions.legacy.toJson(),
+        const EmbeddedLyricOptions(format: EmbeddedLyricFormat.ttml).toJson(),
       );
     },
   );
@@ -348,18 +386,31 @@ void main() {
         final fixture = await _Fixture.open({});
         final previous = SharedPreferencesStorePlatform.instance;
         final store = _ControlledStore(await previous.getAll())
+          ..entered = Completer<void>()
+          ..release = Completer<void>()
           ..reject = !throws
           ..throwOnWrite = throws;
         SharedPreferencesStorePlatform.instance = store;
         addTearDown(() => SharedPreferencesStorePlatform.instance = previous);
-        await expectLater(
-          fixture.service.setPostprocessOptions(
-            fixture.service.settingsNotifier.value.postprocess.copyWith(
-              embeddedLyrics: EmbeddedLyricOptions.legacy,
-              writeLyricFile: true,
+        final saving = fixture.service.setPostprocessOptions(
+          fixture.service.settingsNotifier.value.postprocess.copyWith(
+            embeddedLyrics: const EmbeddedLyricOptions(
+              format: EmbeddedLyricFormat.ttml,
             ),
+            writeLyricFile: true,
           ),
-          throwsStateError,
+        );
+        final rejected = expectLater(saving, throwsStateError);
+        await store.entered!.future;
+        expect(
+          (await EmbeddedLyricPreferences.load()).format,
+          EmbeddedLyricFormat.elrc,
+        );
+        store.release!.complete();
+        await rejected;
+        expect(
+          (await EmbeddedLyricPreferences.load()).format,
+          EmbeddedLyricFormat.elrc,
         );
         expect(
           fixture.service.settingsNotifier.value.postprocess.writeLyricFile,

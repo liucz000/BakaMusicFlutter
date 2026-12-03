@@ -15,6 +15,8 @@ enum Part {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Options {
+    #[serde(default)]
+    format: export::EmbeddedFormat,
     order: Vec<Part>,
     word_by_word: bool,
     romanization_word_by_word: bool,
@@ -46,7 +48,7 @@ pub(super) fn export(value: &Value) -> Result<String, String> {
     if order.is_empty() {
         return Err("embedded_lyrics_invalid_order".into());
     }
-    let output = export::format_embedded_document(
+    let output = export::format_embedded_with_strategy(
         &request.lines,
         &request.raw,
         &export::Options {
@@ -55,12 +57,12 @@ pub(super) fn export(value: &Value) -> Result<String, String> {
             romanization_word_by_word: request.options.romanization_word_by_word,
             with_timestamp: true,
         },
+        request.options.format,
     );
     if output.len() > export::EMBEDDED_LYRIC_BYTE_LIMIT {
         return Err("embedded_lyrics_document_limit_exceeded".into());
     }
-    // Successful embedding must remain readable under the same XML structure
-    // and byte bounds as local playback, even after TTML markup expansion.
+    // Both formats must remain readable under local playback's parser bounds.
     baka_plugin_host::lyric_native::parse_core(&output)
         .map_err(|_| "embedded_lyrics_document_invalid".to_owned())?;
     Ok(output)
@@ -72,10 +74,58 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn absent_and_old_format_options_default_to_elrc() {
+        let old = json!({"order":["original","translation"],"wordByWord":true,"romanizationWordByWord":true});
+        for format in [None, Some("elrc"), Some("complexTtml"), Some("ttml")] {
+            let mut options = old.clone();
+            if let Some(format) = format {
+                options["format"] = json!(format);
+            }
+            let output = export(&json!({
+                "lines":[{"time":1,"endTime":2,"lrc":"Ordinary","translation":"Translated"}],
+                "raw":"", "options":options
+            }))
+            .unwrap();
+            assert_eq!(output.starts_with("<?xml"), format == Some("ttml"));
+            assert!(output.contains("Ordinary") && output.contains("Translated"));
+        }
+        assert_eq!(
+            serde_json::from_value::<export::EmbeddedFormat>(json!("elrc")).unwrap(),
+            export::EmbeddedFormat::Elrc
+        );
+    }
+
+    #[test]
+    fn auto_format_routes_selected_parallel_vocals_to_ttml() {
+        let output = export(&json!({
+            "lines":[{"time":1,"endTime":4,"lrc":"Main"},{"time":2,"endTime":3,"lrc":"Other"}],
+            "raw":"", "options":{"format":"complexTtml","order":["original"],"wordByWord":true,"romanizationWordByWord":true}
+        })).unwrap();
+        assert!(output.starts_with("<?xml"));
+        let parsed = baka_plugin_host::lyric_native::parse_core(&output).unwrap();
+        assert_eq!(parsed[0].end_time, 4.);
+        assert_eq!(parsed[1].time, 2.);
+    }
+
+    #[test]
+    fn oversized_elrc_and_auto_elrc_are_rejected() {
+        for format in ["elrc", "complexTtml"] {
+            let result = export(&json!({
+                "lines":[{"time":1,"endTime":2,"lrc":"x".repeat(export::EMBEDDED_LYRIC_BYTE_LIMIT)}],
+                "raw":"", "options":{"format":format,"order":["original"],"wordByWord":true,"romanizationWordByWord":true}
+            }));
+            assert_eq!(
+                result.unwrap_err(),
+                "embedded_lyrics_document_limit_exceeded"
+            );
+        }
+    }
+
+    #[test]
     fn oversized_xml_is_rejected_before_writing_unreadable_tags() {
         let result = export(&json!({
             "lines":[{"time":1,"endTime":2,"lrc":"&".repeat(500_000)}],
-            "raw":"", "options":{"order":["original"],"wordByWord":true,"romanizationWordByWord":true}
+            "raw":"", "options":{"format":"ttml","order":["original"],"wordByWord":true,"romanizationWordByWord":true}
         }));
         assert_eq!(
             result.unwrap_err(),
@@ -96,7 +146,7 @@ mod tests {
         });
         let output = export(&json!({
             "lines":[line],"raw":"[ti:Song]\n[offset:500]\n[00:50.00]Different",
-            "options":{"order":["translation","romanization","original"],
+            "options":{"format":"ttml","order":["translation","romanization","original"],
                 "wordByWord":true,"romanizationWordByWord":false}
         }))
         .unwrap();
@@ -118,6 +168,7 @@ mod tests {
     #[test]
     fn invalid_or_empty_selection_fails() {
         for options in [
+            json!({"format":"unknown","order":["original"],"wordByWord":false,"romanizationWordByWord":false}),
             json!({"order":[],"wordByWord":false,"romanizationWordByWord":false}),
             json!({"order":["original","original"],"wordByWord":false,"romanizationWordByWord":false}),
             json!({"order":["unknown"],"wordByWord":false,"romanizationWordByWord":false}),

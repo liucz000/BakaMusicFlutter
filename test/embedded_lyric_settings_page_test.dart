@@ -82,6 +82,15 @@ void main() {
         options: const EmbeddedLyricOptions(),
         save: (value) async => saved = value,
       );
+      expect(find.text('内嵌歌词'), findsOneWidget);
+      expect(
+        tester
+            .widget<MiuixRadioButtonPreference>(
+              find.byKey(const ValueKey('embedded-format-elrc')),
+            )
+            .selected,
+        isTrue,
+      );
       for (final part in EmbeddedLyricPart.values) {
         expect(
           tester.widget<MiuixCheckboxPreference>(_checkbox(part)).value,
@@ -106,6 +115,7 @@ void main() {
       ]);
       expect(saved!.wordByWord, isTrue);
       expect(saved!.romanizationWordByWord, isTrue);
+      expect(saved!.format, EmbeddedLyricFormat.elrc);
     },
   );
 
@@ -114,7 +124,7 @@ void main() {
     (tester) async {
       EmbeddedLyricOptions? saved;
       await _open(tester, save: (options) async => saved = options);
-      expect(find.byType(BakaCard), findsNWidgets(3));
+      expect(find.byType(BakaCard), findsNWidgets(5));
       await _tap(tester, _checkbox(EmbeddedLyricPart.original));
       final originalTiming = find.byKey(
         const ValueKey('embedded-original-timing'),
@@ -293,6 +303,8 @@ void main() {
     ) async {
       await _open(tester, brightness: brightness, save: (_) async {});
       final handle = find.byKey(const ValueKey('embedded-drag-original'));
+      await tester.ensureVisible(handle);
+      await tester.pumpAndSettle();
       final gesture = await tester.startGesture(tester.getCenter(handle));
       await gesture.moveBy(const Offset(0, 24));
       await tester.pump(const Duration(milliseconds: 300));
@@ -399,9 +411,125 @@ void main() {
       addTearDown(tester.view.reset);
       activeLanguage = language;
       await _open(tester, scale: 2, save: (_) async {});
+      for (final format in EmbeddedLyricFormat.values) {
+        final row = find.byKey(ValueKey('embedded-format-${format.name}'));
+        await _tap(
+          tester,
+          find.descendant(of: row, matching: find.byType(MiuixRadioButton)),
+        );
+        expect(tester.widget<MiuixRadioButtonPreference>(row).selected, isTrue);
+        expect(tester.takeException(), isNull);
+      }
       await tester.ensureVisible(find.byKey(const ValueKey('embedded-save')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('format switching preserves draft and saved format reopens', (
+    tester,
+  ) async {
+    EmbeddedLyricOptions? saved;
+    const initial = EmbeddedLyricOptions(
+      order: [EmbeddedLyricPart.translation, EmbeddedLyricPart.original],
+      wordByWord: false,
+      romanizationWordByWord: true,
+    );
+    await _open(tester, options: initial, save: (value) async => saved = value);
+    for (final format in EmbeddedLyricFormat.values.reversed) {
+      await _tap(
+        tester,
+        find.byKey(ValueKey('embedded-format-${format.name}')),
+      );
+      expect(
+        tester
+            .widget<MiuixCheckboxPreference>(
+              _checkbox(EmbeddedLyricPart.romanization),
+            )
+            .value,
+        isFalse,
+      );
+      expect(
+        tester
+            .widget<MiuixSwitchPreference>(
+              find.byKey(const ValueKey('embedded-original-timing')),
+            )
+            .value,
+        isFalse,
+      );
+      expect(
+        tester
+            .widget<MiuixSwitchPreference>(
+              find.byKey(const ValueKey('embedded-romanization-timing')),
+            )
+            .value,
+        isTrue,
+      );
+    }
+    await _tap(
+      tester,
+      find.byKey(const ValueKey('embedded-format-complexTtml')),
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('embedded-format-summary')))
+          .data,
+      '普通歌词 ELRC · 复杂歌词 TTML',
+    );
+    await _tap(tester, find.byKey(const ValueKey('embedded-save')));
+    expect(saved!.format, EmbeddedLyricFormat.complexTtml);
+    expect(saved!.order, initial.order);
+    expect(saved!.wordByWord, initial.wordByWord);
+    expect(saved!.romanizationWordByWord, initial.romanizationWordByWord);
+    await _open(
+      tester,
+      options: EmbeddedLyricOptions.fromJson(saved!.toJson())!,
+      save: (_) async {},
+    );
+    expect(
+      tester
+          .widget<MiuixRadioButtonPreference>(
+            find.byKey(const ValueKey('embedded-format-complexTtml')),
+          )
+          .selected,
+      isTrue,
+    );
+    expect(embeddedLyricSummary(saved!), startsWith('普通歌词 ELRC · 复杂歌词 TTML\n'));
+  });
+
+  testWidgets('pending save freezes every format and content control', (
+    tester,
+  ) async {
+    final pending = Completer<void>();
+    await _open(tester, save: (_) => pending.future);
+    final save = find.byKey(const ValueKey('embedded-save'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pump();
+    for (final format in EmbeddedLyricFormat.values) {
+      final row = tester.widget<MiuixRadioButtonPreference>(
+        find.byKey(ValueKey('embedded-format-${format.name}')),
+      );
+      expect(row.enabled, isFalse);
+      expect(row.onClick, isNull);
+    }
+    for (final part in EmbeddedLyricPart.values) {
+      expect(
+        tester.widget<MiuixCheckboxPreference>(_checkbox(part)).enabled,
+        isFalse,
+      );
+    }
+    expect(
+      tester
+          .widget<MiuixSwitchPreference>(
+            find.byKey(const ValueKey('embedded-original-timing')),
+          )
+          .enabled,
+      isFalse,
+    );
+    expect(tester.widget<MiuixButton>(save).onPressed, isNull);
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('open'), findsOneWidget);
+  });
 }

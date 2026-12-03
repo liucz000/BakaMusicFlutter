@@ -236,7 +236,8 @@ void main() {
           await File(completed.filePath).readAsBytes(),
           allowMalformed: true,
         );
-        expect(tagText, contains('<tt '));
+        expect(tagText.contains('<tt '), isFalse);
+        expect(tagText.contains('[00:01.000]Translated lyric'), isTrue);
         expect(tagText, contains('Translated lyric'));
         expect(tagText, isNot(contains('Resumed lyric')));
       },

@@ -32,6 +32,7 @@ export 'download_cancellation.dart';
 import 'download_directory.dart';
 import 'download_postprocess.dart';
 import 'embedded_lyric_options.dart';
+import 'embedded_lyric_preferences.dart';
 import 'download_state_ffi.dart';
 import 'file_naming.dart';
 import 'ios_background_download.dart';
@@ -443,7 +444,7 @@ class DownloadService {
   static const _lyricFilePrefsKey = 'download.writeLyricFile';
   static const _conversionPrefsKey = 'download.conversion';
   static const _mp3BitratePrefsKey = 'download.mp3Bitrate';
-  static const _embeddedLyricsPrefsKey = 'download.embeddedLyrics.v1';
+  static const _embeddedLyricsPrefsKey = EmbeddedLyricPreferences.key;
 
   final QualityResolver _resolver;
   final RustBridge _bridge;
@@ -1297,7 +1298,12 @@ class DownloadService {
     } catch (_) {}
   }
 
-  Future<void> setPostprocessOptions(DownloadPostprocessOptions options) async {
+  Future<void> setPostprocessOptions(DownloadPostprocessOptions options) =>
+      EmbeddedLyricPreferences.save(() => _persistPostprocessOptions(options));
+
+  Future<void> _persistPostprocessOptions(
+    DownloadPostprocessOptions options,
+  ) async {
     final prefs = await SharedPreferences.getInstance();
     final values = <String, Object>{
       _metadataPrefsKey: options.writeMetadata,

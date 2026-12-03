@@ -8,6 +8,12 @@ import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../ui/wallpaper/theme_wallpaper.dart';
 import '../../widgets/baka_card.dart';
 
+String _formatSummary(EmbeddedLyricFormat format) => switch (format) {
+  EmbeddedLyricFormat.elrc => 'ELRC',
+  EmbeddedLyricFormat.complexTtml => tr('普通歌词 ELRC · 复杂歌词 TTML'),
+  EmbeddedLyricFormat.ttml => tr('全部使用 TTML'),
+};
+
 String embeddedLyricSummary(EmbeddedLyricOptions options) {
   final timing = <String>[
     if (options.order.contains(EmbeddedLyricPart.original) &&
@@ -18,6 +24,7 @@ String embeddedLyricSummary(EmbeddedLyricOptions options) {
       tr('音译逐字'),
   ];
   return [
+    _formatSummary(options.format),
     options.order.map((part) => part.label).join(' → '),
     timing.isEmpty ? tr('按句') : timing.join(' · '),
   ].join('\n');
@@ -43,6 +50,7 @@ class _EmbeddedLyricSettingsPageState extends State<EmbeddedLyricSettingsPage> {
   late final Set<EmbeddedLyricPart> _selected;
   late bool _wordByWord;
   late bool _romanizationWordByWord;
+  late EmbeddedLyricFormat _format;
   bool _busy = false;
   String? _error;
 
@@ -50,6 +58,7 @@ class _EmbeddedLyricSettingsPageState extends State<EmbeddedLyricSettingsPage> {
   void initState() {
     super.initState();
     final options = widget.initialOptions;
+    _format = options.format;
     _selected = options.order.toSet();
     _parts = [
       ...options.order,
@@ -73,6 +82,7 @@ class _EmbeddedLyricSettingsPageState extends State<EmbeddedLyricSettingsPage> {
     final route = ModalRoute.of(context);
     final navigator = Navigator.of(context);
     final options = EmbeddedLyricOptions(
+      format: _format,
       order: _parts.where(_selected.contains).toList(growable: false),
       wordByWord: _wordByWord,
       romanizationWordByWord: _romanizationWordByWord,
@@ -153,6 +163,17 @@ class _EmbeddedLyricSettingsPageState extends State<EmbeddedLyricSettingsPage> {
     );
   }
 
+  Widget _formatRow(EmbeddedLyricFormat format, String title, String summary) =>
+      MiuixRadioButtonPreference(
+        key: ValueKey('embedded-format-${format.name}'),
+        title: tr(title),
+        summary: tr(summary),
+        selected: _format == format,
+        enabled: !_busy,
+        insideMargin: const EdgeInsets.symmetric(vertical: 12),
+        onClick: _busy ? null : () => setState(() => _format = format),
+      );
+
   Widget _preview(EmbeddedLyricPart part) {
     final timed = switch (part) {
       EmbeddedLyricPart.original => _wordByWord,
@@ -204,7 +225,7 @@ class _EmbeddedLyricSettingsPageState extends State<EmbeddedLyricSettingsPage> {
         builder: (context) => MiuixScaffold(
           containerColor: Colors.transparent,
           topBar: WallpaperSmallTopAppBar(
-            title: tr('嵌入歌词设置'),
+            title: tr('内嵌歌词'),
             titlePadding: 72,
             navigationIcon: IconButton(
               tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -222,7 +243,26 @@ class _EmbeddedLyricSettingsPageState extends State<EmbeddedLyricSettingsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _card(tr('歌词内容与顺序'), tr('勾选要写入的内容，拖动调整每句内的排列顺序。'), [
+                  _card(tr('写入格式'), tr('选择优先兼容其他播放器，还是保留复杂歌词的声部信息。'), [
+                    _formatRow(
+                      EmbeddedLyricFormat.elrc,
+                      'ELRC（默认）',
+                      '写入所选内容和可用的逐字时间，优先兼容其他播放器。对唱分组、伴唱关系等信息会简化。',
+                    ),
+                    _formatRow(
+                      EmbeddedLyricFormat.complexTtml,
+                      '复杂歌词使用 TTML',
+                      '普通歌词写入 ELRC；需要保留对唱、伴唱或并行声部等信息时写入 TTML。部分播放器可能无法显示 TTML 歌词。',
+                    ),
+                    _formatRow(
+                      EmbeddedLyricFormat.ttml,
+                      '全部使用 TTML',
+                      '所有歌曲均写入 TTML，保留所选内容的复杂结构与时间信息。需要播放器支持 TTML 内嵌歌词。',
+                    ),
+                    Text(tr('保留的信息受内容选择与逐字开关约束；ELRC 逐字显示也取决于播放器支持。')),
+                  ]),
+                  const SizedBox(height: 12),
+                  _card(tr('歌词内容与顺序'), tr('勾选要写入的内容，拖动调整排列顺序。没有提供的内容会跳过。'), [
                     ReorderableListView(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
@@ -241,12 +281,13 @@ class _EmbeddedLyricSettingsPageState extends State<EmbeddedLyricSettingsPage> {
                         for (var i = 0; i < _parts.length; i++) _partRow(i),
                       ],
                     ),
+                    Text(tr('ELRC 按此顺序写入；TTML 的显示顺序由播放器决定。')),
                   ]),
                   const SizedBox(height: 12),
-                  _card(tr('逐字时间'), tr('逐字高亮效果取决于播放应用。'), [
+                  _card(tr('逐字时间'), tr('有逐字时间时保留；没有时按行写入。逐字显示效果取决于播放器支持。'), [
                     MiuixSwitchPreference(
                       key: const ValueKey('embedded-original-timing'),
-                      title: tr('保留逐字时间'),
+                      title: tr('原文逐字时间'),
                       summary: tr('有逐字时间时保留，缺失时按逐行写入。'),
                       value: _wordByWord,
                       enabled:
@@ -256,7 +297,7 @@ class _EmbeddedLyricSettingsPageState extends State<EmbeddedLyricSettingsPage> {
                     ),
                     MiuixSwitchPreference(
                       key: const ValueKey('embedded-romanization-timing'),
-                      title: tr('保留音译逐字时间'),
+                      title: tr('音译逐字时间'),
                       summary: tr('有音译逐字时间时保留，缺失时按逐行写入。'),
                       value: _romanizationWordByWord,
                       enabled:
@@ -267,28 +308,34 @@ class _EmbeddedLyricSettingsPageState extends State<EmbeddedLyricSettingsPage> {
                     ),
                   ]),
                   const SizedBox(height: 12),
-                  _card(tr('效果预览'), tr('示例内容，实际以歌曲提供的歌词为准。'), [
+                  _card(tr('内容示意'), tr('仅示意所选内容与顺序，实际显示方式由播放器决定。'), [
+                    Text(
+                      _formatSummary(_format),
+                      key: const ValueKey('embedded-format-summary'),
+                    ),
+                    const SizedBox(height: 8),
                     for (final part in _parts.where(_selected.contains))
                       _preview(part),
                   ]),
                   const SizedBox(height: 16),
-                  Text(tr('仅用于之后新建的下载任务，不修改已下载文件。')),
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Text(
-                        tr(_error!),
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
+                  _card(tr('生效范围'), tr('用于之后新建的下载任务和本地歌曲的歌词写入，不修改已有文件。'), [
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Text(
+                          tr(_error!),
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
                         ),
                       ),
+                    const SizedBox(height: 16),
+                    MiuixButton(
+                      key: const ValueKey('embedded-save'),
+                      onPressed: _busy ? null : _save,
+                      child: Text(tr(_busy ? '保存中…' : '保存')),
                     ),
-                  const SizedBox(height: 16),
-                  MiuixButton(
-                    key: const ValueKey('embedded-save'),
-                    onPressed: _busy ? null : _save,
-                    child: Text(tr(_busy ? '保存中…' : '保存')),
-                  ),
+                  ]),
                 ],
               ),
             ),

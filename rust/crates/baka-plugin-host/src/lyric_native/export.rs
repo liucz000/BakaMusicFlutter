@@ -102,6 +102,103 @@ pub fn format_embedded(lines: &[Line], raw: &str, options: &Options) -> String {
     format_inner(lines, raw, options, false)
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EmbeddedFormat {
+    #[default]
+    Elrc,
+    ComplexTtml,
+    Ttml,
+}
+
+/// Decide from the selected repaired content, never the source file format.
+pub fn format_embedded_with_strategy(
+    lines: &[Line],
+    raw: &str,
+    options: &Options,
+    strategy: EmbeddedFormat,
+) -> String {
+    if strategy == EmbeddedFormat::Ttml
+        || (strategy == EmbeddedFormat::ComplexTtml && embedded_requires_ttml(lines, options))
+    {
+        format_embedded_document(lines, raw, options)
+    } else {
+        format_embedded(lines, raw, options)
+    }
+}
+
+fn embedded_requires_ttml(lines: &[Line], options: &Options) -> bool {
+    let mut intervals = Vec::new();
+    for line in lines {
+        let selected: Vec<_> = options
+            .order
+            .iter()
+            .copied()
+            .filter(|part| !document_part(line, *part).0.trim().is_empty())
+            .collect();
+        if selected.is_empty() {
+            continue;
+        }
+        if line.is_bg || line.is_duet || line.is_duet_partner || line.has_singer_label {
+            return true;
+        }
+        if !options.with_timestamp {
+            continue;
+        }
+        intervals.push((milliseconds(line.time), milliseconds(line.end_time)));
+        for part in selected {
+            let word_mode = match part {
+                Part::Romanization => options.romanization_word_by_word,
+                _ => options.word_by_word,
+            };
+            let (text, words, timed) = document_part(line, part);
+            if !word_mode || !timed || words.is_empty() {
+                continue;
+            }
+            let roman = part == Part::Original
+                && options.order.contains(&Part::Romanization)
+                && options.romanization_word_by_word;
+            if words.iter().any(|word| {
+                !word.ruby.is_empty()
+                    || (roman
+                        && word
+                            .roman_word
+                            .as_ref()
+                            .is_some_and(|text| !text.is_empty()))
+            }) {
+                return true;
+            }
+            // ELRC has starts and a final endpoint, not independent token ends.
+            // Contiguous words (including clocks inferred from the next word)
+            // are ordinary ELRC; gaps, overlaps and noncontiguous text are not.
+            let joined: String = words.iter().map(|word| word.text.as_str()).collect();
+            if joined.is_empty() || !text.contains(&joined) {
+                return true;
+            }
+            if words
+                .windows(2)
+                .any(|pair| milliseconds(pair[0].end_time) != milliseconds(pair[1].start_time))
+                || words
+                    .last()
+                    .is_some_and(|word| milliseconds(word.end_time) < milliseconds(line.end_time))
+            {
+                return true;
+            }
+        }
+    }
+    // Whole-line translation/romanization shares its vocal's interval; it is
+    // never counted as a second singer. Sorting avoids relying on input order.
+    intervals.sort_unstable();
+    let mut previous_end = 0;
+    for (start, end) in intervals {
+        if start < previous_end {
+            return true;
+        }
+        previous_end = previous_end.max(end);
+    }
+    false
+}
+
 /// Semantic TTML for embedded lyrics. Original text is the primary vocal when
 /// selected and available; otherwise the first available selected part becomes
 /// the primary text, so translation-only/romanization-only exports still play.
@@ -400,6 +497,147 @@ mod tests {
             duration: end - start,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn embedded_strategy_defaults_to_elrc_and_does_not_classify_by_source() {
+        let raw = "<tt xmlns=\"http://www.w3.org/ns/ttml\"><body><div><p begin=\"1s\" end=\"2s\">Ordinary<span role=\"x-translation\">Translation</span></p><p begin=\"3s\" end=\"4s\">Next</p></div></body></tt>";
+        let lines = parse_core(raw).unwrap();
+        assert_eq!(EmbeddedFormat::default(), EmbeddedFormat::Elrc);
+        for strategy in [EmbeddedFormat::Elrc, EmbeddedFormat::ComplexTtml] {
+            let output = format_embedded_with_strategy(&lines, raw, &Options::default(), strategy);
+            assert!(output.starts_with("[00:01.000]"), "{output}");
+            assert!(output.contains("Ordinary"));
+        }
+        assert!(
+            format_embedded_with_strategy(&lines, raw, &Options::default(), EmbeddedFormat::Ttml)
+                .starts_with("<?xml")
+        );
+        // Normal ELRC endpoints inferred from the next word are representable.
+        let lines =
+            parse_core("[00:01.000]<00:01.000>A<00:02.000>B<00:03.000>\n[00:04.000]Next").unwrap();
+        assert!(!embedded_requires_ttml(&lines, &Options::default()));
+        assert!(!embedded_requires_ttml(&[rich_line()], &Options::default()));
+    }
+
+    #[test]
+    fn embedded_auto_preserves_vocals_and_independent_overlaps() {
+        for role in 0..4 {
+            let mut line = rich_line();
+            match role {
+                0 => line.is_bg = true,
+                1 => line.is_duet = true,
+                2 => line.is_duet_partner = true,
+                _ => line.has_singer_label = true,
+            }
+            assert!(embedded_requires_ttml(&[line.clone()], &Options::default()));
+            assert!(
+                format_embedded_with_strategy(
+                    &[line.clone()],
+                    "",
+                    &Options::default(),
+                    EmbeddedFormat::ComplexTtml
+                )
+                .starts_with("<?xml")
+            );
+            assert!(
+                !format_embedded_with_strategy(
+                    &[line],
+                    "",
+                    &Options::default(),
+                    EmbeddedFormat::Elrc
+                )
+                .starts_with("<?xml")
+            );
+        }
+        let main = Line {
+            time: 1.,
+            end_time: 6.,
+            lrc: "Main vocal".into(),
+            ..Default::default()
+        };
+        let overlap = Line {
+            time: 3.,
+            end_time: 4.,
+            lrc: "Independent vocal".into(),
+            ..Default::default()
+        };
+        assert!(embedded_requires_ttml(
+            &[overlap, main],
+            &Options::default()
+        ));
+        let missing = Line {
+            time: 1.,
+            end_time: 9.,
+            translation: Some("Only translation".into()),
+            is_bg: true,
+            ..Default::default()
+        };
+        let options = Options {
+            order: vec![Part::Original],
+            ..Default::default()
+        };
+        assert!(!embedded_requires_ttml(&[missing], &options));
+    }
+
+    #[test]
+    fn embedded_auto_uses_only_selected_enabled_rich_content() {
+        let original_only = Options {
+            order: vec![Part::Original],
+            ..Default::default()
+        };
+        let mut line = rich_line();
+        line.romanization = Some("roma text".into());
+        line.romanization_words = vec![timed_word("roma ", 1., 1.2), timed_word("text", 1.5, 2.)];
+        assert!(embedded_requires_ttml(&[line.clone()], &Options::default()));
+        assert!(!embedded_requires_ttml(&[line.clone()], &original_only));
+        let disabled = Options {
+            romanization_word_by_word: false,
+            ..Default::default()
+        };
+        assert!(!embedded_requires_ttml(&[line.clone()], &disabled));
+        line.romanization_words.clear();
+        line.has_romanization_word_timeline = false;
+        line.words[0].roman_word = Some("reading".into());
+        assert!(embedded_requires_ttml(&[line.clone()], &Options::default()));
+        assert!(!embedded_requires_ttml(&[line.clone()], &original_only));
+        assert!(!embedded_requires_ttml(&[line.clone()], &disabled));
+        line.words[0].ruby = vec![timed_word("ruby", 1.1, 2.)];
+        assert!(embedded_requires_ttml(&[line.clone()], &original_only));
+        let translation_only = Options {
+            order: vec![Part::Translation],
+            ..Default::default()
+        };
+        assert!(!embedded_requires_ttml(&[line.clone()], &translation_only));
+        let no_words = Options {
+            word_by_word: false,
+            ..original_only
+        };
+        assert!(!embedded_requires_ttml(&[line], &no_words));
+    }
+
+    #[test]
+    fn embedded_auto_detects_word_gaps_overlaps_and_unmatched_text() {
+        for (first_end, second_start) in [(1.2, 1.5), (1.7, 1.5)] {
+            let line = Line {
+                time: 1.,
+                end_time: 2.,
+                lrc: "AB".into(),
+                has_word_timeline: true,
+                words: vec![
+                    timed_word("A", 1., first_end),
+                    timed_word("B", second_start, 2.),
+                ],
+                ..Default::default()
+            };
+            assert!(embedded_requires_ttml(&[line], &Options::default()));
+        }
+        let mut line = rich_line();
+        line.words[0].end_time = 1.9;
+        assert!(embedded_requires_ttml(&[line.clone()], &Options::default()));
+        line.words = vec![timed_word("Ori", 1., 1.5), timed_word("ginal", 1.5, 2.)];
+        line.lrc = "Ori untimed ginal".into();
+        assert!(embedded_requires_ttml(&[line], &Options::default()));
     }
 
     #[test]

@@ -34,7 +34,7 @@ class DownloadPostprocessOptions {
   final bool writeLyrics;
   final bool writeLyricFile;
 
-  /// Null retains the existing native export contract for upgraded settings/jobs.
+  /// Null uses the fixed legacy ELRC defaults, never the current preference.
   final EmbeddedLyricOptions? embeddedLyrics;
   final DownloadConversion conversion;
   final DownloadMp3Bitrate mp3Bitrate;

@@ -94,6 +94,7 @@ void main() {
       final text = await bridge.getLyric(track);
       expect(text.nativeLines, isNotEmpty);
       final options = const EmbeddedLyricOptions(
+        format: EmbeddedLyricFormat.ttml,
         order: [EmbeddedLyricPart.translation, EmbeddedLyricPart.original],
         wordByWord: false,
         romanizationWordByWord: false,
@@ -174,7 +175,7 @@ void main() {
   );
 
   test(
-    'default and restored embedded lyrics roundtrip native semantics',
+    'complex and explicit TTML downloads roundtrip native semantics',
     () async {
       SharedPreferences.setMockInitialValues({});
       final bridge = await RustBridge.ensure({});
@@ -210,20 +211,49 @@ void main() {
       final originals = await Directory('${directory.path}/originals').create();
       final nativeDirectory = await Directory('${directory.path}/library')
           .create();
-      final variants = <String, DownloadPostprocessOptions>{
-        'default': const DownloadPostprocessOptions(
+      for (final options in [
+        const DownloadPostprocessOptions(writeCover: false),
+        const DownloadPostprocessOptions(
           writeCover: false,
-          writeLyricFile: true,
-        ),
-        'restored-null': const DownloadPostprocessOptions(
-          writeCover: false,
-          writeLyricFile: true,
           embeddedLyrics: null,
         ),
-        'explicit-legacy': const DownloadPostprocessOptions(
+        const DownloadPostprocessOptions(
+          writeCover: false,
+          embeddedLyrics: EmbeddedLyricOptions.legacy,
+        ),
+      ]) {
+        final file = await File(
+          'rust/crates/baka-ffi/tests/tag_fixtures/tone.flac',
+        ).copy('${directory.path}/default.flac');
+        final result = await postprocessDownloadedTrack(
+          filePath: file.path,
+          track: track,
+          bridge: bridge,
+          options: options,
+        );
+        expect(result.warnings, isEmpty);
+        final tags = utf8.decode(
+          await file.readAsBytes(),
+          allowMalformed: true,
+        );
+        expect(tags, contains('[00:01.000]'));
+        expect(tags, contains('Main translation'));
+        expect(tags, isNot(contains('<tt ')));
+      }
+      final variants = <String, DownloadPostprocessOptions>{
+        'complex': const DownloadPostprocessOptions(
           writeCover: false,
           writeLyricFile: true,
-          embeddedLyrics: EmbeddedLyricOptions.legacy,
+          embeddedLyrics: EmbeddedLyricOptions(
+            format: EmbeddedLyricFormat.complexTtml,
+          ),
+        ),
+        'ttml': const DownloadPostprocessOptions(
+          writeCover: false,
+          writeLyricFile: true,
+          embeddedLyrics: EmbeddedLyricOptions(
+            format: EmbeddedLyricFormat.ttml,
+          ),
         ),
       };
       for (final variant in variants.entries) {
