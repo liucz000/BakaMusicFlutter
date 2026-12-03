@@ -19,7 +19,7 @@ use tokio::sync::mpsc;
 #[path = "flac_pcm_bytes.rs"]
 mod pcm_bytes;
 
-const WINDOW: u64 = 256 * 1024;
+pub(super) const WINDOW: u64 = 256 * 1024;
 pub(super) type Chunk = io::Result<Bytes>;
 
 #[derive(Clone)]
@@ -400,6 +400,12 @@ impl RemoteReader {
 
     pub(super) fn pin_etag(&mut self, etag: Option<HeaderValue>) {
         self.expected_etag = etag;
+    }
+
+    /// Transfer an unread response validated by upstream for 0..WINDOW-1.
+    /// Admission headers and discovery bytes then belong to the same entity.
+    pub(super) fn reuse_initial_response(&mut self, response: reqwest::Response) {
+        self.response = Some(response);
     }
 
     pub(super) fn pin_cancellation(&mut self, token: baka_dtsx_stream::Cancellation) {

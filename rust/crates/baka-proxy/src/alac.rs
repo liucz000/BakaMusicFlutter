@@ -96,8 +96,14 @@ impl MediaProxy {
             return Ok(source);
         }
         let mut headers = source_headers(&source)?;
-        let (response, source_total, skip) =
-            upstream(&self.shared.client, &src, &headers, 0, 0).await?;
+        let (response, source_total, skip) = upstream(
+            &self.shared.client,
+            &src,
+            &headers,
+            0,
+            super::flac::WINDOW - 1,
+        )
+        .await?;
         if response.status() != StatusCode::PARTIAL_CONTENT || skip != 0 {
             return Err("ALAC playback requires HTTP Range".into());
         }
@@ -105,7 +111,6 @@ impl MediaProxy {
             v.to_str()
                 .is_ok_and(|s| s.starts_with('"') && s.ends_with('"') && s.len() >= 2)
         });
-        drop(response);
         if let Some(etag) = &etag {
             headers.insert("if-match", etag.clone());
         }
@@ -147,6 +152,7 @@ impl MediaProxy {
             let _permit = permit;
             let mut remote = RemoteReader::new(shared, provisional, runtime, sender, source_total);
             remote.pin_etag(expected_etag);
+            remote.reuse_initial_response(response);
             let input = DiscoveryReader {
                 inner: remote,
                 remaining: MAX_LAYOUT,

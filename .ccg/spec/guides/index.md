@@ -515,3 +515,9 @@ keep both independent parser budgets and cancellation before cached hits. Compar
 against a retention-disabled original reader, include fragmented-response resume,
 EOF/backward replay and parked cancellation. Requested range lengths do not prove
 actual network transfer, peak memory or device latency.
+
+When reusing an admission response, transfer an unread body only to a fresh reader
+at offset zero and request its exact bounded window. Preserve initial range,
+length and encoding checks and pin subsequent reads to its observed strong ETag.
+Test slow-body readiness and caller cancellation before required metadata arrives;
+assert origin closure rather than only task cancellation.
