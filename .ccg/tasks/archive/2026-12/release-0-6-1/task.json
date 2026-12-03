@@ -1,0 +1,12 @@
+{
+  "id": "release-0-6-1",
+  "title": "Push 0.6.1 mobile version build",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "release",
+  "currentPhase": "completed",
+  "nextAction": "Push validated version commit and confirm combined mobile workflow starts",
+  "createdAt": "2026-12-03T15:53:16.5168429Z",
+  "branch": "main"
+}

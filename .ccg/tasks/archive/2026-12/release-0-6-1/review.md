@@ -1,0 +1,3 @@
+Local review: approved. The only application change is pubspec.yaml version 0.6.0+6000 -> 0.6.1+6001. Existing combined mobile workflow builds Android and unsigned iOS after a main version push and owns release tags/publication. External Claude review skipped per the machine-wide user instruction. No new conventions to add to the project spec.
+
+Validation: python -m unittest discover -s scripts -p test_mobile_ci.py (31 passed); python scripts/ci_mobile.py version (build=true, version=0.6.1+6001); git diff --check (passed). CI build outcomes and device validation are separate from host release-gate checks.
