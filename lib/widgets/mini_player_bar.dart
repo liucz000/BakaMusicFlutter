@@ -168,6 +168,9 @@ class MiniPlayerBar extends StatelessWidget {
                         ClipRect(
                           child: Align(
                             widthFactor: 1 - collapse,
+                            // The standalone landscape bar receives a finite
+                            // height; only the queue width should expand/shrink.
+                            heightFactor: 1,
                             child: IgnorePointer(
                               ignoring: collapse > 0,
                               child: ExcludeSemantics(

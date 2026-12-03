@@ -506,6 +506,9 @@ Fixed-height collapsed players must pass finite vertical constraints to their
 content. A centered Column still top-aligns overflowing children when remaining
 space becomes negative. Regress actual font metrics and system text scaling,
 not only the default test font; keep artwork centered independently of metadata.
+Width-only queue reveal wrappers must also shrink-wrap their height. A Row's
+loose but finite landscape height can make an Align without heightFactor fill
+the workspace; regress the real shell and rotation during the portrait morph.
 
 ## Startup work and discovery measurements
 
