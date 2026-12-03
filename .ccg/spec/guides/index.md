@@ -521,3 +521,10 @@ at offset zero and request its exact bounded window. Preserve initial range,
 length and encoding checks and pin subsequent reads to its observed strong ETag.
 Test slow-body readiness and caller cancellation before required metadata arrives;
 assert origin closure rather than only task cancellation.
+
+Local lyric reads share serialized original-asset access with audio preparation.
+After required library binding and original-write barriers, reserve playback
+resolution before publishing the track to synchronous lyric consumers. Do not
+wait for preparation before publishing the selection. Regress a held lyric read,
+an already-open consumer and superseded prepared-lease cleanup with real audio.
+Keep online concurrency and existing stale-selection guards intact.

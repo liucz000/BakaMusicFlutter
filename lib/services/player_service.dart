@@ -2116,11 +2116,29 @@ class PlayerService {
       if (token != _playToken) return;
       unawaited(_persist());
       resolvedTrack.value = null;
-      currentTrack.value = track;
-      if (track.isLocal && _resolver.localResolver == null) {
-        await prepareLocalPlayback?.call();
-        if (token != _playToken) return;
+      Future<ResolvedMedia>? localResolution;
+      if (track.isLocal) {
+        try {
+          if (_resolver.localResolver == null) {
+            await prepareLocalPlayback?.call();
+            if (token != _playToken) return;
+          }
+          final originalMutation =
+              _localOriginalMutations[track.raw['assetId']];
+          if (originalMutation != null) {
+            await originalMutation;
+            if (token != _playToken) return;
+          }
+        } catch (_) {
+          if (token == _playToken) currentTrack.value = track;
+          rethrow;
+        }
+        // Reserve original access before synchronous track listeners can queue
+        // optional lyrics on the same serial adapter. Publish without waiting
+        // for native preparation, then await this one resolution below.
+        localResolution = resolve();
       }
+      currentTrack.value = track;
       // Start lyrics independently, even when the player page is closed.
       unawaited(
         RustBridge.instance
@@ -2165,12 +2183,7 @@ class PlayerService {
               .catchError((Object _) {}),
         );
       }
-      final originalMutation = _localOriginalMutations[track.raw['assetId']];
-      if (track.isLocal && originalMutation != null) {
-        await originalMutation;
-        if (token != _playToken) return;
-      }
-      var resolved = await resolve();
+      var resolved = await (localResolution ?? resolve());
       if (token != _playToken) {
         await LocalMediaResolver.releasePlaybackLease(
           resolved.source.playbackLease,
