@@ -1,0 +1,12 @@
+{
+  "id": "restore-local-presentation-online",
+  "title": "Restore local song presentation during online startup",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "player",
+  "currentPhase": "completed",
+  "nextAction": "Archived with atomic implementation commit",
+  "createdAt": "2026-12-03T06:26:59.542529Z",
+  "branch": "main"
+}

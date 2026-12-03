@@ -2,6 +2,11 @@
 
 ## Local original media edits
 
+Silent queue restore must open the local library and restore saved source
+bindings when the selected song is local, including an online-owned queue.
+Read presentation metadata/artwork without preparing audio or changing workspace;
+late resolver binding must also invalidate lyric consumers.
+
 Search selections for a local song must embed into its authorized original
 before publishing playback updates. Preserve unrelated tags and audio, validate
 both track and asset identity, and scope Android writable descriptors through

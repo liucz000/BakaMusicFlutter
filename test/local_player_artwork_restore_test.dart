@@ -111,7 +111,9 @@ void main() {
     expect(player.currentTrack.value!.artwork, isNull);
     final snapshot = player.queueNotifier.value;
     final library = _Library();
+    final lyricRevision = player.lyricSourceRevision.value;
     player.setLocalMediaResolver(LocalMediaResolver(library));
+    expect(player.lyricSourceRevision.value, lyricRevision + 1);
     await tester.pumpWidget(
       MiuixSystemTheme(
         child: const MaterialApp(home: Scaffold(body: MiniPlayerBar())),

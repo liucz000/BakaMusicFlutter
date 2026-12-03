@@ -28,6 +28,7 @@ import '../player/artwork_network.dart';
 import 'library_service.dart';
 import 'quality_resolver.dart';
 import 'local_media_resolver.dart';
+import 'local_library_service.dart';
 import 'media_notification.dart';
 import 'media_artwork_publisher.dart';
 import 'background_playback.dart';
@@ -1507,12 +1508,15 @@ class PlayerService {
     _resolver.localResolver = resolver;
     LibraryService.bindLocalLibrary(resolver?.library);
     RustBridge.instance.localLyricLoader = resolver?.resolveLyrics;
-    if (changed) unawaited(_restoreLocalArtwork());
+    if (changed) {
+      if (currentTrack.value?.isLocal == true) lyricSourceRevision.value++;
+      unawaited(_restoreLocalPresentation());
+    }
   }
 
   // Restore presentation independently of audio admission. The library may be
   // bound before or after the saved queue; never resolve/load a source here.
-  Future<void> _restoreLocalArtwork() async {
+  Future<void> _restoreLocalPresentation() async {
     final track = currentTrack.value;
     final resolver = _resolver.localResolver;
     final assetId = track?.raw['assetId'];
@@ -1540,10 +1544,29 @@ class PlayerService {
           !asset.available) {
         return;
       }
-      final artwork = await resolver.library.resolveArtwork(assetId);
+      LocalAudioMetadata? metadata;
+      try {
+        metadata = await resolver.library.resolveMetadata(assetId);
+      } catch (_) {
+        // Retain saved tags when an original cannot currently be inspected.
+      }
+      if (!isCurrent()) return;
+      var artwork = track.artwork;
+      try {
+        artwork = await resolver.library.resolveArtwork(assetId);
+      } catch (_) {
+        // An unavailable cover must not discard successfully restored tags.
+      }
       if (!isCurrent()) return;
       currentTrack.value = Track.fromJson({
         ...track.toPluginJson(),
+        if (metadata?.status == 'parsed') ...{
+          'title': metadata!.title ?? track.title,
+          'artists': metadata.artists,
+          'album': metadata.album ?? track.album,
+          if (metadata.durationMs != null)
+            'duration': metadata.durationMs! / 1000,
+        },
         'artwork': artwork,
       }, providerId: track.providerId);
     } catch (_) {
@@ -2520,9 +2543,10 @@ class PlayerService {
         });
         _needsSelectedSource = true;
         _resumePositionMs = _queueResumePosition ?? Duration.zero;
+        await _prepareRestoredLocalLibrary();
         currentTrack.value = _queue.isEmpty ? null : _queue[_queueIndex];
         _publishQueue();
-        unawaited(_restoreLocalArtwork());
+        await _restoreLocalPresentation();
         _startupAutoplayPending =
             _queue.isNotEmpty &&
             RustBridge.instance.playbackQueue({
@@ -2552,9 +2576,10 @@ class PlayerService {
 
       loopModeNotifier.value = _loopMode;
       shuffleNotifier.value = _shuffle;
+      await _prepareRestoredLocalLibrary();
       currentTrack.value = _queue.isEmpty ? null : _queue[_queueIndex];
       _publishQueue();
-      unawaited(_restoreLocalArtwork());
+      await _restoreLocalPresentation();
       restoredQueue = _queue.isNotEmpty;
     } catch (_) {
       // 坏档不阻塞启动。
@@ -2569,6 +2594,20 @@ class PlayerService {
           playbackError.value = error.toString();
         }),
       );
+    }
+  }
+
+  Future<void> _prepareRestoredLocalLibrary() async {
+    if (_queueIndex < 0 ||
+        _queueIndex >= _queue.length ||
+        !_queue[_queueIndex].isLocal ||
+        _resolver.localResolver != null) {
+      return;
+    }
+    try {
+      await prepareLocalPlayback?.call();
+    } catch (_) {
+      // Preserve the saved queue; explicit playback or the library can retry.
     }
   }
 
