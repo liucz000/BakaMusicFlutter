@@ -5,6 +5,73 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'pending seek freezes old samples and completion resumes the clock',
+    (tester) async {
+      final positions = StreamController<Duration>(sync: true);
+      final seeks = StreamController<Duration>(sync: true);
+      final state = ValueNotifier<({Duration position, bool pending})?>(null);
+      final clock = LyricClock();
+      clock.bind(
+        positionStream: positions.stream,
+        playingStream: const Stream.empty(),
+        seekStream: seeks.stream,
+        seekState: state,
+        initialPlaying: true,
+        initialPosition: const Duration(seconds: 10),
+      );
+      clock.start(tester);
+      state.value = (position: const Duration(seconds: 30), pending: true);
+      positions.add(const Duration(seconds: 10));
+      seeks.add(const Duration(seconds: 10));
+      await tester.pump(const Duration(seconds: 2));
+      expect(clock.position.value, const Duration(seconds: 30));
+      clock.setLyricsVisible(false);
+      state.value = (
+        position: const Duration(milliseconds: 29900),
+        pending: false,
+      );
+      expect(clock.position.value, const Duration(milliseconds: 29900));
+      expect(clock.lyricPosition.value, const Duration(seconds: 30));
+      clock.setLyricsVisible(true);
+      expect(clock.lyricPosition.value, clock.position.value);
+      positions.add(const Duration(seconds: 31));
+      expect(clock.position.value, const Duration(seconds: 31));
+      clock.dispose();
+      state.value = (position: Duration.zero, pending: true);
+      state.dispose();
+      unawaited(positions.close());
+      unawaited(seeks.close());
+    },
+  );
+
+  test(
+    'binding follows pending seeks without replaying completed seek history',
+    () {
+      final state = ValueNotifier<({Duration position, bool pending})?>((
+        position: const Duration(seconds: 5),
+        pending: false,
+      ));
+      final clock = LyricClock();
+      void bind(Duration initial) => clock.bind(
+        positionStream: const Stream.empty(),
+        playingStream: const Stream.empty(),
+        seekState: state,
+        initialPosition: initial,
+      );
+      bind(const Duration(seconds: 20));
+      expect(clock.position.value, const Duration(seconds: 20));
+      state.value = (position: const Duration(seconds: 30), pending: true);
+      bind(const Duration(seconds: 20));
+      expect(clock.position.value, const Duration(seconds: 30));
+      state.value = null;
+      bind(const Duration(seconds: 40));
+      expect(clock.position.value, const Duration(seconds: 40));
+      clock.dispose();
+      state.dispose();
+    },
+  );
+
   test('hidden lyrics stop notifying while audio position and offsets stay current', () {
     final positions = StreamController<Duration>(sync: true);
     final playing = StreamController<bool>(sync: true);

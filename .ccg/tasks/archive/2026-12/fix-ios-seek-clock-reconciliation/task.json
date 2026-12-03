@@ -1,0 +1,12 @@
+{
+  "id": "fix-ios-seek-clock-reconciliation",
+  "title": "Repair iOS progress and direct seek lyric clock synchronization",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Build a new iOS artifact and verify the affected iPhone",
+  "createdAt": "2026-12-03T05:29:30.701162Z",
+  "branch": "main"
+}

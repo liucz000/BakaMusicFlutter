@@ -412,6 +412,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       speedStream: _player.handler.player.speedStream,
       initialSpeed: _player.handler.player.speed,
       positionStream: _player.positionStream,
+      seekState: _player.handler.seekState,
       seekStream: _player.handler.player.positionDiscontinuityStream
           .where((event) => event.reason == PositionDiscontinuityReason.seek)
           .map((event) => event.event.updatePosition),

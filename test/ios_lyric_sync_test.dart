@@ -30,6 +30,8 @@ class _Audio extends AudioPlayer {
   Duration currentPosition = const Duration(seconds: 10);
   bool audible = false;
   Completer<void>? seekGate;
+  bool emitStaleSeekSample = false;
+  bool emitSeekDiscontinuity = true;
 
   @override
   Duration get position => currentPosition;
@@ -82,13 +84,16 @@ class _Audio extends AudioPlayer {
     currentPosition = position!;
     // just_audio reports a seek discontinuity before the native seek finishes.
     // Hold the routine position sample independently to exercise that window.
-    discontinuities.add(
-      PositionDiscontinuity(
-        PositionDiscontinuityReason.seek,
-        previous,
-        PlaybackEvent(updatePosition: currentPosition),
-      ),
-    );
+    if (emitSeekDiscontinuity) {
+      discontinuities.add(
+        PositionDiscontinuity(
+          PositionDiscontinuityReason.seek,
+          previous,
+          PlaybackEvent(updatePosition: currentPosition),
+        ),
+      );
+    }
+    if (emitStaleSeekSample) positions.add(previous.updatePosition);
     await seekGate?.future;
   }
 
@@ -279,6 +284,81 @@ lyrics:{get:async()=>({rawLrc:Array.from({length:90},(_,i)=>'['+String(Math.floo
     },
   );
 
+  test(
+    'seek completion reconciles native position and fences older requests',
+    () async {
+      final audio = _Audio();
+      final handler = BakaAudioHandler(audioPlayer: audio);
+      final firstGate = Completer<void>();
+      audio.seekGate = firstGate;
+      final first = handler.seek(const Duration(seconds: 30));
+      final secondGate = Completer<void>();
+      audio.seekGate = secondGate;
+      final second = handler.seek(const Duration(seconds: 5));
+      audio.currentPosition = const Duration(seconds: 30);
+      firstGate.complete();
+      await first;
+      expect(handler.seekState.value, (
+        position: const Duration(seconds: 5),
+        pending: true,
+      ));
+      audio.currentPosition = const Duration(milliseconds: 4900);
+      secondGate.complete();
+      await second;
+      expect(handler.seekState.value, (
+        position: const Duration(milliseconds: 4900),
+        pending: false,
+      ));
+      await audio.dispose();
+    },
+  );
+
+  test('failed and stopped seeks retire their optimistic position', () async {
+    final audio = _Audio();
+    final handler = BakaAudioHandler(audioPlayer: audio);
+    audio.seekGate = Completer<void>();
+    final failed = handler.seek(const Duration(seconds: 30));
+    final failure = expectLater(failed, throwsStateError);
+    audio.currentPosition = const Duration(seconds: 10);
+    audio.seekGate!.completeError(StateError('native_seek_failed'));
+    await failure;
+    expect(handler.seekState.value, (
+      position: const Duration(seconds: 10),
+      pending: false,
+    ));
+    audio.seekGate = Completer<void>();
+    final stopped = handler.seek(const Duration(seconds: 5));
+    await handler.stop();
+    expect(handler.seekState.value, isNull);
+    audio.seekGate!.complete();
+    await stopped;
+    expect(handler.seekState.value, isNull);
+    await audio.dispose();
+  });
+
+  test('new selection ignores a previous source seek completion', () async {
+    final audio = _Audio();
+    final handler = BakaAudioHandler(audioPlayer: audio);
+    audio.seekGate = Completer<void>();
+    final pending = handler.seek(const Duration(seconds: 5));
+    handler.setSelectionState(pending: true, playing: true);
+    expect(handler.seekState.value, isNull);
+    audio.seekGate!.complete();
+    await pending;
+    expect(handler.seekState.value, isNull);
+    await audio.dispose();
+  });
+
+  test('disposed playback ignores a late seek completion', () async {
+    final audio = _Audio();
+    final handler = BakaAudioHandler(audioPlayer: audio);
+    audio.seekGate = Completer<void>();
+    final pending = handler.seek(const Duration(seconds: 5));
+    await audio.dispose();
+    audio.seekGate!.complete();
+    await pending;
+  });
+
   testWidgets('iOS portrait restores following with animations enabled', (
     tester,
   ) async {
@@ -327,6 +407,102 @@ lyrics:{get:async()=>({rawLrc:Array.from({length:90},(_,i)=>'['+String(Math.floo
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final playing in [false, true]) {
+    testWidgets('iOS progress seek ignores old samples playing=$playing', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await mount(tester, playing: playing);
+      audio.emitStaleSeekSample = true;
+      audio.emitSeekDiscontinuity = false;
+      audio.seekGate = Completer<void>();
+      addTearDown(() {
+        audio.emitStaleSeekSample = false;
+        audio.emitSeekDiscontinuity = true;
+        audio.seekGate?.complete();
+        audio.seekGate = null;
+      });
+      if (playing) {
+        // Exercise the transport API independently of the slider callback.
+        unawaited(
+          PlayerService.instance.handler.seek(const Duration(seconds: 30)),
+        );
+      } else {
+        tester
+            .widget<PlayerSeekSlider>(
+              find.byType(PlayerSeekSlider, skipOffstage: false).first,
+            )
+            .onChangeEnd!(30 / 180);
+      }
+      await tester.pump();
+      await tester.pump();
+      expectFollowing(tester, 30);
+      audio.seekGate!.complete();
+      audio.seekGate = null;
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      await tester.pump();
+      expectFollowing(tester, 30);
+      // A paused native seek need not emit another distinct periodic sample.
+      expect(audio.currentPosition, const Duration(seconds: 30));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets(
+    'iOS portrait tap and drag keep highlighting and scroll together',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await mount(
+        tester,
+        playing: false,
+        size: const Size(390, 844),
+        animations: true,
+      );
+      audio.emitStaleSeekSample = true;
+      addTearDown(() {
+        audio.emitStaleSeekSample = false;
+        audio.seekGate?.complete();
+        audio.seekGate = null;
+      });
+      for (final second in [30, 5]) {
+        audio.seekGate = Completer<void>();
+        final slider = find.byType(PlayerSeekSlider).hitTestable().first;
+        final rect = tester.getRect(slider);
+        final end = Offset(
+          rect.left + rect.width * second / 180,
+          rect.center.dy,
+        );
+        if (second == 30) {
+          await tester.tapAt(end);
+        } else {
+          final start = Offset(
+            rect.left + rect.width * 30 / 180,
+            rect.center.dy,
+          );
+          await tester.dragFrom(start, end - start);
+        }
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump();
+        expectFollowing(tester, second);
+        audio.seekGate!.complete();
+        audio.seekGate = null;
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump();
+        expectFollowing(tester, second);
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     for (final playing in [false, true]) {

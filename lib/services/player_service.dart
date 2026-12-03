@@ -84,6 +84,16 @@ class BakaAudioHandler extends BaseAudioHandler {
   void Function()? onSkipNext;
   void Function()? onSkipPrevious;
   void Function()? onBeforeSeek;
+
+  /// Presentation time while a seek is pending, then the native result.
+  final seekState = ValueNotifier<({Duration position, bool pending})?>(null);
+  int _seekRevision = 0;
+
+  void _invalidateSeek() {
+    _seekRevision++;
+    if (!_playerClosed) seekState.value = null;
+  }
+
   Future<void> Function()? onPersist;
   Future<void> Function()? onPlayRequested;
   void Function()? onPauseRequested;
@@ -378,6 +388,7 @@ class BakaAudioHandler extends BaseAudioHandler {
   bool _selectionPlaying = false;
 
   void setSelectionState({required bool pending, required bool playing}) {
+    if (pending && !_selectionPending) _invalidateSeek();
     _selectionPending = pending;
     _selectionPlaying = playing;
     _broadcastState(player.playerState);
@@ -389,6 +400,7 @@ class BakaAudioHandler extends BaseAudioHandler {
 
   void setVideoSuspended(bool value) {
     if (_videoSuspended == value) return;
+    _invalidateSeek();
     if (value) {
       _musicMediaItem = mediaItem.value;
     } else {
@@ -432,7 +444,9 @@ class BakaAudioHandler extends BaseAudioHandler {
       onDone: () {
         // just_audio closes this stream after disposing its native players.
         // Outstanding preparations must never republish a lease after shutdown.
+        _invalidateSeek();
         _playerClosed = true;
+        seekState.dispose();
         _closeSourceCatalog();
         _sourceEpoch++;
         _compatibilityRecovery = null;
@@ -615,6 +629,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     try {
       if (_playerClosed) throw StateError('audio_player_closed');
       final sourceEpoch = ++_sourceEpoch;
+      _invalidateSeek();
       _compatibilityRecovery = null;
       _recoveringCompatibility = false;
       await player.pause().timeout(_controlTimeout);
@@ -701,6 +716,7 @@ class BakaAudioHandler extends BaseAudioHandler {
             // source before releasing the native player and the serial tail.
             if (sourceEpoch == _sourceEpoch) {
               _sourceEpoch++;
+              _invalidateSeek();
               try {
                 await player.stop().timeout(_controlTimeout);
               } catch (_) {
@@ -831,6 +847,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     final stopped = onStopRequested?.call();
     if (includeVideo) await _video?.pauseForInterruption();
     _sourceEpoch++;
+    _invalidateSeek();
     _compatibilityRecovery = null;
     _recoveringCompatibility = false;
     await player.stop();
@@ -846,8 +863,27 @@ class BakaAudioHandler extends BaseAudioHandler {
       return;
     }
     if (_selectionPending) return;
+    if (_playerClosed) return;
     onBeforeSeek?.call();
-    await player.seek(position);
+    final revision = ++_seekRevision;
+    final sourceEpoch = _sourceEpoch;
+    seekState.value = (position: position, pending: true);
+    try {
+      await player.seek(position);
+    } finally {
+      // Old native completions must not move a newer seek or another source.
+      // Reconcile failures too, so an optimistic lyric time cannot stay stuck.
+      if (!_playerClosed &&
+          revision == _seekRevision &&
+          sourceEpoch == _sourceEpoch) {
+        seekState.value = (position: player.position, pending: false);
+      }
+    }
+    if (_playerClosed ||
+        revision != _seekRevision ||
+        sourceEpoch != _sourceEpoch) {
+      return;
+    }
     await onPersist?.call();
   }
 

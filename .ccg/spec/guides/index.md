@@ -460,6 +460,12 @@ disposal must clear ownership before animation controllers are released.
 Shader tests must await actual program/image loading and inspect off-track glow
 pixels, accounting for physical-pixel head geometry and antialiasing at each DPR.
 
+Lyric clocks must observe the full transport seek lifecycle. Pending seeks fence
+queued old positions and interpolation; completion reconciles the native position
+even without another periodic sample. Fence completions by request and source,
+retire them on stop/selection/video/disposal, and never replay a completed seek
+snapshot when reopening a player. Test late samples independently of seek events.
+
 
 ## Initial music input identity
 

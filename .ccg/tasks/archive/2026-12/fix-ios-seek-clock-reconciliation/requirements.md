@@ -1,0 +1,1 @@
+User reports current iOS build retains the old highlighted lyric and scroll after progress/direct seeks; lyric-row taps work. Verify real seek lifecycle ordering, repeated/backward seeks and stale samples. Preserve native lyric arithmetic and existing UI. Do not include unrelated in-progress decoding changes. External Claude is prohibited; perform local analysis/review.
