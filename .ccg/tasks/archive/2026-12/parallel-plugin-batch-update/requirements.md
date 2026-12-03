@@ -1,0 +1,1 @@
+Prefetch at most three plugin sources, retain input-order installation and serial registry persistence, reuse native network and workspace permit checks, preserve partial success, failed selection, local skips, disabled state and subscription handling. Claude analysis/review disabled by user override. Validate using held local HTTP responses and existing plugin tests.

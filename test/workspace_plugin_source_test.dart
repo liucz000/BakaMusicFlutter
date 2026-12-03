@@ -23,6 +23,8 @@ void main() {
     final paths = <String>[];
     final held = <HttpResponse>[];
     Completer<void>? stalled;
+    Completer<void>? following;
+    Completer<void>? prefetched;
     final script = v2Fixture(
       id: 'fixture.urlnative',
       name: 'URL Native',
@@ -72,6 +74,12 @@ void main() {
             held.add(request.response);
             stalled!.complete();
             return;
+          case '/following.js':
+            following!.complete();
+            request.response.write(script);
+          case '/prefetched.js':
+            prefetched!.complete();
+            request.response.write(script);
           case '/redirect':
             request.response.statusCode = HttpStatus.found;
             request.response.headers.set(
@@ -209,12 +217,24 @@ void main() {
 
     for (final subscription in [false, true]) {
       stalled = Completer<void>();
+      following = Completer<void>();
+      prefetched = Completer<void>();
       final waiting = bridge.reloadPluginsFromUrls(
         subscription
             ? [url('/children.json')]
-            : [url('/stall.js'), url('/following.js')],
+            : [
+                url('/stall.js'),
+                url('/following.js'),
+                url('/prefetched.js'),
+                url('/after-batch.js'),
+              ],
       );
       await stalled.future.timeout(const Duration(seconds: 5));
+      if (!subscription) {
+        // All admitted peers must reach the server before retiring the permit.
+        await Future.wait([following.future, prefetched.future])
+            .timeout(const Duration(seconds: 5));
+      }
       await policy.switchMode(WorkspaceMode.local);
       await policy.switchMode(WorkspaceMode.online);
       final cancelled = await waiting.timeout(const Duration(seconds: 3));
@@ -222,7 +242,7 @@ void main() {
       expect(cancelled.failures, isNotEmpty);
       expect(
         paths,
-        isNot(contains(subscription ? '/child-next.js' : '/following.js')),
+        isNot(contains(subscription ? '/child-next.js' : '/after-batch.js')),
       );
       expect(bridge.pluginCatalog, isEmpty);
       expect(bridge.installedPlugins, isEmpty);

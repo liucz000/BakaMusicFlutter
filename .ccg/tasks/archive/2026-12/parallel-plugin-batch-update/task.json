@@ -1,0 +1,12 @@
+{
+  "id": "parallel-plugin-batch-update",
+  "branch": "main",
+  "createdAt": "2026-12-03T13:40:17.2854585Z",
+  "currentPhase": "completed",
+  "status": "completed",
+  "risk": "medium",
+  "domain": "plugins",
+  "nextAction": "Archived with atomic implementation commit",
+  "title": "Bound plugin batch download concurrency while preserving ordered registry updates",
+  "complexity": "M"
+}

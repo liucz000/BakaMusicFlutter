@@ -2446,64 +2446,92 @@ class RustBridge {
       );
     }
     final restored = <String>{};
-    for (final url in requested) {
-      try {
-        _requirePluginPermit(permit);
-        final uri = Uri.parse(url);
-        if (!['http', 'https'].contains(uri.scheme)) {
-          throw FormatException(tr("请输入 HTTP(S) 插件地址"));
-        }
-        final download = await _downloadPlugin(_engineAddress, url, '', permit);
-        if (download.error != null) throw RustBridgeException(download.error!);
-        final source = download.payload!['source']!;
-        // Keep the original task permit across relative subscription children
-        // and script registration. Re-entry cannot refresh this old job.
-        final subscription = pluginSubscriptionEntries(source);
-        if (subscription != null) {
-          for (final item in subscription) {
-            final child = item is Map ? item['url'] ?? item['srcUrl'] : item;
-            if (child is! String) continue;
-            _requirePluginPermit(permit);
-            final childUrl = uri.resolve(child).toString();
-            final script = await _downloadPlugin(
-              _engineAddress,
-              childUrl,
-              '',
-              permit,
-            );
-            if (script.error != null) {
-              failures.add(script.error!);
-              continue;
+    // Fetch a bounded batch before registering anything. Registry activation and
+    // persistence must stay serial, including relative subscription children.
+    Stream<List<(String, _PluginDownload)>> downloads(
+      List<String> urls,
+    ) async* {
+      const concurrency = 3;
+      for (var start = 0; start < urls.length; start += concurrency) {
+        final batch = urls.skip(start).take(concurrency);
+        yield await Future.wait(
+          batch.map((url) async {
+            try {
+              _requirePluginPermit(permit);
+              final uri = Uri.parse(url);
+              if (!['http', 'https'].contains(uri.scheme)) {
+                throw FormatException(tr("请输入 HTTP(S) 插件地址"));
+              }
+              return (
+                url,
+                await _downloadPlugin(_engineAddress, url, '', permit),
+              );
+            } catch (error) {
+              return (url, _PluginDownload(error: '$url：$error'));
             }
-            await importPlugin(
-              Uri.parse(childUrl).pathSegments.lastOrNull ?? 'plugin',
-              script.payload!['source']!,
-              srcUrl: childUrl,
-              kind: kind,
-              expectedId: _installed
-                  .where((row) => row['srcUrl'] == childUrl)
-                  .firstOrNull?['id'],
-              workspacePermit: permit,
-              acquirePermit: false,
-            );
-            restored.add(childUrl);
-          }
-          continue;
-        }
-        await importPlugin(
-          uri.pathSegments.isEmpty ? 'plugin.js' : uri.pathSegments.last,
-          source,
-          srcUrl: url,
-          kind: kind,
-          expectedId: _installed
-              .where((row) => row['srcUrl'] == url)
-              .firstOrNull?['id'],
-          workspacePermit: permit,
-          acquirePermit: false,
+          }),
         );
-        restored.add(url);
-      } catch (e) {
-        failures.add('$url：$e');
+      }
+    }
+
+    await for (final batch in downloads(requested)) {
+      for (final (url, download) in batch) {
+        try {
+          _requirePluginPermit(permit);
+          final uri = Uri.parse(url);
+          if (download.error != null) {
+            throw RustBridgeException(download.error!);
+          }
+          final source = download.payload!['source']!;
+          // Keep the original task permit across relative subscription children
+          // and script registration. Re-entry cannot refresh this old job.
+          final subscription = pluginSubscriptionEntries(source);
+          if (subscription != null) {
+            for (final item in subscription) {
+              final child = item is Map ? item['url'] ?? item['srcUrl'] : item;
+              if (child is! String) continue;
+              _requirePluginPermit(permit);
+              final childUrl = uri.resolve(child).toString();
+              final script = await _downloadPlugin(
+                _engineAddress,
+                childUrl,
+                '',
+                permit,
+              );
+              if (script.error != null) {
+                failures.add(script.error!);
+                continue;
+              }
+              await importPlugin(
+                Uri.parse(childUrl).pathSegments.lastOrNull ?? 'plugin',
+                script.payload!['source']!,
+                srcUrl: childUrl,
+                kind: kind,
+                expectedId: _installed
+                    .where((row) => row['srcUrl'] == childUrl)
+                    .firstOrNull?['id'],
+                workspacePermit: permit,
+                acquirePermit: false,
+              );
+              restored.add(childUrl);
+            }
+            continue;
+          }
+          await importPlugin(
+            uri.pathSegments.isEmpty ? 'plugin.js' : uri.pathSegments.last,
+            source,
+            srcUrl: url,
+            kind: kind,
+            expectedId: _installed
+                .where((row) => row['srcUrl'] == url)
+                .firstOrNull?['id'],
+            workspacePermit: permit,
+            acquirePermit: false,
+          );
+          restored.add(url);
+        } catch (e) {
+          failures.add('$url：$e');
+        }
       }
     }
     return PluginReloadResult(

@@ -482,23 +482,25 @@ class _PluginsPageState extends State<PluginsPage> {
       var succeeded = 0;
       var skipped = 0;
       final failures = <String>[];
-      // Snapshot the selection: catalog notifications may rebuild the list.
-      for (final item in items) {
-        final url = item['srcUrl'] ?? '';
-        if (!_isRemotePluginUrl(url)) {
-          skipped++;
-          continue;
-        }
-        try {
-          final result = await _bridge.reloadPluginsFromUrls([url]);
-          if (result.failures.isEmpty) {
-            succeeded++;
-            if (mounted) _selected.remove(item['id']);
-          } else {
-            failures.add('${item['id']}: ${result.failures.join('\n')}');
-          }
-        } catch (error) {
-          failures.add('${item['id']}: $error');
+      // Submit the whole snapshot so the bridge can overlap source downloads.
+      final remote = items
+          .where((item) => _isRemotePluginUrl(item['srcUrl'] ?? ''))
+          .toList();
+      skipped = items.length - remote.length;
+      final result = await _bridge.reloadPluginsFromUrls(
+        remote.map((item) => item['srcUrl']!),
+      );
+      for (final item in remote) {
+        if (result.restoredUrls.contains(item['srcUrl'])) {
+          succeeded++;
+          if (mounted) _selected.remove(item['id']);
+        } else {
+          final errors = result.failures
+              .where((error) => error.startsWith('${item['srcUrl']}：'))
+              .toList();
+          failures.add(
+            '${item['id']}: ${(errors.isEmpty ? result.failures : errors).join('\n')}',
+          );
         }
       }
       if (!mounted) return;

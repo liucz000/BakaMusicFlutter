@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 
@@ -207,13 +208,16 @@ void main() {
     addTearDown(() => HttpOverrides.global = previousOverrides);
     late HttpServer server;
     final requests = <String>[];
+    final goodRequested = Completer<void>();
     await tester.runAsync(() async {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) async {
         requests.add(request.uri.path);
         if (request.uri.path == '/bad.js') {
+          await goodRequested.future.timeout(const Duration(seconds: 5));
           request.response.statusCode = 500;
         } else {
+          goodRequested.complete();
           request.response.write(
             "// @baka-provider 2\nmodule.exports={manifest:{apiVersion:2,kind:'provider',id:'test.good',name:'Good',author:'Tests',sourceId:'fixture.v1',version:'2.0.0',capabilities:['search']},handlers:{search:()=>({items:[],nextCursor:null})}}",
           );
@@ -249,7 +253,7 @@ void main() {
       if (find.textContaining('批量更新完成：').evaluate().isNotEmpty) break;
     }
     await tester.pumpAndSettle();
-    expect(requests, ['/bad.js', '/good.js']);
+    expect(requests, unorderedEquals(['/bad.js', '/good.js']));
     expect(find.textContaining('test.bad:'), findsOneWidget);
     expect(bridge.installedPlugins, hasLength(3));
     expect(bridge.installedPlugins[1]['enabled'], 'false');
