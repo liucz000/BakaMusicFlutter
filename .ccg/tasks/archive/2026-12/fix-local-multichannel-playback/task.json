@@ -1,0 +1,12 @@
+{
+  "branch": "main",
+  "status": "completed",
+  "title": "统一规范化全项目播放解码与本地多声道修复",
+  "complexity": "L",
+  "domain": "audio",
+  "id": "fix-local-multichannel-playback",
+  "nextAction": "Archived with the atomic decoder-unification commit; Apple device verification remains platform validation work",
+  "risk": "medium",
+  "createdAt": "2026-12-03T04:23:30.8910848Z",
+  "currentPhase": "completed"
+}

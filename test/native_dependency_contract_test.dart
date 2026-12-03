@@ -35,34 +35,6 @@ void main() {
     expect(build, contains('if target == host'));
   });
 
-  test(
-    'JNI entry points acquire an owned environment without changing ABI',
-    () {
-      final manifest = File('rust/crates/baka-ffi/Cargo.toml')
-          .readAsStringSync();
-      final source = File('rust/crates/baka-ffi/src/local_alac_jni.rs')
-          .readAsStringSync();
-      expect(manifest, contains('jni = { version = "0.22.4" }'));
-      expect(source, isNot(contains('JNIEnv')));
-      expect(RegExp(r'mut env: EnvUnowned').allMatches(source).length, 4);
-      expect(RegExp(r'env.with_env\(').allMatches(source).length, 4);
-      for (final method in ['Open', 'Length', 'Read', 'Close']) {
-        expect(source, contains('BakaAlacDataSource_native$method('));
-      }
-      expect(source, contains('jni::jni_str!("java/io/IOException")'));
-      expect(source, contains('output.len(env)'));
-      expect(
-        RegExp(r'output\s*\.set_region\(env, offset, &signed\)')
-            .hasMatch(source),
-        isTrue,
-      );
-      expect(source, contains('min(256 * 1024)'));
-      expect(source, contains('libc::F_DUPFD_CLOEXEC'));
-      expect(source, isNot(contains('get_array_length')));
-      expect(source, isNot(contains('set_byte_array_region')));
-    },
-  );
-
   test('Symphonia uses matched source and explicit end-of-stream checks', () {
     final manifest = File('rust/crates/baka-proxy/Cargo.toml')
         .readAsStringSync();

@@ -132,7 +132,7 @@ class _AndroidMusicOpenHostState extends State<AndroidMusicOpenHost>
     final track = LocalMediaResolver.track(asset, title: tr('音乐'));
     // Validate before replacing the old queue; an unreadable original cannot
     // erase the user's current listening context just by being opened externally.
-    final media = await session.resolver.resolveDetailed(track);
+    await session.library.resolveAsset(asset.id);
     if (!mounted ||
         (runtime != null &&
             (runtime.mode != WorkspaceMode.local ||
@@ -140,7 +140,7 @@ class _AndroidMusicOpenHostState extends State<AndroidMusicOpenHost>
       throw StateError('local_open_cancelled');
     }
     final player = PlayerService.instance;
-    await player.playQueue([media.track]);
+    await player.playQueue([track]);
     if (player.playbackError.value != null) {
       throw StateError('local_playback_failed');
     }

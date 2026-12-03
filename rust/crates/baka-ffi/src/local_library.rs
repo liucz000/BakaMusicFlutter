@@ -461,6 +461,50 @@ struct Input {
 }
 
 impl Owner {
+    /// Called under the owner lock immediately after ResolveAsset validation.
+    /// Keep the authorized original alive after the platform binding is released.
+    pub fn playback_original(&self, resolved: &Value) -> Result<std::fs::File, String> {
+        let uri = resolved["uri"]
+            .as_str()
+            .ok_or("local_library_asset_invalid_uri")?;
+        let asset_id = resolved["assetId"]
+            .as_str()
+            .ok_or("local_library_asset_invalid_identity")?;
+        let url = reqwest::Url::parse(uri).map_err(|_| "local_library_asset_invalid_uri")?;
+        match url.scheme() {
+            "content" => {
+                let binding = self
+                    .documents
+                    .get(asset_id)
+                    .ok_or("local_library_document_unbound")?;
+                if binding.uri != uri {
+                    return Err("local_library_document_binding_expired".into());
+                }
+                binding
+                    .file
+                    .try_clone()
+                    .map_err(|_| "local_library_document_unavailable".into())
+            }
+            "file" => {
+                let source_id = resolved["sourceId"]
+                    .as_str()
+                    .ok_or("local_library_source_unavailable")?;
+                let root = self
+                    .roots
+                    .get(source_id)
+                    .ok_or("local_library_directory_unbound")?;
+                let _scope = directory_scope(&root.grant_ref, &root.directory)
+                    .map_err(|_| "local_library_source_unavailable")?;
+                let path = url
+                    .to_file_path()
+                    .map_err(|_| "local_library_asset_invalid_uri")?;
+                baka_original_io::with_read(&path, |actual| std::fs::File::open(actual))
+                    .map_err(|_| "local_library_asset_io".into())
+            }
+            _ => Err("local_library_asset_invalid_uri".into()),
+        }
+    }
+
     pub fn command(&mut self, value: Value) -> Result<Value, String> {
         let request: Request =
             serde_json::from_value(value).map_err(|_| "local_library_invalid_protocol")?;

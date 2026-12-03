@@ -57,6 +57,8 @@ class LocalMediaSource {
       sourceId = json['sourceId'] as String,
       metadataPersistence = json['metadataPersistence'] as String,
       artwork = json['artwork'] as String?,
+      playbackSource = (json['playbackSource'] as Map?)
+          ?.cast<String, dynamic>(),
       originalUri = json['uri'] as String,
       uri = Uri.parse(json['uri'] as String),
       metadata = LocalAudioMetadata.fromJson(
@@ -70,6 +72,7 @@ class LocalMediaSource {
   final LocalAudioMetadata metadata;
   final String metadataPersistence;
   final String? artwork;
+  final Map<String, dynamic>? playbackSource;
 }
 
 class LocalMetadataEntry {
@@ -755,6 +758,37 @@ class LocalLibraryService {
           as Map<String, dynamic>,
     ),
   );
+
+  /// Prepares playback while the OS adapter still holds the original asset.
+  Future<LocalMediaSource> resolvePlayback(
+    String assetId, {
+    bool softwareFlac = false,
+  }) async {
+    String? preparedLease;
+    try {
+      return await _withAsset(assetId, () async {
+        final result = await _directoryCommand({
+          'op': 'resolvePlayback',
+          'assetId': assetId,
+          'softwareFlac': softwareFlac,
+        }) as Map<String, dynamic>;
+        preparedLease =
+            (result['playbackSource'] as Map?)?['_playbackLease'] as String?;
+        return LocalMediaSource.fromJson(result);
+      });
+    } catch (_) {
+      if (preparedLease != null) {
+        try {
+          await _bridge.callEntry('', '__releasePlaybackSource', [
+            preparedLease,
+          ]);
+        } catch (_) {
+          // Engine shutdown owns remaining resources.
+        }
+      }
+      rethrow;
+    }
+  }
 
   Future<Map<String, dynamic>> browseIndex(Map<String, Object?> scope) async =>
       Map<String, dynamic>.from(

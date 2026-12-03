@@ -134,7 +134,10 @@ impl MediaProxy {
                 .filter(|e| {
                     matches!(
                         e.session.decoder,
-                        Decoder::Qmc(_) | Decoder::Cenc { .. } | Decoder::Apple(_)
+                        Decoder::Original(_)
+                            | Decoder::Qmc(_)
+                            | Decoder::Cenc { .. }
+                            | Decoder::Apple(_)
                     )
                 })
                 .map(|e| e.session.clone())

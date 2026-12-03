@@ -200,7 +200,7 @@ fn source(server: &Server) -> serde_json::Value {
 
 #[tokio::test]
 async fn extended_pcm_policy_keeps_software_flac_an_independent_preference() {
-    let (bytes, _) = fixture(16384, 2, true);
+    let (bytes, pcm) = fixture(16384, 2, true);
     let origin = server(bytes, false).await;
     let proxy = MediaProxy::start().await.unwrap();
     let raw = source(&origin);
@@ -211,6 +211,26 @@ async fn extended_pcm_policy_keeps_software_flac_an_independent_preference() {
     if !cfg!(target_os = "ios") {
         assert_eq!(platform["url"], raw["url"]);
         assert_eq!(platform["audioInfo"]["decoder"], "platform");
+        assert_eq!(
+            platform["compatibilitySource"]["playbackDecoder"],
+            "rust-flac-pcm"
+        );
+        // Metadata sniffing does not initialize the software decoder or fetch PCM.
+        assert_eq!(origin.origin.sent.load(Ordering::SeqCst), 42);
+        let client = baka_plugin_host::http_client_builder()
+            .no_proxy()
+            .build()
+            .unwrap();
+        let wav = client
+            .get(platform["compatibilitySource"]["url"].as_str().unwrap())
+            .send()
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap();
+        assert_eq!(&wav[..4], b"RIFF");
+        assert_eq!(&wav[44..], pcm.as_slice());
     }
     let software = proxy.prepare_playback_with_policy(raw, true).await.unwrap();
     assert_eq!(software["playbackDecoder"], "rust-flac-pcm");

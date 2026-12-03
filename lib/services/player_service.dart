@@ -340,13 +340,13 @@ class BakaAudioHandler extends BaseAudioHandler {
     );
   }
 
-  String? _applePlaybackLease;
+  String? _playbackLease;
   bool _playerClosed = false;
 
-  Future<void> _releaseApplePlaybackLease(String? lease) async {
+  Future<void> _releasePlaybackLease(String? lease) async {
     if (lease == null) return;
     try {
-      await RustBridge.instance.callEntry('', '__releaseAppleLocalPlayback', [
+      await RustBridge.instance.callEntry('', '__releasePlaybackSource', [
         lease,
       ]);
     } catch (_) {
@@ -354,24 +354,24 @@ class BakaAudioHandler extends BaseAudioHandler {
     }
   }
 
-  Future<void> _installApplePlaybackLease(String? lease) async {
+  Future<void> _installPlaybackLease(String? lease) async {
     if (_playerClosed && lease != null) {
-      await _releaseApplePlaybackLease(lease);
+      await _releasePlaybackLease(lease);
       return;
     }
-    final previous = _applePlaybackLease;
-    _applePlaybackLease = lease;
-    if (previous != lease) await _releaseApplePlaybackLease(previous);
+    final previous = _playbackLease;
+    _playbackLease = lease;
+    if (previous != lease) await _releasePlaybackLease(previous);
   }
 
   bool _loadingSource = false;
   int _sourceEpoch = 0;
-  bool _recoveringAc4 = false;
-  Future<bool> Function(PlayerException)? _ac4Recovery;
+  bool _recoveringCompatibility = false;
+  Future<bool> Function(PlayerException)? _compatibilityRecovery;
 
-  Future<bool> recoverDarwinAc4(PlayerException error) async {
-    if (_recoveringAc4) return true;
-    return await _ac4Recovery?.call(error) ?? false;
+  Future<bool> recoverAudioCompatibility(PlayerException error) async {
+    if (_recoveringCompatibility) return true;
+    return await _compatibilityRecovery?.call(error) ?? false;
   }
 
   bool _selectionPending = false;
@@ -435,8 +435,8 @@ class BakaAudioHandler extends BaseAudioHandler {
         _playerClosed = true;
         _closeSourceCatalog();
         _sourceEpoch++;
-        _ac4Recovery = null;
-        unawaited(_installApplePlaybackLease(null));
+        _compatibilityRecovery = null;
+        unawaited(_installPlaybackLease(null));
       },
     );
     player.playbackEventStream.listen(
@@ -611,50 +611,52 @@ class BakaAudioHandler extends BaseAudioHandler {
     bool Function()? shouldPlay,
     void Function(MediaSource)? onSourceLoaded,
   }) async {
-    if (_playerClosed) throw StateError('audio_player_closed');
-    final sourceEpoch = ++_sourceEpoch;
-    _ac4Recovery = null;
-    _recoveringAc4 = false;
-    await player.pause().timeout(_controlTimeout);
-    if (isCurrent != null && !isCurrent()) return;
-    _observeSourceCatalog();
-    _publishedMusicTrack = track;
-    final item = MediaItem(
-      id: systemMediaId(track),
-      extras: {'_bakaOriginalTitle': track.title},
-      title: track.title,
-      artist: track.artists.join(', '),
-      album: track.album ?? pluginDisplayName(track.providerId),
-      artUri: _artworkUri(track),
-      artHeaders: kArtworkRequestHeaders,
-      duration: track.durationMs == null || track.durationMs! <= 0
-          ? null
-          : Duration(milliseconds: track.durationMs!),
-    );
-    _bluetoothLyric = null;
-    _originLyric = null;
-    metadataTrack.value = null;
-    publishMusicMediaItem(item);
-    _loadingSource = true;
-    String? preparedLease;
+    String? preparedLease = source.playbackLease;
     try {
+      if (_playerClosed) throw StateError('audio_player_closed');
+      final sourceEpoch = ++_sourceEpoch;
+      _compatibilityRecovery = null;
+      _recoveringCompatibility = false;
+      await player.pause().timeout(_controlTimeout);
+      if (isCurrent != null && !isCurrent()) return;
+      _observeSourceCatalog();
+      _publishedMusicTrack = track;
+      final item = MediaItem(
+        id: systemMediaId(track),
+        extras: {'_bakaOriginalTitle': track.title},
+        title: track.title,
+        artist: track.artists.join(', '),
+        album: track.album ?? pluginDisplayName(track.providerId),
+        artUri: _artworkUri(track),
+        artHeaders: kArtworkRequestHeaders,
+        duration: track.durationMs == null || track.durationMs! <= 0
+            ? null
+            : Duration(milliseconds: track.durationMs!),
+      );
+      _bluetoothLyric = null;
+      _originLyric = null;
+      metadataTrack.value = null;
+      publishMusicMediaItem(item);
+      _loadingSource = true;
       var preparedSource = source;
-      if (defaultTargetPlatform == TargetPlatform.iOS &&
-          Uri.tryParse(source.url)?.scheme == 'file') {
+      if (Uri.tryParse(source.url)?.scheme == 'file') {
         final prepared = await RustBridge.instance.callEntry(
           '',
-          '__appleLocalPlayback',
+          '__preparePlaybackSource',
           [
             {
               'url': source.url,
               'headers': source.headers,
               'audioInfo': source.audioInfo,
+              'softwareFlac': preferSoftwareFlac,
             },
           ],
         );
-        preparedLease = (prepared as Map)['_applePlaybackLease'] as String?;
+        preparedSource = MediaSource.fromJson(
+          (prepared as Map).cast<String, dynamic>(),
+        );
+        preparedLease = preparedSource.playbackLease;
         if (isCurrent != null && !isCurrent()) return;
-        preparedSource = MediaSource.fromJson(prepared.cast<String, dynamic>());
       }
       final selected = await loadWithAudioCompatibility(
         source: preparedSource,
@@ -711,26 +713,24 @@ class BakaAudioHandler extends BaseAudioHandler {
           if (sourceEpoch != _sourceEpoch || !(isCurrent?.call() ?? true)) {
             return;
           }
-          await _installApplePlaybackLease(preparedLease);
+          await _installPlaybackLease(preparedLease);
         },
       );
       if (selected == null) return;
       onSourceLoaded?.call(selected);
       audioInfo.value = {...audioInfo.value, 'stage': 'ready'};
       final fallback = selected.compatibilitySource;
-      if ((defaultTargetPlatform == TargetPlatform.iOS ||
-              defaultTargetPlatform == TargetPlatform.macOS) &&
-          isDarwinNativePcmFallback(fallback)) {
+      if (fallback != null) {
         // Some assets become ready before the first compressed frame is decoded.
         // Keep the same one-shot fallback available for that late format error.
-        _ac4Recovery = (error) async {
-          if (!isDarwinNativePcmFailure(fallback, error.code) ||
+        _compatibilityRecovery = (error) async {
+          if (!isAudioFormatFailure(fallback, error.code) ||
               sourceEpoch != _sourceEpoch ||
               !(isCurrent?.call() ?? true)) {
             return false;
           }
-          _ac4Recovery = null;
-          _recoveringAc4 = true;
+          _compatibilityRecovery = null;
+          _recoveringCompatibility = true;
           final position = player.position;
           try {
             await player.pause();
@@ -738,7 +738,7 @@ class BakaAudioHandler extends BaseAudioHandler {
               return true;
             }
             audioInfo.value = {
-              ...fallback!.audioInfo,
+              ...fallback.audioInfo,
               'stage': 'preparing',
               'compatibilityReason': error.code,
             };
@@ -765,7 +765,7 @@ class BakaAudioHandler extends BaseAudioHandler {
             audioInfo.value = {...audioInfo.value, 'stage': 'failed'};
             return false;
           } finally {
-            if (sourceEpoch == _sourceEpoch) _recoveringAc4 = false;
+            if (sourceEpoch == _sourceEpoch) _recoveringCompatibility = false;
           }
         };
       }
@@ -775,8 +775,8 @@ class BakaAudioHandler extends BaseAudioHandler {
       }
       rethrow;
     } finally {
-      if (preparedLease != _applePlaybackLease) {
-        await _releaseApplePlaybackLease(preparedLease);
+      if (preparedLease != _playbackLease) {
+        await _releasePlaybackLease(preparedLease);
       }
       _loadingSource = false;
     }
@@ -831,8 +831,8 @@ class BakaAudioHandler extends BaseAudioHandler {
     final stopped = onStopRequested?.call();
     if (includeVideo) await _video?.pauseForInterruption();
     _sourceEpoch++;
-    _ac4Recovery = null;
-    _recoveringAc4 = false;
+    _compatibilityRecovery = null;
+    _recoveringCompatibility = false;
     await player.stop();
     await stopped;
     await onPersist?.call();
@@ -898,11 +898,12 @@ class PlayerService {
       if (_pendingPlaybackToken != null || _needsSelectedSource) {
         // A ready item can reject its first frame before the selection's load
         // future finishes. Recovery itself checks source identity/generation.
-        await handler.recoverDarwinAc4(error);
+        await handler.recoverAudioCompatibility(error);
         return;
       }
       final failedToken = _playToken;
-      if (await handler.recoverDarwinAc4(error) || failedToken != _playToken) {
+      if (await handler.recoverAudioCompatibility(error) ||
+          failedToken != _playToken) {
         return;
       }
       unawaited(_recordNativeAudioFailure(failedToken));
@@ -2042,10 +2043,7 @@ class PlayerService {
         token: nativeToken,
         fresh: fresh || freshSource || reconnectLive,
         fallback: !reconnectLive,
-        softwareFlac:
-            !kIsWeb &&
-            (defaultTargetPlatform == TargetPlatform.android ||
-                defaultTargetPlatform == TargetPlatform.iOS),
+        softwareFlac: preferSoftwareFlac,
       ),
     );
 
@@ -2114,7 +2112,12 @@ class PlayerService {
         if (token != _playToken) return;
       }
       var resolved = await resolve();
-      if (token != _playToken) return;
+      if (token != _playToken) {
+        await LocalMediaResolver.releasePlaybackLease(
+          resolved.source.playbackLease,
+        );
+        return;
+      }
       if (track.isLocal) {
         displayTrack = resolved.resolvedTrack;
         currentTrack.value = displayTrack;
@@ -2128,7 +2131,12 @@ class PlayerService {
         final next = timed('waitForPreviousLoad', () => _sourceTail).then((
           _,
         ) async {
-          if (token != _playToken) return;
+          if (token != _playToken) {
+            await LocalMediaResolver.releasePlaybackLease(
+              resolved.source.playbackLease,
+            );
+            return;
+          }
           await timed(
             'loadSource',
             () => handler.playTrack(
@@ -2161,7 +2169,12 @@ class PlayerService {
         if (token != _playToken) return;
         if (resolved.diagnostics['cacheHit'] != true) rethrow;
         resolved = await resolve(fresh: true);
-        if (token != _playToken) return;
+        if (token != _playToken) {
+          await LocalMediaResolver.releasePlaybackLease(
+            resolved.source.playbackLease,
+          );
+          return;
+        }
         await load();
       }
       if (token != _playToken) return;
@@ -2314,10 +2327,7 @@ class PlayerService {
         durationMs: handler.player.duration?.inMilliseconds ?? 0,
         playing: handler.player.playing,
         preferred: preferredQuality,
-        softwareFlac:
-            !kIsWeb &&
-            (defaultTargetPlatform == TargetPlatform.android ||
-                defaultTargetPlatform == TargetPlatform.iOS),
+        softwareFlac: preferSoftwareFlac,
       );
     }
     _listeningEvent('position', {'positionMs': position.inMilliseconds});

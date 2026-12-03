@@ -116,6 +116,59 @@ fn source(origin: &Origin) -> Value {
 fn fallback(source: &Value) -> &str {
     source["compatibilitySource"]["url"].as_str().unwrap()
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn owned_original_eac3_fallback_pins_registered_parent() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("original.m4a");
+    std::fs::write(&path, EAC3).unwrap();
+    let proxy = MediaProxy::start().await.unwrap();
+    let prepared = proxy
+        .prepare_local_playback(
+            serde_json::json!({"url":Url::from_file_path(&path).unwrap().as_str()}),
+            std::fs::File::open(&path).unwrap(),
+            false,
+        )
+        .await
+        .unwrap();
+    let token = |raw: &str| {
+        Url::parse(raw)
+            .unwrap()
+            .path()
+            .strip_prefix("/stream/")
+            .unwrap()
+            .split('.')
+            .next()
+            .unwrap()
+            .to_owned()
+    };
+    {
+        let sessions = proxy.shared.sessions.lock().unwrap();
+        let primary = &sessions[&token(prepared["url"].as_str().unwrap())].session;
+        assert!(matches!(primary.decoder, Decoder::Original(_)));
+        let fallback = &sessions[&token(fallback(&prepared))];
+        assert!(Arc::ptr_eq(fallback._parent.as_ref().unwrap(), primary));
+    }
+    let response = client()
+        .get(fallback(&prepared))
+        .header("range", "bytes=0-103")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+    let bytes = response.bytes().await.unwrap();
+    assert_eq!(&bytes[..4], b"RIFF");
+    proxy.release_playback(prepared["_playbackLease"].as_str().unwrap());
+    assert!(
+        client()
+            .get(fallback(&prepared))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_client_error()
+    );
+}
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn system_source_is_preserved_and_fallback_pcm_ranges_match_reader() {
     let origin = origin(EAC3).await;

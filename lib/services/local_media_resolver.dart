@@ -53,13 +53,32 @@ class LocalMediaResolver {
     );
   }
 
-  Future<LocalPlaybackMedia> resolveDetailed(Track track) async {
+  Future<LocalPlaybackMedia> resolveDetailed(
+    Track track, {
+    bool softwareFlac = false,
+  }) => _resolveDetailed(track, softwareFlac: softwareFlac);
+
+  /// Original bytes for non-playback consumers; never acquires a player lease.
+  Future<LocalPlaybackMedia> resolveOriginalDetailed(Track track) =>
+      _resolveDetailed(track, preparePlayback: false);
+
+  Future<LocalPlaybackMedia> _resolveDetailed(
+    Track track, {
+    bool softwareFlac = false,
+    bool preparePlayback = true,
+  }) async {
     final assetId = track.raw['assetId'];
     if (!track.isLocal || assetId is! String || assetId.isEmpty) {
       throw StateError('local_playback_invalid_identity');
     }
-    final resolved = await library.resolveAsset(assetId);
+    final resolved = preparePlayback
+        ? await library.resolvePlayback(assetId, softwareFlac: softwareFlac)
+        : await library.resolveAsset(assetId);
     if (resolved.trackId != track.id) {
+      final lease = resolved.playbackSource?['_playbackLease'];
+      if (lease is String) {
+        await releasePlaybackLease(lease);
+      }
       throw StateError('local_playback_identity_mismatch');
     }
     final metadata = resolved.metadata;
@@ -74,9 +93,10 @@ class LocalMediaResolver {
         durationMs: metadata.durationMs,
         raw: {'assetId': resolved.assetId, 'localQuality': metadata.quality},
       ),
-      source: MediaSource(
-        url: resolved.originalUri,
-        audioInfo: {
+      source: MediaSource.fromJson({
+        'url': resolved.originalUri,
+        ...?resolved.playbackSource,
+        'audioInfo': {
           'metadataStatus': metadata.status,
           'metadataPersistence': resolved.metadataPersistence,
           'sampleRate': metadata.sampleRate,
@@ -88,8 +108,22 @@ class LocalMediaResolver {
           'codec': metadata.codec,
           'bitrateKbps': metadata.bitrateKbps,
           'fileQuality': metadata.quality,
+          ...?(resolved.playbackSource?['audioInfo'] as Map?)
+              ?.cast<String, dynamic>(),
         },
-      ),
+      }),
     );
+  }
+
+  /// Retires prepared native resources before ownership reaches the player.
+  static Future<void> releasePlaybackLease(String? lease) async {
+    if (lease == null) return;
+    try {
+      await RustBridge.instance.callEntry('', '__releasePlaybackSource', [
+        lease,
+      ]);
+    } catch (_) {
+      // Engine shutdown owns remaining resources.
+    }
   }
 }

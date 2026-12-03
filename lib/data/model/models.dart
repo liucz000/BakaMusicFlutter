@@ -208,6 +208,7 @@ class MediaSource {
     this.headers = const {},
     this.audioInfo = const {},
     this.compatibilitySource,
+    this.playbackLease,
     this.isLive = false,
     this.reconnect = true,
   });
@@ -215,6 +216,9 @@ class MediaSource {
   final String url;
   final Map<String, dynamic> audioInfo;
   final MediaSource? compatibilitySource;
+
+  /// Native ownership retained by the installed source, independent of codec.
+  final String? playbackLease;
   final bool isLive;
   final bool reconnect;
 
@@ -237,6 +241,7 @@ class MediaSource {
       isLive: json['isLive'] == true || json['is_live'] == true,
       reconnect: json['reconnect'] != false,
       headers: headers,
+      playbackLease: allowFallback ? json['_playbackLease'] as String? : null,
       audioInfo: info is Map
           ? Map<String, dynamic>.unmodifiable(info.cast<String, dynamic>())
           : const {},

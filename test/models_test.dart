@@ -6,6 +6,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
 
 void main() {
+  test('prepared source owns one lease across its compatibility candidate', () {
+    final source = MediaSource.fromJson({
+      'url': 'http://127.0.0.1/primary.wav',
+      '_playbackLease': 'original-owner',
+      'audioInfo': {'decoder': 'rust-vorbis-pcm'},
+      'compatibilitySource': {
+        'url': 'http://127.0.0.1/fallback.wav',
+        '_playbackLease': 'not-an-independent-owner',
+      },
+    });
+    expect(source.playbackLease, 'original-owner');
+    expect(source.compatibilitySource!.playbackLease, isNull);
+    expect(source.audioInfo.containsKey('_playbackLease'), isFalse);
+  });
+
   test(
     'string duration patterns retain exact syntax and fallback behavior',
     () {

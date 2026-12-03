@@ -464,3 +464,19 @@ pixels, accounting for physical-pixel head geometry and antialiasing at each DPR
 ## Initial music input identity
 
 Play-by-ID input is a lookup seed, not an established track identity. Use the provider-resolved typed ID for the initial music entity, keep provider ownership bound, and retain opaque link context. Ordinary metadata refresh continues to protect existing identity. Link handlers may support only collections, so allow music metadata fallback; never publish an unchanged echoed share caption as a resolved song ID. Reuse canonical queue IDs without collapsing JSON numeric and string identities, and do not let an old caption-ID entry bypass resolution.
+
+## Local original audio preparation
+
+Prepare local playback while the OS asset binding is live, then retain an owned
+original handle through the installed source lease. Feed authorized original
+ranges into the shared codec preparation and compatibility-source policy;
+keep format discovery and decoder decisions independent of source scheme and
+workspace. Platform sink capabilities belong in the common preparation policy.
+Use positional original reads and separate I/O permits
+from decoder permits so nested local range reads cannot starve decoder workers.
+
+An unpublished prepared lease must be retired on stale selections, failed asset
+adapter cleanup, failed pause/load and abandoned queued loads. Pin the original,
+primary and fallback chain before publication; fail and clean up if capacity
+removed a candidate during construction. Compare decoded PCM and seek ranges
+with the online path, and keep host decoding proof separate from device output.

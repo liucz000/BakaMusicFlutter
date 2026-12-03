@@ -51,6 +51,53 @@ fn reference_pcm(data: &[u8], output_layout: OutputLayout) -> Vec<u8> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn owned_original_dts_uses_retained_identity_without_external_etag() {
+    // The shared synthetic builder starts with mdat. Add the ordinary MP4
+    // identification box so this also exercises source-independent discovery.
+    let mut data = fixture::mp4(4, None).0;
+    let offset = data.windows(4).rposition(|v| v == b"stco").unwrap() + 12;
+    assert_eq!(&data[offset..offset + 4], &8u32.to_be_bytes());
+    data[offset..offset + 4].copy_from_slice(&24u32.to_be_bytes());
+    let mut identified = b"\0\0\0\x10ftypisom\0\0\0\0".to_vec();
+    identified.extend(data);
+    let data = identified;
+    let original = Original::new(&data);
+    let proxy = MediaProxy::start().await.unwrap();
+    let prepared = proxy
+        .prepare_local_playback(
+            json!({"url":original.url()}),
+            std::fs::File::open(&original.0).unwrap(),
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(prepared["playbackDecoder"], "baka-dtsx-rust");
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
+    let url = prepared["url"].as_str().unwrap();
+    let response = client.get(url).send().await.unwrap();
+    assert!(response.status().is_success());
+    let actual = response.bytes().await.unwrap();
+    assert_eq!(&actual[..4], b"RIFF");
+    assert_eq!(
+        &actual[68..],
+        reference_pcm(&data, OutputLayout::Surround51)
+    );
+    proxy.release_playback(prepared["_playbackLease"].as_str().unwrap());
+    assert!(
+        client
+            .get(url)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_client_error()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn original_mp4_ranges_seek_edits_and_source_isolation() {
     for heights in [false, true] {
         check_native_ranges(heights).await;

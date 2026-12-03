@@ -2,6 +2,7 @@
 //! Decoders and upstream credentials stay in Rust; consumers use ordinary HTTP Range.
 
 mod ac4;
+mod alac;
 pub use ac4::new_playback_decoder as new_ac4_playback_decoder;
 pub mod apple;
 mod dtsx;
@@ -10,6 +11,7 @@ mod eac3_source;
 mod flac;
 pub mod local_alac;
 mod original;
+mod probe;
 mod relay;
 mod surround;
 pub mod transcode;
@@ -49,6 +51,7 @@ enum Decoder {
     Original(original::Layout),
     Relay,
     Ac4(ac4::Pending),
+    Alac(alac::Layout),
     Dtsx(dtsx::Layout),
     Eac3(eac3_source::Layout),
     Qmc(Qmc2Decoder),
@@ -110,6 +113,7 @@ struct Shared {
     sessions: Mutex<HashMap<String, Entry>>,
     original_leases: Mutex<HashMap<String, original::Lease>>,
     flac_workers: Arc<tokio::sync::Semaphore>,
+    original_workers: Arc<tokio::sync::Semaphore>,
 }
 
 /// Own for the lifetime of the playback engine. Dropping closes the listener.
@@ -155,6 +159,7 @@ impl MediaProxy {
             sessions: Mutex::new(HashMap::new()),
             original_leases: Mutex::new(HashMap::new()),
             flac_workers: Arc::new(tokio::sync::Semaphore::new(4)),
+            original_workers: Arc::new(tokio::sync::Semaphore::new(16)),
         });
         let router = Router::new()
             .route("/stream/{token}", any(serve))
@@ -816,6 +821,8 @@ async fn serve(
             .await
         } else if let Decoder::Original(layout) = &session.decoder {
             original::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
+        } else if let Decoder::Alac(layout) = &session.decoder {
+            alac::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else if let Decoder::Flac(layout) = &session.decoder {
             flac::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else if let Decoder::Ac4(pending) = &session.decoder {
@@ -912,6 +919,7 @@ async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u6
         Decoder::Apple(_)
         | Decoder::Original(_)
         | Decoder::Flac(_)
+        | Decoder::Alac(_)
         | Decoder::Vorbis(_)
         | Decoder::Ac4(_)
         | Decoder::Eac3(_)
@@ -963,7 +971,7 @@ async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u6
             let mut bytes = chunk[discard..discard + n].to_vec();
             match &session.decoder {
                 Decoder::Relay => unreachable!("Relay audio uses its original HTTP response"),
-                Decoder::Apple(_) | Decoder::Original(_) | Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) | Decoder::Dtsx(_) | Decoder::Eac3(_) => unreachable!("Local audio uses its native worker"),
+                Decoder::Apple(_) | Decoder::Original(_) | Decoder::Alac(_) | Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) | Decoder::Dtsx(_) | Decoder::Eac3(_) => unreachable!("Local audio uses its native worker"),
                 Decoder::Qmc(decoder) => decoder.decrypt(offset as usize, &mut bytes),
                 Decoder::Cenc { decoder, .. } => decoder.decrypt(offset, &mut bytes),
             }

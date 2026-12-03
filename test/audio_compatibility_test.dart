@@ -1,9 +1,12 @@
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/services/audio_compatibility.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 
 void main() {
+  setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.android);
+  tearDown(() => debugDefaultTargetPlatformOverride = null);
   MediaSource source() => MediaSource.fromJson({
     'url': 'http://127.0.0.1/discrete.wav',
     'audioInfo': {'sourceChannels': 12, 'pcmChannels': 12},
@@ -75,12 +78,13 @@ void main() {
     test(
       'Darwin codec failures use only the identified $decoder fallback',
       () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
         for (final code in [-11828, -11833, -11821]) {
           final input = MediaSource.fromJson({
             'url': 'https://example.test/source.mp4',
             'compatibilitySource': {
               'url': 'http://127.0.0.1/ac4.wav',
-              'audioInfo': {'decoder': decoder},
+              'audioInfo': {'decoder': decoder, 'nativePcmFallback': true},
             },
           });
           var count = 0;
@@ -109,11 +113,12 @@ void main() {
     test(
       'Darwin network, protected, interrupted and unknown errors never retry',
       () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
         final input = MediaSource.fromJson({
           'url': 'https://example.test/source.mp4',
           'compatibilitySource': {
             'url': 'http://127.0.0.1/ac4.wav',
-            'audioInfo': {'decoder': decoder},
+            'audioInfo': {'decoder': decoder, 'nativePcmFallback': true},
           },
         });
         for (final code in [
@@ -143,6 +148,33 @@ void main() {
       },
     );
   }
+  test('platform errors never borrow another sink numeric namespace', () async {
+    final input = MediaSource.fromJson({
+      'url': 'https://example.test/source',
+      'compatibilitySource': {
+        'url': 'http://127.0.0.1/native.wav',
+        'audioInfo': {'nativePcmFallback': true},
+      },
+    });
+    for (final platform in [
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+      TargetPlatform.macOS,
+      TargetPlatform.iOS,
+    ]) {
+      debugDefaultTargetPlatformOverride = platform;
+      for (final code in [1, 3003, 4005, 5001]) {
+        expect(isAudioFormatFailure(input.compatibilitySource, code), false);
+      }
+    }
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
+      debugDefaultTargetPlatformOverride = platform;
+      expect(isAudioFormatFailure(input.compatibilitySource, -11833), true);
+    }
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    expect(isAudioFormatFailure(input.compatibilitySource, -11833), false);
+  });
+
   test('stale request never retries or publishes a result', () async {
     var current = true;
     var count = 0;

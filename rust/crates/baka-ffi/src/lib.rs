@@ -37,8 +37,6 @@ mod av3a_demux;
 mod av3a_jni;
 mod directory_scopes;
 mod lazy_plugin;
-#[cfg(target_os = "android")]
-mod local_alac_jni;
 mod local_library;
 mod music_identity;
 use lazy_plugin::RegisteredPlugin;
@@ -123,6 +121,8 @@ pub extern "C" fn baka_lyric_offset_position(position_us: i64, offset_ms: i64, s
         position_us.saturating_add(offset)
     }
 }
+#[cfg(test)]
+mod local_playback_tests;
 mod playback_stats;
 #[cfg(test)]
 mod playback_tests;
@@ -1180,17 +1180,17 @@ unsafe fn call_impl(
         return to_c_string(result.to_string());
     }
 
-    if entry == "__releaseAppleLocalPlayback" {
+    if entry == "__releasePlaybackSource" || entry == "__releaseAppleLocalPlayback" {
         if !platform.is_empty() || args.len() != 1 || !args[0].is_string() {
             return Err("apple_local_playback_invalid_lease".into());
         }
         if let Some(proxy) = engine.media_proxy.get() {
-            proxy.release_apple_local_playback(args[0].as_str().unwrap());
+            proxy.release_playback(args[0].as_str().unwrap());
         }
         return to_c_string("null".into());
     }
 
-    if entry == "__appleLocalPlayback" {
+    if entry == "__preparePlaybackSource" || entry == "__appleLocalPlayback" {
         if !platform.is_empty()
             || args.len() != 1
             || args[0]["url"]
@@ -1205,7 +1205,33 @@ unsafe fn call_impl(
                 .media_proxy
                 .get_or_try_init(baka_proxy::MediaProxy::start)
                 .await?;
-            proxy.prepare_apple_local_playback(args[0].clone()).await
+            if entry == "__appleLocalPlayback" {
+                proxy.prepare_apple_local_playback(args[0].clone()).await
+            } else {
+                let source = args[0].clone();
+                let software_flac = match source.get("softwareFlac") {
+                    None | Some(serde_json::Value::Bool(false)) => false,
+                    Some(serde_json::Value::Bool(true)) => true,
+                    _ => return Err("playback_source_invalid_policy".into()),
+                };
+                let path = reqwest::Url::parse(source["url"].as_str().unwrap())
+                    .map_err(|_| "playback_source_invalid_url")?
+                    .to_file_path()
+                    .map_err(|_| "playback_source_invalid_url")?;
+                let file = tokio::task::spawn_blocking(move || {
+                    let scope = baka_original_io::scope::acquire(&path)?;
+                    let file =
+                        baka_original_io::with_read(&path, |actual| std::fs::File::open(actual))?;
+                    Ok::<_, std::io::Error>((file, scope))
+                })
+                .await
+                .map_err(|_| "playback_source_worker_failed")?
+                .map_err(|_| "playback_source_unavailable")?;
+                let _scope = file.1;
+                proxy
+                    .prepare_local_playback(source, file.0, software_flac)
+                    .await
+            }
         })?;
         return to_c_string(source.to_string());
     }
@@ -1213,6 +1239,43 @@ unsafe fn call_impl(
     if entry == "__localLibrary" {
         if !platform.is_empty() || args.len() != 1 {
             return Err("local_library_invalid_envelope".into());
+        }
+        if args[0]["command"]["op"] == "resolvePlayback" {
+            let mut request = args[0].clone();
+            let command = request["command"]
+                .as_object_mut()
+                .ok_or("local_library_invalid_protocol")?;
+            let software_flac = match command.remove("softwareFlac") {
+                None | Some(serde_json::Value::Bool(false)) => false,
+                Some(serde_json::Value::Bool(true)) => true,
+                _ => return Err("local_library_invalid_protocol".into()),
+            };
+            command.insert(
+                "op".into(),
+                serde_json::Value::String("resolveAsset".into()),
+            );
+            let (mut resolved, file) = {
+                let mut owner = engine
+                    .local_library
+                    .lock()
+                    .map_err(|_| "local_library_owner_poisoned")?;
+                let resolved = owner.command(request)?;
+                let file = owner.playback_original(&resolved)?;
+                (resolved, file)
+            };
+            let source =
+                serde_json::json!({"url":resolved["uri"], "audioInfo":resolved["metadata"]});
+            let prepared = engine.rt.block_on(async {
+                let proxy = engine
+                    .media_proxy
+                    .get_or_try_init(baka_proxy::MediaProxy::start)
+                    .await?;
+                proxy
+                    .prepare_local_playback(source, file, software_flac)
+                    .await
+            })?;
+            resolved["playbackSource"] = prepared;
+            return to_c_string(resolved.to_string());
         }
         let result = engine
             .local_library

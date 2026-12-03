@@ -357,7 +357,7 @@ void main() {
       final handler = BakaAudioHandler(audioPlayer: player);
       final loading = handler.playTrack(
         local(remote),
-        MediaSource(url: 'file:///music/song.wav'),
+        MediaSource(url: 'http://127.0.0.1/prepared-song.wav'),
       );
       await player.loadStarted.future;
       player.loaded.complete(const Duration(minutes: 3));

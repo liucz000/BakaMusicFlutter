@@ -19,6 +19,36 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 // Valid generated PCM fixture, not a platform decoder test.
+class _RealHttp extends HttpOverrides {}
+
+Future<List<int>> _readRange(Uri uri) async {
+  final client = _RealHttp().createHttpClient(null)
+    ..findProxy = (_) => 'DIRECT';
+  try {
+    final request = await client.getUrl(uri);
+    request.headers.set('Range', 'bytes=0-31');
+    final response = await request.close();
+    expect(response.statusCode, 206);
+    return await response.fold<List<int>>(
+      [],
+      (all, chunk) => all..addAll(chunk),
+    );
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Future<void> _expectOriginalBytes(
+  MediaSource source,
+  List<int> expected,
+) async {
+  try {
+    expect(await _readRange(Uri.parse(source.url)), expected.take(32));
+  } finally {
+    await LocalMediaResolver.releasePlaybackLease(source.playbackLease);
+  }
+}
+
 Uint8List _wave(String title) {
   List<int> number(int value, int width) {
     final data = ByteData(width);
@@ -86,8 +116,8 @@ class _Audio extends AudioPlayer {
     Duration? initialPosition,
   }) async {
     final uri = (source as UriAudioSource).uri;
-    expect(uri.scheme, 'file');
-    expect(await File.fromUri(uri).exists(), isTrue);
+    expect(uri.scheme, 'http');
+    expect((await _readRange(uri)).take(4), ascii.encode('RIFF'));
     installed.add(uri);
     return const Duration(seconds: 1);
   }
@@ -97,7 +127,10 @@ class _DelayedResolver extends LocalMediaResolver {
   _DelayedResolver(super.library);
   final result = Completer<LocalPlaybackMedia>();
   @override
-  Future<LocalPlaybackMedia> resolveDetailed(Track track) => result.future;
+  Future<LocalPlaybackMedia> resolveDetailed(
+    Track track, {
+    bool softwareFlac = false,
+  }) => result.future;
 }
 
 void main() {
@@ -360,10 +393,13 @@ void main() {
     expect(detailed.source.audioInfo['metadataStatus'], 'parsed');
     expect(detailed.source.headers, isEmpty);
     expect(detailed.source.compatibilitySource, isNull);
+    final original = await library.resolveAsset(assets.first.id);
+    final originalBytes = await File.fromUri(original.uri).readAsBytes();
     expect(
       (await resolver.resolveOnce(tracks.first, 'master')).url,
-      detailed.source.url,
+      original.originalUri,
     );
+    await _expectOriginalBytes(detailed.source, originalBytes);
     expect((await bridge.getLyric(tracks.first)).rawLrc, isEmpty);
     expect(await bridge.getMusicInfo(tracks.first), same(tracks.first));
     await expectLater(bridge.getMediaSource(tracks.first), throwsStateError);
@@ -568,8 +604,8 @@ void main() {
       tracks.first.toPluginJson(),
       providerId: Track.localProviderId,
     );
-    expect((await local.resolve(restored)).url, detailed.source.url);
-    await File.fromUri(Uri.parse(detailed.source.url)).delete();
+    await _expectOriginalBytes(await local.resolve(restored), originalBytes);
+    await File.fromUri(original.uri).delete();
     await expectLater(
       bridge.getLyric(tracks.first),
       throwsA(isA<RustBridgeException>()),
@@ -694,7 +730,10 @@ void main() {
     }
     expect(audio.plays, 4);
     final originalSource = await library.resolveAsset(assets.last.id);
-    expect(audio.installed.last, Uri.parse(originalSource.originalUri));
+    expect(
+      await _readRange(audio.installed.last),
+      (await File.fromUri(originalSource.uri).readAsBytes()).take(32),
+    );
     expect(player.currentTrack.value?.id, assets.last.trackId);
     expect(player.playbackError.value, isNull);
     await player.stop();

@@ -72,6 +72,7 @@ pub struct AlacReader {
     rate: u32,
     channels: u16,
     bits: u16,
+    source_bits: u16,
     frames: u64,
     header: Vec<u8>,
     pcm: Vec<u8>,
@@ -222,6 +223,7 @@ impl AlacReader {
             rate,
             channels,
             bits,
+            source_bits,
             frames,
             header,
             decoder,
@@ -231,6 +233,9 @@ impl AlacReader {
             pcm_start: 0,
             position: 0,
         }))
+    }
+    pub(super) fn source_bits(&self) -> u16 {
+        self.source_bits
     }
     pub fn len(&self) -> u64 {
         self.header.len() as u64 + self.frames * self.align() + (self.frames * self.align()) % 2

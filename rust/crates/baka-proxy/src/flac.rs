@@ -114,6 +114,12 @@ impl Layout {
     }
 }
 
+#[derive(Clone, Copy)]
+enum PlaybackPolicy {
+    Platform { software_flac: bool },
+    Darwin,
+}
+
 impl MediaProxy {
     /// Playback-only preparation, AFTER encrypted source resolution. Downloads
     /// deliberately never call this method and retain their original container.
@@ -121,66 +127,142 @@ impl MediaProxy {
         self.prepare_playback_with_policy(source, true).await
     }
 
-    /// Extended Vorbis preparation is unconditional; software FLAC remains an
-    /// independent preference. Source count is discovered from codec headers.
+    /// One codec policy for local originals and resolved online containers.
     pub async fn prepare_playback_with_policy(
         &self,
         source: Value,
         software_flac: bool,
     ) -> Result<Value> {
-        let apple = cfg!(target_os = "ios");
-        self.prepare_playback_inner(source, apple, software_flac || apple)
+        let policy = if cfg!(any(target_os = "ios", target_os = "macos")) {
+            PlaybackPolicy::Darwin
+        } else {
+            PlaybackPolicy::Platform { software_flac }
+        };
+        self.prepare_playback_for_policy(source, policy).await
+    }
+
+    /// Explicit Darwin policy also lets host tests exercise platform preparation.
+    pub async fn prepare_apple_playback(&self, source: Value) -> Result<Value> {
+        self.prepare_playback_for_policy(source, PlaybackPolicy::Darwin)
             .await
     }
 
-    /// Explicit Apple policy also lets host tests exercise the iOS decoder path.
-    /// Standard Vorbis streams require PCM as well as large/multichannel ones.
-    pub async fn prepare_apple_playback(&self, source: Value) -> Result<Value> {
-        self.prepare_playback_inner(source, true, true).await
-    }
-
-    async fn prepare_playback_inner(
+    async fn prepare_playback_for_policy(
         &self,
         source: Value,
-        apple: bool,
-        software_flac: bool,
+        policy: PlaybackPolicy,
     ) -> Result<Value> {
+        let mut prepared = self.prepare_playback_inner(source, policy).await?;
+        if let Some(fallback) = prepared.get_mut("compatibilitySource") {
+            if let Some(info) = fallback.get_mut("audioInfo").and_then(Value::as_object_mut) {
+                info.remove("nativePcmFallback");
+            }
+            let owned_pcm = fallback["url"]
+                .as_str()
+                .and_then(|raw| Url::parse(raw).ok())
+                .is_some_and(|url| {
+                    if url.host_str() != Some("127.0.0.1") || url.port() != Some(self.port) {
+                        return false;
+                    }
+                    let token = url
+                        .path()
+                        .strip_prefix("/stream/")
+                        .and_then(|p| p.split('.').next());
+                    let sessions = self
+                        .shared
+                        .sessions
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    token.and_then(|t| sessions.get(t)).is_some_and(|entry| {
+                        matches!(
+                            entry.session.decoder,
+                            Decoder::Ac4(_)
+                                | Decoder::Eac3(_)
+                                | Decoder::Dtsx(_)
+                                | Decoder::Flac(_)
+                                | Decoder::Vorbis(_)
+                                | Decoder::Alac(_)
+                        )
+                    })
+                });
+            if owned_pcm {
+                fallback["audioInfo"]["nativePcmFallback"] = serde_json::json!(true);
+            }
+        }
+        Ok(prepared)
+    }
+
+    async fn prepare_playback_inner(&self, source: Value, policy: PlaybackPolicy) -> Result<Value> {
+        let apple = matches!(policy, PlaybackPolicy::Darwin);
+        let software_flac = match policy {
+            PlaybackPolicy::Darwin => true,
+            PlaybackPolicy::Platform { software_flac } => software_flac,
+        };
+        // Established system-first candidates retain lazy native discovery.
+        // Only sources without useful codec/container metadata need sniffing.
         let source = self.prepare_eac3_playback(source).await?;
         if source["compatibilitySource"]["playbackDecoder"] == "rust-eac3-pcm" {
             return Ok(source);
         }
-        let ac4_container = source["url"]
-            .as_str()
-            .and_then(|raw| Url::parse(raw).ok())
-            .is_some_and(|url| {
-                url.scheme() == "file"
-                    || [".m4a", ".mp4", ".ac4"]
-                        .iter()
-                        .any(|ext| url.path().to_ascii_lowercase().ends_with(ext))
-            });
-        let source = if apple && ac4_container {
-            // Unsupported fallback metadata must not prevent a capable system
-            // decoder from trying the original source.
-            self.prepare_ac4(source.clone(), None)
-                .await
-                .unwrap_or(source)
-        } else {
-            source
-        };
-        if source["compatibilitySource"]["playbackDecoder"] == "baka-ac4-rust" {
+        let codec = [
+            &source["codec"],
+            &source["audioCodec"],
+            &source["audioInfo"]["codec"],
+        ]
+        .iter()
+        .filter_map(|value| value.as_str())
+        .find(|s| !s.is_empty())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .replace(['-', '_', ' ', '.'], "");
+        if matches!(codec.as_str(), "dts" | "dtsx") || source["quality"] == "dts" {
+            if source["playbackDecoder"] == "baka-dtsx-rust" {
+                return Ok(source);
+            }
+            return self.prepare_dtsx_playback(source).await;
+        }
+        if codec == "alac" {
+            return self.prepare_alac_playback(source, !apple).await;
+        }
+        if matches!(codec.as_str(), "ac4" | "ajoc" | "ac4ajoc") {
+            return if apple {
+                Ok(self
+                    .prepare_ac4(source.clone(), None)
+                    .await
+                    .unwrap_or(source))
+            } else {
+                Ok(source)
+            };
+        }
+        if matches!(codec.as_str(), "aac" | "mp4a" | "mp3" | "av3a") {
             return Ok(source);
         }
         let raw = source["url"].as_str().ok_or("Missing media URL")?;
         let src = Url::parse(raw).map_err(|_| "Invalid media URL")?;
+        // Legacy direct Apple-file callers retain their encoded file primary.
+        // Original playback admission uses the shared loopback path below.
+        if apple && src.scheme() == "file" {
+            return Ok(self
+                .prepare_ac4(source.clone(), None)
+                .await
+                .unwrap_or(source));
+        }
         if !matches!(src.scheme(), "http" | "https") || src.host_str().is_none() {
             return Ok(source);
         }
         let path = src.path().to_ascii_lowercase();
         // Known non-FLAC containers need no extra request. For opaque URLs,
         // inspect actual magic rather than trusting quality labels or CDN MIME.
-        if [".mp3", ".m4a", ".mp4", ".m3u8", ".mpd", ".wav", ".aac"]
+        if [".mp3", ".m3u8", ".mpd", ".wav", ".aac"]
             .iter()
             .any(|ext| path.ends_with(ext))
+        {
+            return Ok(source);
+        }
+        if [".m4a", ".mp4"].iter().any(|ext| path.ends_with(ext))
+            && source["quality"]
+                .as_str()
+                .is_some_and(|quality| matches!(quality, "96k" | "128k" | "192k" | "320k"))
         {
             return Ok(source);
         }
@@ -195,6 +277,24 @@ impl MediaProxy {
             _ if !path.ends_with(".flac") => return Ok(source),
             _ => return Err("FLAC header request failed or timed out".into()),
         };
+        if probe.get(4..8) == Some(b"ftyp") {
+            let codec =
+                super::probe::mp4_codec(self.shared.clone(), src.clone(), headers.clone(), total)
+                    .await?;
+            if let Some(codec) = codec {
+                let mut source = source;
+                source["codec"] = serde_json::json!(codec);
+                match codec {
+                    "dtsx" => return self.prepare_dtsx_playback(source).await,
+                    "alac" => return self.prepare_alac_playback(source, !apple).await,
+                    "eac3" => {
+                        source["audioInfo"]["codec"] = serde_json::json!("eac3");
+                        return self.prepare_eac3_playback(source).await;
+                    }
+                    _ => unreachable!(),
+                }
+            }
+        }
         // Reuse the existing opaque-source probe; do not add an extra startup
         // round trip to FLAC/Vorbis sources that are already supported here.
         if apple
@@ -223,15 +323,17 @@ impl MediaProxy {
                 "layoutEvidence":"codec-default", "spatialOutput":"unverified"
             });
         }
-        if !software_flac {
-            return Ok(source);
-        }
         let Some(layout) = Layout::parse(&probe, total)? else {
             return Ok(source);
         };
-        source["audioInfo"]["decoder"] = serde_json::json!("rust-flac-pcm");
-        source["audioInfo"]["pcmChannels"] = serde_json::json!(layout.channels);
-        source["audioInfo"]["pcmBits"] = serde_json::json!(layout.bits);
+        let mut decoded = source.clone();
+        decoded
+            .as_object_mut()
+            .ok_or("Invalid media source")?
+            .remove("compatibilitySource");
+        decoded["audioInfo"]["decoder"] = serde_json::json!("rust-flac-pcm");
+        decoded["audioInfo"]["pcmChannels"] = serde_json::json!(layout.channels);
+        decoded["audioInfo"]["pcmBits"] = serde_json::json!(layout.bits);
         let session = Arc::new(Session {
             src,
             headers,
@@ -240,9 +342,16 @@ impl MediaProxy {
             decoder: Decoder::Flac(layout),
             policy: Mutex::new(None),
         });
-        let mut prepared = self.register(source, session, "wav")?;
+        let mut prepared = self.register(decoded, session, "wav")?;
         prepared["playbackDecoder"] = serde_json::json!("rust-flac-pcm");
-        Ok(prepared)
+        if software_flac {
+            Ok(prepared)
+        } else {
+            // Keep platform playback primary; only a renderer rejection opens
+            // the exact same Rust decoder session used by the forced policy.
+            source["compatibilitySource"] = prepared;
+            Ok(source)
+        }
     }
 }
 

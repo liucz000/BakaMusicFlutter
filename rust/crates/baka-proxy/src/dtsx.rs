@@ -100,7 +100,7 @@ impl MediaProxy {
         {
             return Err("Invalid DTS source".into());
         }
-        // Only this proxy's registered decryption sessions have native ownership.
+        // Registered original/decryption sessions have native ownership.
         // An arbitrary loopback URL still needs the external entity validator.
         let parent = if src.scheme() == "http"
             && src.host_str() == Some("127.0.0.1")
@@ -118,7 +118,12 @@ impl MediaProxy {
             token
                 .and_then(|t| sessions.get(t))
                 .filter(|e| e.touched.elapsed() < TTL || Arc::strong_count(&e.session) > 1)
-                .filter(|e| matches!(e.session.decoder, Decoder::Qmc(_) | Decoder::Cenc { .. }))
+                .filter(|e| {
+                    matches!(
+                        e.session.decoder,
+                        Decoder::Original(_) | Decoder::Qmc(_) | Decoder::Cenc { .. }
+                    )
+                })
                 .map(|e| e.session.clone())
         } else {
             None

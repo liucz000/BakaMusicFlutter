@@ -452,7 +452,6 @@ impl Request<'_> {
                         continue;
                     }
                     let started = Instant::now();
-                    let dtsx = source["quality"].as_str().unwrap_or(&quality) == "dts";
                     let prepared = match self
                         .engine
                         .media_proxy
@@ -460,8 +459,12 @@ impl Request<'_> {
                         .await
                     {
                         Ok(proxy) => match proxy.resolve(source).await {
-                            Ok(source) if dtsx => proxy.prepare_dtsx_playback(source).await,
-                            Ok(source) => {
+                            Ok(mut source) => {
+                                // Requested quality remains a discovery hint; shared native
+                                // preparation validates the actual container and codec.
+                                if source.get("quality").is_none() {
+                                    source["quality"] = json!(quality);
+                                }
                                 proxy
                                     .prepare_playback_with_policy(source, self.software_flac)
                                     .await

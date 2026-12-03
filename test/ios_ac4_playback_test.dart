@@ -47,7 +47,7 @@ MediaSource source([String decoder = 'baka-ac4-rust']) => MediaSource.fromJson({
   'url': 'https://example.test/music.mp4',
   'compatibilitySource': {
     'url': 'http://127.0.0.1/ac4.wav',
-    'audioInfo': {'decoder': decoder, 'pcmBits': 32},
+    'audioInfo': {'decoder': decoder, 'pcmBits': 32, 'nativePcmFallback': true},
   },
 });
 void main() {
@@ -161,12 +161,14 @@ void main() {
           1,
         ); // A working system decoder never falls back.
         expect(
-          await handler.recoverDarwinAc4(PlayerException(-1004, 'network', 0)),
+          await handler.recoverAudioCompatibility(
+            PlayerException(-1004, 'network', 0),
+          ),
           false,
         );
         expect(audio.sources.length, 1);
         audio.gate = Completer<void>();
-        final recovery = handler.recoverDarwinAc4(
+        final recovery = handler.recoverAudioCompatibility(
           PlayerException(-11833, 'decoder', 0),
         );
         await Future<void>.delayed(Duration.zero);
@@ -181,7 +183,9 @@ void main() {
           'http://127.0.0.1/ac4.wav',
         ]);
         expect(
-          await handler.recoverDarwinAc4(PlayerException(-11833, 'again', 0)),
+          await handler.recoverAudioCompatibility(
+            PlayerException(-11833, 'again', 0),
+          ),
           false,
         );
         expect(audio.sources.length, 2);
@@ -205,7 +209,7 @@ void main() {
           onSourceLoaded: (s) => installed.add(s.url),
         );
         audio.gate = Completer<void>();
-        final recovery = handler.recoverDarwinAc4(
+        final recovery = handler.recoverAudioCompatibility(
           PlayerException(-11821, 'decoder', 0),
         );
         await Future<void>.delayed(Duration.zero);
@@ -234,11 +238,15 @@ void main() {
         source(decoder),
       );
       expect(
-        await handler.recoverDarwinAc4(PlayerException(-11833, 'decoder', 0)),
+        await handler.recoverAudioCompatibility(
+          PlayerException(-11833, 'decoder', 0),
+        ),
         false,
       );
       expect(
-        await handler.recoverDarwinAc4(PlayerException(-11833, 'decoder', 0)),
+        await handler.recoverAudioCompatibility(
+          PlayerException(-11833, 'decoder', 0),
+        ),
         false,
       );
       expect(audio.sources.length, 2);
