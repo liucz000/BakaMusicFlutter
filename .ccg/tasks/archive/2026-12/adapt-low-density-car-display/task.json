@@ -1,0 +1,14 @@
+{
+  "createdAt": "2026-12-03T13:04:16.4104625Z",
+  "domain": "frontend",
+  "complexity": "L",
+  "branch": "main",
+  "risk": "medium",
+  "title": "Adapt assumed 2560x1440 160dpi car display",
+  "status": "completed",
+  "nextAction": "Await actual head-unit feedback; implementation and simulated verification complete",
+  "id": "adapt-low-density-car-display",
+  "currentPhase": "completed",
+  "commit": "d018883",
+  "validation": "229 consolidated Flutter tests passed; scoped analysis no errors/warnings; arm64 release APK built, ABI and signature verified; no real car verification"
+}
