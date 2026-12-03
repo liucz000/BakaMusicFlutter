@@ -505,6 +505,16 @@ void main() {
       await _settleCatalog(tester);
       expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
       expect(
+        tester.getTopLeft(search).dy,
+        greaterThanOrEqualTo(
+          tester
+              .getBottomLeft(
+                find.byKey(const ValueKey('local-song-search-toggle')),
+              )
+              .dy,
+        ),
+      );
+      expect(
         tester.getRect(search).overlaps(const Rect.fromLTWH(0, 0, 390, 844)),
         isTrue,
       );

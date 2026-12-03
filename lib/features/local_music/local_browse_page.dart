@@ -491,58 +491,41 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (widget.header != null) widget.header!,
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final count = Expanded(
-                  child: Text(
-                    tr(
-                      switch (widget.kind) {
-                        LocalBrowseKind.albums => '{0} 张专辑',
-                        LocalBrowseKind.artists => '{0} 位艺术家',
-                        LocalBrowseKind.folders => '{0} 个文件夹',
-                      },
-                      [visible.length],
-                    ),
-                    key: const ValueKey('local-category-count'),
-                    style: theme.textStyles.footnote1,
-                  ),
-                );
-                final search = IconButton(
-                  key: const ValueKey('local-category-search-toggle'),
-                  tooltip: tr(_searching ? '关闭搜索' : '搜索'),
-                  onPressed: _searching
-                      ? _closeSearch
-                      : () => setState(() => _searching = true),
-                  icon: Icon(
-                    _searching ? Icons.close_rounded : Icons.search_rounded,
-                  ),
-                );
-                final layout = LocalCatalogLayoutMenu(
-                  category: widget.kind.value,
-                  value: _layout,
-                  onChanged: _changeLayout,
-                );
-                final sort = LocalCatalogSortMenu(
-                  category: widget.kind.value,
-                  value: _sort,
-                  onChanged: (value) {
-                    if (!_loading && value != _sort) _load(sort: value);
+            LocalCatalogToolbar(
+              count: Text(
+                tr(
+                  switch (widget.kind) {
+                    LocalBrowseKind.albums => '{0} 张专辑',
+                    LocalBrowseKind.artists => '{0} 位艺术家',
+                    LocalBrowseKind.folders => '{0} 个文件夹',
                   },
-                );
-                if (constraints.maxWidth < 480 &&
-                    MediaQuery.sizeOf(context).width >= 480) {
-                  return Column(
-                    children: [
-                      Row(children: [count, search, layout]),
-                      Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: sort,
-                      ),
-                    ],
-                  );
-                }
-                return Row(children: [count, search, layout, sort]);
-              },
+                  [visible.length],
+                ),
+                key: const ValueKey('local-category-count'),
+                style: theme.textStyles.footnote1,
+              ),
+              search: IconButton(
+                key: const ValueKey('local-category-search-toggle'),
+                tooltip: tr(_searching ? '关闭搜索' : '搜索'),
+                onPressed: _searching
+                    ? _closeSearch
+                    : () => setState(() => _searching = true),
+                icon: Icon(
+                  _searching ? Icons.close_rounded : Icons.search_rounded,
+                ),
+              ),
+              layout: LocalCatalogLayoutMenu(
+                category: widget.kind.value,
+                value: _layout,
+                onChanged: _changeLayout,
+              ),
+              sort: LocalCatalogSortMenu(
+                category: widget.kind.value,
+                value: _sort,
+                onChanged: (value) {
+                  if (!_loading && value != _sort) _load(sort: value);
+                },
+              ),
             ),
             if (_searching)
               Padding(

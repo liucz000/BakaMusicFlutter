@@ -1,0 +1,11 @@
+{
+  "id": "simplify-local-catalog-toolbar",
+  "title": "Unify catalog toolbars and direct layout switching",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archive with catalog toolbar and shared-header fix",
+  "createdAt": "2026-12-03T00:00:00Z"
+}

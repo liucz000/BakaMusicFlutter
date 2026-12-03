@@ -482,7 +482,7 @@ void main() {
     },
   );
   testWidgets(
-    'music play all snapshots the full result and requires queue confirmation',
+    'catalog browsing and search do not expose bulk playback or replace the queue',
     (tester) async {
       final library = Library();
       final queues = <List<Track>>[];
@@ -495,28 +495,21 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(queues, isEmpty);
-      await tester.tap(find.byTooltip('播放全部'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('60 首歌曲，跳过 2 首'), findsOneWidget);
-      await tester.tap(find.text('取消'));
-      await tester.pumpAndSettle();
-      expect(queues, isEmpty);
+      expect(find.byTooltip('播放全部'), findsNothing);
       final search = find.byKey(const ValueKey('local-library-search'));
       await tester.enterText(search, 'needle');
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('播放搜索结果'));
-      await tester.pumpAndSettle();
-      expect(library.snapshotSource, 's');
-      expect(library.snapshotQuery, 'needle');
-      await tester.tap(find.text('开始播放'));
-      await tester.pumpAndSettle();
-      expect(queues.single.length, 60);
-      expect(library.browseSnapshots, 2);
+      expect(find.byTooltip('播放搜索结果'), findsNothing);
+      expect(find.text('开始播放'), findsNothing);
+      expect(queues, isEmpty);
+      expect(library.browseSnapshots, 0);
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets('leaving Music rejects a late play all snapshot', (tester) async {
+  testWidgets('leaving Music never starts a catalog playback snapshot', (
+    tester,
+  ) async {
     final library = Library()
       ..snapshotPending = Completer<LocalPlaylistPlayback>();
     var queues = 0;
@@ -528,13 +521,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('播放全部'));
-    await tester.pump();
+    expect(find.byTooltip('播放全部'), findsNothing);
     await tester.pumpWidget(const SizedBox());
-    library.snapshotPending!.complete(
-      LocalPlaylistPlayback.fromJson({'tracks': [], 'skipped': 0}),
-    );
     await tester.pumpAndSettle();
+    expect(library.browseSnapshots, 0);
     expect(queues, 0);
     expect(tester.takeException(), isNull);
   });

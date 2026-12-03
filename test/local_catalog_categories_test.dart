@@ -160,10 +160,37 @@ void main() {
         final toggle = find.byKey(
           const ValueKey('local-category-search-toggle'),
         );
-        expect(tester.getRect(toggle).right, lessThanOrEqualTo(size.width));
+        final layout = find.byKey(ValueKey('local-${kind.value}-layout'));
+        final sort = find.byKey(ValueKey('local-${kind.value}-sort'));
+        final count = find.byKey(const ValueKey('local-category-count'));
+        expect(
+          tester.getCenter(count).dx,
+          lessThan(tester.getCenter(toggle).dx),
+        );
+        expect(
+          tester.getCenter(toggle).dx,
+          lessThan(tester.getCenter(layout).dx),
+        );
+        expect(
+          tester.getCenter(layout).dx,
+          lessThan(tester.getCenter(sort).dx),
+        );
+        expect(
+          tester.getCenter(layout).dy,
+          closeTo(tester.getCenter(toggle).dy, 1),
+        );
+        expect(
+          tester.getCenter(sort).dy,
+          closeTo(tester.getCenter(toggle).dy, 1),
+        );
+        expect(tester.getRect(sort).right, lessThanOrEqualTo(size.width));
         await tester.tap(toggle);
         await tester.pumpAndSettle();
         expect(find.byType(TextField), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.byType(TextField)).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(toggle).dy),
+        );
         expect(tester.takeException(), isNull);
       });
     }
@@ -180,7 +207,7 @@ void main() {
         find.byType(LocalCatalogLayoutMenu),
       );
       expect(menu.value, defaultLayout);
-      menu.onChanged(nextLayout);
+      await tester.tap(find.byKey(ValueKey('local-${kind.value}-layout')));
       await _settle(tester);
       expect(
         find.byKey(ValueKey('local-category-$nextLayout')),
@@ -205,6 +232,17 @@ void main() {
             .value,
         nextLayout,
       );
+      await tester.tap(find.byKey(ValueKey('local-${kind.value}-layout')));
+      await _settle(tester);
+      expect(
+        find.byKey(ValueKey('local-category-$defaultLayout')),
+        findsOneWidget,
+      );
+      expect(
+        await LocalCatalogPreferences.readLayout(kind.value),
+        defaultLayout,
+      );
+      expect(tester.takeException(), isNull);
     });
   }
 
@@ -223,9 +261,7 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 30)),
     );
     await tester.pump();
-    tester
-        .widget<LocalCatalogLayoutMenu>(find.byType(LocalCatalogLayoutMenu))
-        .onChanged('list');
+    await tester.tap(find.byKey(const ValueKey('local-albums-layout')));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 30)),
     );

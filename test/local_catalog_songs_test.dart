@@ -96,73 +96,59 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   for (final source in <String?>['s', null]) {
-    testWidgets(
-      'saved song order reaches browsing and both queue actions: $source',
-      (tester) async {
-        SharedPreferences.setMockInitialValues({
-          'local.catalog.songs.sort': 'titleDesc',
-        });
-        final library = _Songs();
-        final queues = <(List<Track>, int)>[];
-        await tester.pumpWidget(
-          _host(
-            library,
-            source: source,
-            playQueue: (tracks, {int startIndex = 0}) async {
-              queues.add((tracks, startIndex));
-            },
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(library.indexScopes.last['sort'], 'titleDesc');
-        expect(library.indexScopes.last['source'], source);
-        expect(
-          tester
-              .widgetList<MusicTrackTile>(find.byType(MusicTrackTile))
-              .map((w) => w.track.id),
-          ['track-c', 'track-b', 'track-a'],
-        );
+    testWidgets('saved song order reaches browsing and row playback: $source', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({
+        'local.catalog.songs.sort': 'titleDesc',
+      });
+      final library = _Songs();
+      final queues = <(List<Track>, int)>[];
+      await tester.pumpWidget(
+        _host(
+          library,
+          source: source,
+          playQueue: (tracks, {int startIndex = 0}) async {
+            queues.add((tracks, startIndex));
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(library.indexScopes.last['sort'], 'titleDesc');
+      expect(library.indexScopes.last['source'], source);
+      expect(
+        tester
+            .widgetList<MusicTrackTile>(find.byType(MusicTrackTile))
+            .map((w) => w.track.id),
+        ['track-c', 'track-b', 'track-a'],
+      );
 
-        await tester.tap(find.byTooltip('播放全部'));
-        await tester.pumpAndSettle();
-        expect(queues, isEmpty);
-        expect(find.textContaining('3 首歌曲，跳过 1'), findsOneWidget);
-        await tester.tap(find.text('取消'));
-        await tester.pumpAndSettle();
-        expect(queues, isEmpty);
-        await tester.tap(find.byTooltip('播放全部'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('开始播放'));
-        await tester.pumpAndSettle();
-        expect(queues.single.$1.map((track) => track.id), [
-          'track-c',
-          'track-b',
-          'track-a',
-        ]);
-        expect(queues.single.$2, 0);
+      expect(find.byTooltip('播放全部'), findsNothing);
+      expect(find.byTooltip('播放搜索结果'), findsNothing);
+      expect(queues, isEmpty);
+      expect(library.playbackScopes, isEmpty);
 
-        final row = find.byWidgetPredicate(
-          (widget) => widget is MusicTrackTile && widget.track.id == 'track-b',
-        );
-        await tester.ensureVisible(row);
-        await tester.tap(row);
-        await tester.pumpAndSettle();
-        expect(queues, hasLength(2));
-        expect(queues.last.$1.map((track) => track.id), [
-          'track-c',
-          'track-b',
-          'track-a',
-        ]);
-        expect(queues.last.$2, 1);
-        expect(library.playbackScopes, hasLength(3));
-        for (final scope in library.playbackScopes) {
-          expect(scope['sort'], 'titleDesc');
-          expect(scope['source'], source);
-          expect(scope['query'], isNull);
-        }
-        expect(tester.takeException(), isNull);
-      },
-    );
+      final row = find.byWidgetPredicate(
+        (widget) => widget is MusicTrackTile && widget.track.id == 'track-b',
+      );
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(queues, hasLength(1));
+      expect(queues.last.$1.map((track) => track.id), [
+        'track-c',
+        'track-b',
+        'track-a',
+      ]);
+      expect(queues.last.$2, 1);
+      expect(library.playbackScopes, hasLength(1));
+      for (final scope in library.playbackScopes) {
+        expect(scope['sort'], 'titleDesc');
+        expect(scope['source'], source);
+        expect(scope['query'], isNull);
+      }
+      expect(tester.takeException(), isNull);
+    });
   }
 
   testWidgets('clearing and closing empty search restore the original scope', (
@@ -217,9 +203,7 @@ void main() {
     final regularHeight = tester
         .getSize(find.byType(MusicTrackTile).first)
         .height;
-    tester
-        .widget<LocalCatalogLayoutMenu>(find.byType(LocalCatalogLayoutMenu))
-        .onChanged('compact');
+    await tester.tap(find.byKey(const ValueKey('local-songs-layout')));
     await tester.pumpAndSettle();
     expect(await LocalCatalogPreferences.readLayout('songs'), 'compact');
     expect(await LocalCatalogPreferences.read('songs'), 'title');
@@ -242,8 +226,49 @@ void main() {
           .every((row) => row.compact),
       isTrue,
     );
+    await tester.tap(find.byKey(const ValueKey('local-songs-layout')));
+    await tester.pumpAndSettle();
+    expect(await LocalCatalogPreferences.readLayout('songs'), 'list');
+    expect(
+      tester.getSize(find.byType(MusicTrackTile).first).height,
+      regularHeight,
+    );
+    expect(find.byType(AlertDialog), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  for (final width in [390.0, 844.0]) {
+    testWidgets('song toolbar order and editor placement at $width pixels', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final library = _Songs();
+      await tester.pumpWidget(_host(library));
+      await tester.pumpAndSettle();
+      final count = find.text('3 首歌曲');
+      final search = find.byKey(const ValueKey('local-song-search-toggle'));
+      final layout = find.byKey(const ValueKey('local-songs-layout'));
+      final sort = find.byKey(const ValueKey('local-songs-sort'));
+      final controls = [count, search, layout, sort];
+      for (var i = 0; i < controls.length - 1; i++) {
+        expect(
+          tester.getCenter(controls[i]).dx,
+          lessThan(tester.getCenter(controls[i + 1]).dx),
+        );
+      }
+      expect(find.byType(TextField), findsNothing);
+      await tester.tap(search);
+      await tester.pumpAndSettle();
+      final field = tester.getRect(find.byType(TextField));
+      for (final control in controls) {
+        expect(field.top, greaterThanOrEqualTo(tester.getRect(control).bottom));
+      }
+      expect(library.playbackScopes, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'rejected sort save preserves the displayed and persisted order',

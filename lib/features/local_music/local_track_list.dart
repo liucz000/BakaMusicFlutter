@@ -650,6 +650,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
 
   void _focusSearch() {
     if (widget.pinnedSearch) _catalogSearch = true;
+    if (widget.collapsibleSearch && _scroll.hasClients) {
+      _scroll.jumpTo(0);
+    }
     final request = widget.searchRequest;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
@@ -1123,7 +1126,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
             controller: _scroll,
             padding: EdgeInsets.fromLTRB(
               20,
-              12,
+              widget.pinnedSearch ? 8 : 12,
               20,
               12 + WorkspaceDockInsets.bottomOf(context),
             ),
@@ -1139,7 +1142,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                     ],
                     Padding(
                       padding: EdgeInsets.symmetric(
-                        vertical: widget.pinnedSearch ? 4 : 12,
+                        vertical: widget.pinnedSearch ? 0 : 12,
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1215,55 +1218,44 @@ class _LocalTrackListState extends State<LocalTrackList> {
                               onPressed: _loading ? null : _playSnapshot,
                             ),
                           if (widget.pinnedSearch)
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    _loading
-                                        ? tr('正在读取…')
-                                        : tr('{0} 首', [_itemCount]),
-                                    style: theme.textStyles.footnote1,
-                                  ),
+                            LocalCatalogToolbar(
+                              count: Text(
+                                tr('{0} 首歌曲', [_itemCount]),
+                                key: const ValueKey('local-song-count'),
+                                style: theme.textStyles.footnote1,
+                              ),
+                              search: IconButton(
+                                key: const ValueKey('local-song-search-toggle'),
+                                tooltip: tr(_catalogSearch ? '关闭搜索' : '搜索'),
+                                icon: Icon(
+                                  _catalogSearch
+                                      ? Icons.close_rounded
+                                      : Icons.search_rounded,
                                 ),
-                                LocalCatalogSortMenu(
-                                  category: 'songs',
-                                  value: _catalogSort,
-                                  onChanged: _changeCatalogSort,
-                                ),
-                                LocalCatalogLayoutMenu(
-                                  category: 'songs',
-                                  value: _catalogLayout,
-                                  onChanged: _changeCatalogLayout,
-                                ),
-                                IconButton(
-                                  key: const ValueKey(
-                                    'local-song-search-toggle',
-                                  ),
-                                  tooltip: tr(_catalogSearch ? '关闭搜索' : '搜索'),
-                                  icon: Icon(
-                                    _catalogSearch
-                                        ? Icons.close_rounded
-                                        : Icons.search_rounded,
-                                  ),
-                                  onPressed: _catalogSearch
-                                      ? _closeCatalogSearch
-                                      : () {
-                                          setState(() => _catalogSearch = true);
-                                          _focusSearch();
-                                        },
-                                ),
-                                if (widget.onPlayQueue != null)
-                                  IconButton.filledTonal(
-                                    tooltip: tr(
-                                      _query.isEmpty ? '播放全部' : '播放搜索结果',
-                                    ),
-                                    onPressed:
-                                        _loading || _failed || _itemCount == 0
-                                        ? null
-                                        : _playSnapshot,
-                                    icon: const Icon(Icons.play_arrow_rounded),
-                                  ),
-                              ],
+                                onPressed: _catalogSearch
+                                    ? _closeCatalogSearch
+                                    : () {
+                                        setState(() => _catalogSearch = true);
+                                        _focusSearch();
+                                      },
+                              ),
+                              layout: LocalCatalogLayoutMenu(
+                                category: 'songs',
+                                value: _catalogLayout,
+                                onChanged: _changeCatalogLayout,
+                              ),
+                              sort: LocalCatalogSortMenu(
+                                category: 'songs',
+                                value: _catalogSort,
+                                onChanged: _changeCatalogSort,
+                              ),
+                            ),
+                          if (widget.pinnedSearch &&
+                              widget.collapsibleSearch &&
+                              _catalogSearch)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: _searchField(context),
                             ),
                           if (widget.artist == null &&
                               widget.album == null &&
@@ -1302,7 +1294,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
     return Column(
       children: [
         if (widget.searchFooter != null) widget.searchFooter!,
-        if (_catalogSearch && widget.browseIndex == 0)
+        if (!widget.collapsibleSearch &&
+            _catalogSearch &&
+            widget.browseIndex == 0)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
             child: _searchField(context),

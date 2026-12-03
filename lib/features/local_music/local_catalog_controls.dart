@@ -131,30 +131,48 @@ class LocalCatalogLayoutMenu extends StatelessWidget {
   };
 
   @override
-  Widget build(BuildContext context) => BakaMenu<String>(
+  Widget build(BuildContext context) => IconButton(
     key: ValueKey('local-$category-layout'),
     tooltip: tr('排布样式'),
-    selected: value,
-    items: [
-      for (final entry in options(category).entries)
-        BakaMenuItem(
-          entry.key,
-          tr(entry.value),
-          icon: entry.key == 'grid'
-              ? Icons.grid_view_rounded
-              : Icons.view_list_rounded,
-        ),
-    ],
-    onSelected: onChanged,
-    child: SizedBox.square(
-      dimension: 48,
-      child: Icon(
-        value == 'grid'
-            ? Icons.grid_view_rounded
-            : value == 'compact'
-            ? Icons.format_list_bulleted_rounded
-            : Icons.view_agenda_outlined,
-      ),
+    constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+    onPressed: () => onChanged(
+      options(category).keys.firstWhere((option) => option != value),
     ),
+    icon: Icon(
+      value == 'grid'
+          ? Icons.grid_view_rounded
+          : value == 'compact'
+          ? Icons.format_list_bulleted_rounded
+          : Icons.view_agenda_outlined,
+    ),
+  );
+}
+
+/// One action order and count style for songs and every category.
+class LocalCatalogToolbar extends StatelessWidget {
+  const LocalCatalogToolbar({
+    super.key,
+    required this.count,
+    required this.search,
+    required this.layout,
+    required this.sort,
+  });
+  final Widget count, search, layout, sort;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final summary = Expanded(child: count);
+      if (constraints.maxWidth < 480 &&
+          MediaQuery.sizeOf(context).width >= 480) {
+        return Column(
+          children: [
+            Row(children: [summary, search, layout]),
+            Align(alignment: AlignmentDirectional.centerEnd, child: sort),
+          ],
+        );
+      }
+      return Row(children: [summary, search, layout, sort]);
+    },
   );
 }
