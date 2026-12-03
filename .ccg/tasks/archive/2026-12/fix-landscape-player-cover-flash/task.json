@@ -1,0 +1,12 @@
+{
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "branch": "main",
+  "title": "Prevent cover flashing when opening landscape player",
+  "nextAction": "Archived with validation and device evidence",
+  "id": "fix-landscape-player-cover-flash",
+  "createdAt": "2026-12-03T12:28:08.3887407Z",
+  "status": "completed"
+}

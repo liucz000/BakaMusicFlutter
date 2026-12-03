@@ -1,0 +1,1 @@
+Keep landscape cover stable across first and intermediate route frames, preserving artwork/lyrics sizing and navigation gestures. Leave concurrent audio-service edits untouched. External Claude calls remain disabled.
