@@ -2,6 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:baka_music/player/player_page_route.dart';
 import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
+import 'package:baka_music/ui/adaptive/adaptive_display.dart';
+import 'package:baka_music/ui/appearance.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -26,6 +28,7 @@ void main() {
     bool blocked = false,
     Brightness brightness = Brightness.light,
     bool reduceMotion = false,
+    bool carDisplay = false,
   }) async {
     navigator = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
@@ -41,7 +44,7 @@ void main() {
             data: MediaQuery.of(context)
                 .copyWith(disableAnimations: reduceMotion)
                 .applyDisplayCornerRadii(nativeCorners),
-            child: child!,
+            child: carDisplay ? AdaptiveDisplay(child: child!) : child!,
           ),
           home: const ColoredBox(color: originColor),
         ),
@@ -70,6 +73,43 @@ void main() {
   BorderRadiusGeometry corners(WidgetTester tester) => tester
       .widget<ClipRRect>(find.byKey(const ValueKey('player-page-corners')))
       .borderRadius;
+
+  testWidgets('car scaling preserves physical native player corners', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(2560, 1440);
+    addTearDown(tester.view.reset);
+    AppearanceSettings.instance.value = const AppearanceOptions();
+    addTearDown(() {
+      AppearanceSettings.instance.value = const AppearanceOptions();
+    });
+    const channel = MethodChannel('cc.baka.music/screen');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (_) async => [42.0, 40.0, 32.0, 30.0],
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
+    });
+    await mount(tester, carDisplay: true);
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(corners(tester), nativeCorners / 2);
+    await tester.pumpAndSettle();
+    expect(corners(tester), BorderRadius.zero);
+    final gesture = await tester.startGesture(const Offset(1000, 400));
+    await gesture.moveBy(const Offset(0, 30));
+    await gesture.moveBy(const Offset(0, 180));
+    await tester.pump();
+    expect(corners(tester), nativeCorners / 2);
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+    expect(corners(tester), BorderRadius.zero);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   Future<void> checkCornerPaint(
     WidgetTester tester, {

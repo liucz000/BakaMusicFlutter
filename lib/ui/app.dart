@@ -17,6 +17,7 @@ import '../widgets/android_music_open_host.dart';
 import 'shell/app_shell.dart';
 import 'appearance.dart';
 import 'adaptive/app_page_transitions.dart';
+import 'adaptive/adaptive_display.dart';
 import 'system_bars.dart';
 import 'remote_navigation.dart';
 
@@ -40,7 +41,7 @@ class BakaApp extends StatelessWidget {
               localeListResolutionCallback: AppLocale.resolve,
               builder: (context, child) => BakaSystemBars(
                 brightness: theme.brightness,
-                child: RemoteNavigation(child: child!),
+                child: AdaptiveDisplay(child: RemoteNavigation(child: child!)),
               ),
               debugShowCheckedModeBanner: false,
               theme: ThemeData(

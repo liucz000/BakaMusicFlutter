@@ -500,6 +500,19 @@ primary and fallback chain before publication; fail and clean up if capacity
 removed a candidate during construction. Compare decoded PCM and seek ranges
 with the online path, and keep host decoding proof separate from device output.
 
+## Large landscape display presentation
+
+Display presets must scale layout constraints, MediaQuery size/DPR, all insets,
+display features and display corner radii together. Transform pointer and
+semantics coordinates with the same stable root ancestry; preserve the system
+TextScaler and mounted Navigators/popups across mode and orientation changes.
+Native rounded-corner method results use host dp, so divide them by the scene
+scale at paint time. Auto selection is a conservative low-density Android
+landscape heuristic, not device identification; always retain Standard override.
+Regress real WorkspaceShell transitions and editor keyboard displacement in
+physical pixels, including frame zero and intermediate frames. Keep estimated
+head-unit profiles separate from actual vehicle evidence.
+
 ## Collapsed player font metrics
 
 Fixed-height collapsed players must pass finite vertical constraints to their

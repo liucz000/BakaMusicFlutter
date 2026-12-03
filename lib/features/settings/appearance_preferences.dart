@@ -66,6 +66,17 @@ class _AppearancePreferencesState extends State<AppearancePreferences> {
             children: [
               const LanguagePreference(),
               MiuixOverlayDropdownPreference(
+                key: const ValueKey('app-display-mode'),
+                title: tr('显示布局'),
+                summary: tr('自动适配大尺寸横屏；车载布局放大内容，标准布局保持原尺寸'),
+                items: [tr('自动'), tr('标准'), tr('车载')],
+                selectedIndex: options.displayMode.index,
+                onSelectedIndexChange: (index) => _save(
+                  (old) =>
+                      old.copyWith(displayMode: AppDisplayMode.values[index]),
+                ),
+              ),
+              MiuixOverlayDropdownPreference(
                 title: tr("主题模式"),
                 items: [
                   tr("跟随系统"),

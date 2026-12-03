@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../ui/adaptive/adaptive_display_region.dart';
+import '../ui/adaptive/adaptive_display.dart';
 import 'player_screen_awake.dart';
 import 'player_status_bar.dart';
 
@@ -270,8 +271,9 @@ class _PlayerPageTransitionState extends State<_PlayerPageTransition>
               defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS;
           final transitionCorners =
-              _corners ??
-              (mobile ? BorderRadius.circular(28) : BorderRadius.zero);
+              (_corners ??
+                  (mobile ? BorderRadius.circular(28) : BorderRadius.zero)) /
+              AppDisplayScope.scaleOf(context);
           final corners = offset > 0 ? transitionCorners : BorderRadius.zero;
           return FractionalTranslation(
             key: const ValueKey('player-page-slide'),

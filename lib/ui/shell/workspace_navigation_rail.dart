@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../l10n/strings.dart';
+import '../adaptive/adaptive_display.dart';
 import '../adaptive/adaptive_layout.dart';
 import '../wallpaper/theme_wallpaper.dart';
 
@@ -33,6 +34,7 @@ class WorkspaceNavigationRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final wallpaper = WallpaperScope.activeOf(context);
+    final car = AppDisplayScope.carOf(context);
     return SafeArea(
       bottom: false,
       left: false,
@@ -73,21 +75,34 @@ class WorkspaceNavigationRail extends StatelessWidget {
             state: expandable ? state : null,
             defaultWindowInsetsPadding: false,
             showDivider: false,
-            iconSize: 24,
-            itemVerticalPadding: layout.compactHeight ? 4 : 12,
+            iconSize: car ? 28 : 24,
+            itemVerticalPadding: car ? 14 : (layout.compactHeight ? 4 : 12),
+            expandedItemVerticalPadding: car
+                ? 24
+                : MiuixNavigationRailDefaults
+                      .expandedItemContentVerticalPadding,
+            labelFontSize: car ? 16 : MiuixNavigationRailDefaults.labelFontSize,
+            expandedLabelFontSize: car
+                ? 18
+                : MiuixNavigationRailDefaults.expandedLabelFontSize,
             expandContentDescription: tr('展开导航'),
             collapseContentDescription: tr('收起导航'),
             children: [
               ConstrainedBox(
                 constraints: BoxConstraints(minHeight: contentHeight),
                 child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  mainAxisAlignment: car
+                      ? MainAxisAlignment.center
+                      : MainAxisAlignment.spaceBetween,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (var i = 0; i < labels.length; i++)
                       Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: expandable ? 0 : 8,
+                        padding: EdgeInsets.fromLTRB(
+                          expandable ? 0 : 8,
+                          car ? 4 : 0,
+                          expandable ? 0 : 8,
+                          car ? 4 : 0,
                         ),
                         child: DecoratedBox(
                           // The classic (controller-free) Miuix rail supplies
@@ -99,7 +114,9 @@ class WorkspaceNavigationRail extends StatelessWidget {
                             shape: const MiuixSquircleBorder(cornerRadius: 20),
                           ),
                           child: ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 48),
+                            constraints: BoxConstraints(
+                              minHeight: car ? 76 : 48,
+                            ),
                             child: MiuixNavigationRailItem(
                               key: ValueKey('$itemKeyPrefix$i'),
                               selected: index == i,

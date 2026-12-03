@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../adaptive/adaptive_layout.dart';
+import '../adaptive/adaptive_display.dart';
 import '../wallpaper/theme_wallpaper.dart';
 import 'workspace_top_app_bar.dart';
 
@@ -70,17 +71,26 @@ class _WorkspacePageScaffoldState extends State<WorkspacePageScaffold> {
                   ? (MediaQuery.highContrastOf(context) ? 1 : 0)
                   : .55,
             ),
-      content: (padding) => widget.secondary
-          ? widget.content(padding)
-          : MiuixScrollBehaviorListener(
-              behavior: layout.isLandscape || compact
-                  ? MiuixExitUntilCollapsedScrollBehavior(
-                      state: behavior.state,
-                      canScroll: () => false,
-                    )
-                  : behavior,
-              child: widget.content(padding),
-            ),
+      content: (padding) {
+        final content = widget.secondary
+            ? widget.content(padding)
+            : MiuixScrollBehaviorListener(
+                behavior: layout.isLandscape || compact
+                    ? MiuixExitUntilCollapsedScrollBehavior(
+                        state: behavior.state,
+                        canScroll: () => false,
+                      )
+                    : behavior,
+                child: widget.content(padding),
+              );
+        // Landscape omits the top app bar. Keep car content below the system
+        // status area, consuming its inset before nested page bodies see it.
+        return !widget.secondary &&
+                layout.isLandscape &&
+                AppDisplayScope.carOf(context)
+            ? SafeArea(left: false, right: false, bottom: false, child: content)
+            : content;
+      },
     );
   }
 }

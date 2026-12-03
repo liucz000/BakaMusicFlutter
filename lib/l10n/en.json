@@ -1,4 +1,7 @@
 {
+  "显示布局": "Display layout",
+  "车载": "Car",
+  "自动适配大尺寸横屏；车载布局放大内容，标准布局保持原尺寸": "Adapt automatically to large landscape screens. Car enlarges content; Standard keeps its original size.",
   "AutoEQ 文本无法保存后级增益，请导出 JSON": "AutoEQ text cannot retain postamp gain. Export JSON instead.",
   "频段": "bands",
   "细调音乐的每一处层次": "Fine-tune your sound",

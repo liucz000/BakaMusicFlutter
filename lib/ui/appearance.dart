@@ -16,6 +16,8 @@ const appearanceSeedColors = <String, Color>{
   '青色': Color(0xFF00BCD4),
 };
 
+enum AppDisplayMode { automatic, standard, car }
+
 @immutable
 class AppearanceOptions {
   const AppearanceOptions({
@@ -24,6 +26,7 @@ class AppearanceOptions {
     this.palette = MiuixThemePaletteStyle.tonalSpot,
     this.spec = MiuixThemeColorSpec.spec2021,
     this.autoCollapseNavigation = true,
+    this.displayMode = AppDisplayMode.automatic,
   });
 
   final MiuixColorSchemeMode mode;
@@ -31,6 +34,7 @@ class AppearanceOptions {
   final MiuixThemePaletteStyle palette;
   final MiuixThemeColorSpec spec;
   final bool autoCollapseNavigation;
+  final AppDisplayMode displayMode;
   bool get monet => switch (mode) {
     MiuixColorSchemeMode.monetSystem ||
     MiuixColorSchemeMode.monetLight ||
@@ -45,6 +49,7 @@ class AppearanceOptions {
     MiuixThemePaletteStyle? palette,
     MiuixThemeColorSpec? spec,
     bool? autoCollapseNavigation,
+    AppDisplayMode? displayMode,
   }) => AppearanceOptions(
     mode: mode ?? this.mode,
     seed: systemSeed ? null : seed ?? this.seed,
@@ -52,6 +57,7 @@ class AppearanceOptions {
     spec: spec ?? this.spec,
     autoCollapseNavigation:
         autoCollapseNavigation ?? this.autoCollapseNavigation,
+    displayMode: displayMode ?? this.displayMode,
   );
 
   Map<String, Object?> toJson() => {
@@ -60,6 +66,7 @@ class AppearanceOptions {
     'palette': palette.name,
     'spec': spec.name,
     'autoCollapseNavigation': autoCollapseNavigation,
+    'displayMode': displayMode.name,
   };
 
   factory AppearanceOptions.fromJson(Map<String, dynamic> json) {
@@ -81,6 +88,11 @@ class AppearanceOptions {
         MiuixThemePaletteStyle.tonalSpot,
       ),
       spec: MiuixThemeColorSpec.spec2021,
+      displayMode: read(
+        AppDisplayMode.values,
+        json['displayMode'],
+        AppDisplayMode.automatic,
+      ),
       autoCollapseNavigation: json['autoCollapseNavigation'] is bool
           ? json['autoCollapseNavigation'] as bool
           : true,

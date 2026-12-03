@@ -81,6 +81,9 @@ Third-party components retain their own licenses; see [License](#license).
 ### Make listening feel personal
 
 - Light and dark themes, configurable wallpaper, and custom in-app branding.
+- Settings → Appearance → Display layout offers Auto, Standard and Car. Car
+  enlarges the interface and groups side navigation in landscape; Standard
+  restores the original sizing.
 - Choose or turn off music visualization in Player appearance. Keep the decorative
   perspective wave, or choose an Android audio-reactive spectrum with adjustable
   height and opacity, with optional blur. Colors softly follow the artwork; the
