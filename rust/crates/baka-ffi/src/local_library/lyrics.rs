@@ -280,44 +280,38 @@ fn primary_candidates(
     }
     if let Some(index) = best(&sidecars) {
         let sidecar = &sidecars[index];
-        if embedded.iter().any(|candidate| {
-            candidate.lines.iter().any(|line| line.structured)
-                && compatibility_body(&lyric_native::export::format(
-                    &candidate.lines,
-                    &candidate.raw,
-                    &Default::default(),
-                )) == compatibility_body(&sidecar.raw)
-        }) {
-            // Keep only matching rich originals; unrelated alternate tags must
-            // not win by rank or donate fields to the selected document.
-            let matching = embedded
-                .into_iter()
-                .filter(|candidate| {
-                    candidate.lines.iter().any(|line| line.structured)
-                        && compatibility_body(&lyric_native::export::format(
-                            &candidate.lines,
-                            &candidate.raw,
-                            &Default::default(),
-                        )) == compatibility_body(&sidecar.raw)
-                })
-                .collect();
+        // Evaluate every structured tag once. Keep only matching originals so
+        // unrelated alternate tags cannot win by rank or donate secondary text.
+        let matching: Vec<_> = embedded
+            .into_iter()
+            .filter(|candidate| {
+                candidate.lines.iter().any(|line| line.structured)
+                    && compatibility_lines(&lyric_native::export::format(
+                        &candidate.lines,
+                        &candidate.raw,
+                        &Default::default(),
+                    ))
+                    .eq(compatibility_lines(&sidecar.raw))
+            })
+            .collect();
+        if !matching.is_empty() {
             return (matching, "embedded");
         }
     }
     (sidecars, "sidecar")
 }
 
-fn compatibility_body(raw: &str) -> String {
-    raw.lines()
-        .filter(|line| {
-            let line = line.trim();
-            !line.is_empty()
-                && !["ti", "ar", "al", "by"]
-                    .iter()
-                    .any(|key| line.starts_with(&format!("[{key}:")) && line.ends_with(']'))
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+// Borrow original lines: whitespace inside a nonblank lyric remains significant.
+// Only the recognized, case-sensitive metadata headers are ignored.
+fn compatibility_lines(raw: &str) -> impl Iterator<Item = &str> {
+    raw.lines().filter(|line| {
+        let line = line.trim();
+        !line.is_empty()
+            && !(["[ti:", "[ar:", "[al:", "[by:"]
+                .iter()
+                .any(|prefix| line.starts_with(prefix))
+                && line.ends_with(']'))
+    })
 }
 
 /// Read only after the owner verifies the media, source generation and root.
@@ -869,3 +863,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "lyrics_matching_tests.rs"]
+mod matching_tests;
