@@ -4,8 +4,11 @@ use pinyin::ToPinyin;
 use serde_json::{Value, json};
 
 pub fn order(labels: &[String]) -> Value {
+    order_text(labels.iter().map(String::as_str))
+}
+
+fn order_text<'a>(labels: impl Iterator<Item = &'a str>) -> Value {
     let keys: Vec<_> = labels
-        .iter()
         .map(|s| {
             let mut key = String::new();
             for ch in s.trim().chars() {
@@ -24,7 +27,7 @@ pub fn order(labels: &[String]) -> Value {
             (initial, key)
         })
         .collect();
-    let mut indices: Vec<_> = (0..labels.len()).collect();
+    let mut indices: Vec<_> = (0..keys.len()).collect();
     indices.sort_by(|left, right| {
         let rank = |index: usize| {
             if keys[index].0 == b'#' {
@@ -68,20 +71,26 @@ impl Library {
             AND (?5 IS NULL OR EXISTS(SELECT 1 FROM asset_directories x WHERE x.asset_id=a.id AND x.directory_id=?5))
             AND (?6 IS NULL OR baka_search_fold(a.locator) LIKE ?6 ESCAPE '\' OR baka_search_fold(COALESCE(m.search_text,'')) LIKE ?6 ESCAPE '\')
             ORDER BY a.id LIMIT 50001"#)?;
-        let rows = stmt.query_map(params![field("source"), scope["favorites"].as_bool().unwrap_or(false),field("artist"),field("album"),field("folder"),pattern], |r| {
+        let mut rows = stmt.query_map(params![field("source"), scope["favorites"].as_bool().unwrap_or(false),field("artist"),field("album"),field("folder"),pattern], |r| {
             Ok(json!({"assetId":r.get::<_,String>(0)?,"trackId":r.get::<_,String>(1)?,"sourceId":r.get::<_,String>(2)?,"title":r.get::<_,String>(3)?}))
         })?.collect::<std::result::Result<Vec<_>,_>>()?;
         if rows.len() > 50000 || serde_json::to_vec(&rows)?.len() > 8 * 1024 * 1024 {
             return Err(Error::InvalidInput);
         }
-        let labels: Vec<_> = rows
+        // Sort borrowed titles; the returned permutation owns no row borrows.
+        let mut sorted = order_text(rows.iter().map(|v| v["title"].as_str().unwrap()));
+        let entries = sorted["indices"]
+            .as_array()
+            .unwrap()
             .iter()
-            .map(|v| v["title"].as_str().unwrap().to_owned())
+            .map(|i| rows[i.as_u64().unwrap() as usize].take())
             .collect();
-        let sorted = order(&labels);
-        Ok(
-            json!({"entries":sorted["indices"].as_array().unwrap().iter().map(|i|rows[i.as_u64().unwrap() as usize].clone()).collect::<Vec<_>>(),"sections":sorted["sections"]}),
-        )
+        // Each native sort index occurs once, so move rows rather than cloning
+        // them into a temporary Vec and serializing that Vec into Values again.
+        Ok(Value::Object(serde_json::Map::from_iter([
+            ("entries".into(), Value::Array(entries)),
+            ("sections".into(), sorted["sections"].take()),
+        ])))
     }
 
     pub fn metadata_by_ids(&self, ids: &[String]) -> Result<Vec<MetadataEntry>> {
@@ -272,3 +281,7 @@ mod tests {
         assert_eq!(result["sections"], json!({"A":0,"B":4,"Z":5,"#":6}));
     }
 }
+
+#[cfg(test)]
+#[path = "alphabetic_ownership_tests.rs"]
+mod ownership_tests;
