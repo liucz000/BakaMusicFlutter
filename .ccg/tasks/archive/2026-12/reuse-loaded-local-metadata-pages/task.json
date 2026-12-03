@@ -1,0 +1,12 @@
+{
+  "id": "reuse-loaded-local-metadata-pages",
+  "title": "Avoid rereading fully hydrated local metadata pages",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived with local page metadata reuse",
+  "createdAt": "2026-12-03T15:31:59.407097Z",
+  "branch": "main"
+}

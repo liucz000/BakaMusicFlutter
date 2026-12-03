@@ -212,19 +212,15 @@ void main() {
           isNotNull,
         );
       }
-      final playAll = kind == 'root'
-          ? tester.widget<FilledButton>(find.byType(FilledButton).first)
-          : null;
+      if (kind == 'root') {
+        expect(find.byType(FilledButton), findsNothing);
+      }
       tester.widget<MusicTrackTile>(rowFinder).onTap!();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(plays, 1);
-      if (playAll != null) {
-        expect(
-          tester.widget<FilledButton>(find.byType(FilledButton).first),
-          same(playAll),
-        );
-        expect(playAll.onPressed, isNotNull);
+      if (kind == 'root') {
+        expect(find.byType(FilledButton), findsNothing);
       }
       expect(tester.element(rowFinder), same(rowElement));
       expect(

@@ -289,6 +289,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
           .take(_pageSize)
           .map((e) => e['assetId'] as String)
           .toList();
+      // Alphabetic jumps can revisit an already hydrated page. Refreshes fetch
+      // fresh metadata in _loadIndex; navigation must not invalidate the view.
+      if (ids.every(_cache.containsKey)) return;
       final rows = await widget.library.metadataByIds(ids);
       if (!mounted || owner != _request || !identical(items, _index)) return;
       setState(() {
