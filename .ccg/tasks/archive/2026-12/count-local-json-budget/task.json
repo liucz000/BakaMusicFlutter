@@ -1,0 +1,13 @@
+{
+  "id": "count-local-json-budget",
+  "title": "Count local browse JSON budgets without temporary encodings",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "high",
+  "domain": "local-library",
+  "currentPhase": "completed",
+  "nextAction": "Archived; exact allocation-free JSON budget counting verified on host",
+  "createdAt": "2026-12-03T11:27:09.2335452Z",
+  "branch": "main",
+  "implementationCommit": "f86d499"
+}
