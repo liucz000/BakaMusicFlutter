@@ -97,7 +97,7 @@ impl Library {
         if ids.len() > 64 {
             return Err(Error::InvalidInput);
         }
-        let mut stmt = self.db.prepare(r#"SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
+        let mut stmt = self.db.prepare_cached(r#"SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
             m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorite_assets f WHERE f.asset_id=a.id)
             FROM assets a JOIN tracks t ON t.asset_id=a.id LEFT JOIN track_metadata m ON m.asset_id=a.id WHERE a.id=?1"#)?;
         let mut result = Vec::new();
@@ -285,3 +285,7 @@ mod tests {
 #[cfg(test)]
 #[path = "alphabetic_ownership_tests.rs"]
 mod ownership_tests;
+
+#[cfg(test)]
+#[path = "metadata_batch_tests.rs"]
+mod metadata_batch_tests;
