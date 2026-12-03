@@ -1,0 +1,13 @@
+{
+  "id": "move-local-alphabetic-index",
+  "title": "Avoid copying local alphabetic index titles and rows",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "high",
+  "domain": "local-library",
+  "currentPhase": "completed",
+  "nextAction": "Archived; owned local browse index verified on host",
+  "createdAt": "2026-12-03T11:13:05.2673479Z",
+  "branch": "main",
+  "implementationCommit": "83c2121"
+}
