@@ -1068,8 +1068,11 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       ValueListenableBuilder<int>(
         valueListenable: _previewLine,
         builder: (context, active, _) {
-          if (_groups.isEmpty) return const SizedBox.shrink();
-          final index = active.clamp(0, _lines.length - 1);
+          final reserveSpace = compact && _landscape;
+          if (_groups.isEmpty && !reserveSpace) {
+            return const SizedBox.shrink();
+          }
+          final index = _lines.isEmpty ? 0 : active.clamp(0, _lines.length - 1);
           return MiniLyricPreview(
             key: const ValueKey('player-cover-lyric-preview'),
             onTap: () => setState(() => _showLyrics = true),
@@ -1081,6 +1084,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             interlude: _interlude,
             display: _lyricDisplay,
             compact: compact,
+            reserveSpace: reserveSpace,
           );
         },
       );

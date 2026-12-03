@@ -510,6 +510,11 @@ Width-only queue reveal wrappers must also shrink-wrap their height. A Row's
 loose but finite landscape height can make an Align without heightFactor fill
 the workspace; regress the real shell and rotation during the portrait morph.
 
+Landscape artwork shares a height budget with the lyric preview. Reserve the
+preview's enabled secondary tracks and ruby metrics before async lyrics arrive,
+including empty/error results. Check cover size and pane-relative position from
+route frame zero through lyric completion; settled-only layout tests miss jumps.
+
 ## Startup work and discovery measurements
 
 Silent restore publishes queue readiness before optional tag/artwork hydration;

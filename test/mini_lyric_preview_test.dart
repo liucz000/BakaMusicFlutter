@@ -39,6 +39,7 @@ void main() {
     WidgetTester tester,
     int index, {
     bool compact = false,
+    bool reserveSpace = false,
     bool reduced = false,
     bool tickerEnabled = true,
     double scale = 1,
@@ -70,6 +71,7 @@ void main() {
                       onTap: () => taps++,
                       display: display,
                       compact: compact,
+                      reserveSpace: reserveSpace,
                       interlude: interlude,
                     ),
                   ),
@@ -82,6 +84,63 @@ void main() {
       ),
     ),
   );
+
+  for (final scale in [1.0, 1.6, 2.0]) {
+    for (final secondary in [false, true]) {
+      testWidgets(
+        'reserved preview survives empty and rich lyrics scale=$scale secondary=$secondary',
+        (tester) async {
+          final rich = LyricLine(
+            startTime: Duration.zero,
+            text: 'Song',
+            translation: 'Translation',
+            romanization: 'Reading',
+            words: [
+              LyricWord(
+                startTime: Duration.zero,
+                duration: const Duration(seconds: 3),
+                text: 'Song',
+                ruby: [
+                  LyricWord(
+                    startTime: Duration.zero,
+                    duration: const Duration(seconds: 3),
+                    text: 'Reading',
+                  ),
+                ],
+              ),
+            ],
+          );
+          final display = LyricDisplayOptions(
+            translation: secondary,
+            romaji: secondary,
+          );
+          Rect? original;
+          for (final document in <List<LyricLine>>[
+            [],
+            [LyricLine(startTime: Duration.zero, text: 'Plain')],
+            [rich],
+            [],
+          ]) {
+            lines = document;
+            await show(
+              tester,
+              0,
+              compact: true,
+              reserveSpace: true,
+              reduced: true,
+              scale: scale,
+              display: display,
+            );
+            final bounds = tester.getRect(find.byType(MiniLyricPreview));
+            original ??= bounds;
+            expect(bounds, original);
+            if (document.isEmpty) expect(find.byType(InkWell), findsNothing);
+            expect(tester.takeException(), isNull);
+          }
+        },
+      );
+    }
+  }
 
   for (final compact in [false, true]) {
     testWidgets(

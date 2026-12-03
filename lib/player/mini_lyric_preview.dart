@@ -20,6 +20,7 @@ class MiniLyricPreview extends StatefulWidget {
     required this.onTap,
     required this.display,
     this.compact = false,
+    this.reserveSpace = false,
     this.active = true,
     this.nonDynamic = false,
     this.interlude,
@@ -31,6 +32,8 @@ class MiniLyricPreview extends StatefulWidget {
   final VoidCallback onTap;
   final LyricDisplayOptions display;
   final bool compact;
+  /// Keep artwork geometry stable before optional lyric tracks arrive.
+  final bool reserveSpace;
   final bool active;
   final bool nonDynamic;
   final NativeLyricInterlude? interlude;
@@ -72,25 +75,38 @@ class _MiniLyricPreviewState extends State<MiniLyricPreview> {
   Widget build(BuildContext context) {
     AppLocale.watch(context);
     final interval = widget.interlude;
-    final line = widget.lines[interval?.nextLine ?? widget.lineIndex];
+    final line = widget.lines.isEmpty
+        ? null
+        : widget.lines[interval?.nextLine ?? widget.lineIndex];
     final fontSize = widget.compact
         ? (widget.display.fontSize * .7).clamp(14.0, 20.0)
         : widget.display.fontSize * .85;
     final secondarySize = math.max(12.0, fontSize * .72);
     final scaler = MediaQuery.textScalerOf(context);
     final maxLines = widget.compact ? 1 : 2;
+    final hasRuby = _hasRuby || widget.reserveSpace;
     final mainHeight =
         (scaler.scale(fontSize) *
-                ((1.4 + (_hasRuby ? .55 : 0)) * maxLines +
-                    (_hasRuby ? .55 : 0)))
+                ((1.4 + (hasRuby ? .55 : 0)) * maxLines +
+                    (hasRuby ? .55 : 0)))
             .ceilToDouble();
     final secondaryHeight = (scaler.scale(secondarySize) * 1.4).ceilToDouble();
-    final romanization = widget.display.romaji && _hasRomanization;
-    final translation = widget.display.translation && _hasTranslation;
+    final romanization =
+        widget.display.romaji && (_hasRomanization || widget.reserveSpace);
+    final translation =
+        widget.display.translation && (_hasTranslation || widget.reserveSpace);
     final height =
         mainHeight +
         (romanization ? secondaryHeight + 4 : 0) +
         (translation ? secondaryHeight + 4 : 0);
+    if (line == null) {
+      // Match the reading window's padding and minimum touch height without
+      // exposing an empty, interactive lyric control while loading.
+      return SizedBox(
+        width: double.infinity,
+        height: math.max(48, height + 16),
+      );
+    }
     final alignment =
         widget.display.alignment ??
         (line.isDuet ? TextAlign.right : TextAlign.left);

@@ -347,6 +347,65 @@ lyrics:{get:async({entity:track})=>({rawLrc:track.lyric??Array.from({length:60},
 
   for (final localWorkspace in [true, false]) {
     testWidgets(
+      'landscape entry keeps cover geometry while lyrics load local=$localWorkspace',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        tester.view.physicalSize = const Size(844, 390);
+        tester.view.devicePixelRatio = 1;
+        final navigator = GlobalKey<NavigatorState>();
+        await tester.pumpWidget(
+          MiuixSystemTheme(
+            child: MaterialApp(
+              navigatorKey: navigator,
+              home: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => openPlayerPage(
+                    context,
+                    localWorkspace: localWorkspace,
+                  ),
+                  child: const Text('open player'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open player'));
+        await tester.pump();
+        await tester.pump();
+        final cover = find.descendant(
+          of: find.byKey(const PageStorageKey('landscape-artwork-pages')),
+          matching: find.byType(TrackArtwork),
+        ).first;
+        final size = tester.getSize(cover);
+        final pane = find.byKey(
+          const PageStorageKey('landscape-artwork-pages'),
+        );
+        final top = tester.getTopLeft(cover) - tester.getTopLeft(pane);
+        for (var frame = 0; frame < 40; frame++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(tester.getSize(cover), size, reason: 'entry frame $frame');
+          expect(
+            tester.getTopLeft(cover) - tester.getTopLeft(pane),
+            top,
+            reason: 'entry frame $frame',
+          );
+        }
+        expect(find.byType(MiniLyricPreview), findsOneWidget);
+        expect(
+          tester.widget<MiniLyricPreview>(find.byType(MiniLyricPreview)).lines,
+          isNotEmpty,
+        );
+        navigator.currentState!.pop();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpWidget(const SizedBox());
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
       'real PV style keeps the playback clock and returns to cover local=$localWorkspace',
       (tester) async {
         addTearDown(tester.view.reset);
