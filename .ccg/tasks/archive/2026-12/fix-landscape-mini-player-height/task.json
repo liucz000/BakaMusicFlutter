@@ -1,0 +1,12 @@
+{
+  "title": "Fix landscape mini-player filling the workspace",
+  "complexity": "M",
+  "createdAt": "2026-12-03T12:18:38.4101693Z",
+  "branch": "main",
+  "nextAction": "Archive completed task",
+  "currentPhase": "completed",
+  "risk": "medium",
+  "id": "fix-landscape-mini-player-height",
+  "status": "completed",
+  "domain": "frontend"
+}
