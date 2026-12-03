@@ -3,6 +3,49 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Lossy file quality from measured audio bitrate in kbps, after codec admission.
+pub fn lossy_quality_tier(bitrate: Option<u32>) -> Option<&'static str> {
+    match bitrate {
+        Some(320..) => Some("HQ"),
+        Some(192..=319) => Some("MQ"),
+        Some(1..=191) => Some("LQ"),
+        _ => None,
+    }
+}
+
+fn normalize_legacy_quality(payload: &mut Value) {
+    // The old classifier emitted standard only for confirmed lossy codecs.
+    // Reuse that evidence, without guessing quality from a container suffix.
+    if payload["quality"] == "standard" {
+        let bitrate = payload["bitrateKbps"]
+            .as_u64()
+            .and_then(|value| u32::try_from(value).ok());
+        payload["quality"] = lossy_quality_tier(bitrate).into();
+    }
+}
+
+pub(super) fn migrate_quality_tiers(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    let mut statement = tx.prepare(
+        "SELECT asset_id,payload FROM track_metadata
+         WHERE json_extract(payload,'$.quality')='standard'",
+    )?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let asset: String = row.get(0)?;
+        let mut payload: Value = serde_json::from_str(&row.get::<_, String>(1)?)?;
+        normalize_legacy_quality(&mut payload);
+        tx.execute(
+            "UPDATE track_metadata SET payload=?2 WHERE asset_id=?1",
+            params![asset, serde_json::to_string(&payload)?],
+        )?;
+        tx.execute(
+            "UPDATE tracks SET metadata_revision=metadata_revision+1 WHERE asset_id=?1",
+            [asset],
+        )?;
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Metadata {
@@ -103,7 +146,7 @@ impl Library {
             || metadata
                 .quality
                 .as_deref()
-                .is_some_and(|q| !["HR", "SQ", "HQ", "standard"].contains(&q))
+                .is_some_and(|q| !["HR", "SQ", "HQ", "MQ", "LQ", "standard"].contains(&q))
             || metadata.status != "parsed"
             || metadata.album_artists.len() > 32
             || metadata.album_artists.iter().any(|s| !valid_text(s))
@@ -130,6 +173,9 @@ impl Library {
         {
             return Err(Error::InvalidInput);
         }
+        let mut normalized_payload = payload.clone();
+        normalize_legacy_quality(&mut normalized_payload);
+        let payload = &normalized_payload;
         let serialized = serde_json::to_string(payload)?;
         let search_text = searchable_text(&metadata);
         let tx = self
@@ -348,4 +394,126 @@ pub(super) fn search_pattern(query: &str) -> Result<String> {
     }
     pattern.push('%');
     Ok(pattern)
+}
+
+#[cfg(test)]
+mod quality_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn legacy_quality_migration_preserves_metadata_and_is_transactional_and_idempotent() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("library.db");
+        let mut library = Library::open(&path).unwrap();
+        let source = library.create_source().unwrap();
+        let generation = library.start_scan(&source).unwrap();
+        let fixtures = [
+            (Some(128), "standard", Some("LQ")),
+            (Some(192), "standard", Some("MQ")),
+            (Some(256), "standard", Some("MQ")),
+            (Some(320), "standard", Some("HQ")),
+            (None, "standard", None),
+            (Some(128), "SQ", Some("SQ")),
+            (Some(128), "HR", Some("HR")),
+            (Some(320), "HQ", Some("HQ")),
+        ];
+        library
+            .commit_batch(
+                &source,
+                generation,
+                0,
+                (0..fixtures.len())
+                    .map(|i| Observation {
+                        locator: format!("missing-original-{i}.mp3"),
+                        size: 42,
+                        modified_ms: Some(100),
+                    })
+                    .collect(),
+                true,
+            )
+            .unwrap();
+        let assets = library.page(&source, None, 256).unwrap();
+        let mut originals = Vec::new();
+        for (asset, (bitrate, quality, expected)) in assets.iter().zip(fixtures) {
+            let payload = json!({"status":"parsed","title":"Preserved title","artists":["Artist"],
+                "album":"Album","sampleRate":44100,"channels":2,"bitrateKbps":bitrate,"quality":quality});
+            library.store_metadata(asset, generation, &payload).unwrap();
+            // Compatibility writes are immediately current, even without reopen.
+            assert_eq!(
+                library.track_details(&asset.id).unwrap()["metadata"]["quality"],
+                json!(expected)
+            );
+            // Simulate the exact durable payload written by the previous version.
+            library
+                .db
+                .execute(
+                    "UPDATE track_metadata SET payload=?2 WHERE asset_id=?1",
+                    params![asset.id, serde_json::to_string(&payload).unwrap()],
+                )
+                .unwrap();
+            originals.push(payload);
+        }
+        library.db.pragma_update(None, "user_version", 14).unwrap();
+        library
+            .db
+            .execute_batch(
+                "CREATE TRIGGER refuse_quality_upgrade BEFORE UPDATE ON tracks
+            BEGIN SELECT RAISE(ABORT, 'held upgrade'); END;",
+            )
+            .unwrap();
+        drop(library);
+        assert!(Library::open(&path).is_err());
+        let database = Connection::open(&path).unwrap();
+        assert_eq!(
+            database
+                .pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
+                .unwrap(),
+            14
+        );
+        for (asset, original) in assets.iter().zip(&originals) {
+            let payload: String = database
+                .query_row(
+                    "SELECT payload FROM track_metadata WHERE asset_id=?1",
+                    [&asset.id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&payload).unwrap(), *original);
+        }
+        database
+            .execute_batch("DROP TRIGGER refuse_quality_upgrade")
+            .unwrap();
+        drop(database);
+        let library = Library::open(&path).unwrap();
+        for ((asset, mut original), (_, old_quality, expected)) in
+            assets.iter().zip(originals).zip(fixtures)
+        {
+            original["quality"] = json!(expected);
+            let details = library.track_details(&asset.id).unwrap();
+            assert_eq!(details["metadata"], original);
+            let current = library.asset(&asset.id).unwrap();
+            assert_eq!(current.track_id, asset.track_id);
+            assert_eq!(current.observed, asset.observed);
+            assert_eq!(
+                current.metadata_revision,
+                if old_quality == "standard" { 2 } else { 1 }
+            );
+        }
+        let before = serde_json::to_value(
+            library
+                .metadata_by_ids(&assets.iter().map(|a| a.id.clone()).collect::<Vec<_>>())
+                .unwrap(),
+        )
+        .unwrap();
+        drop(library);
+        let library = Library::open(&path).unwrap();
+        let after = serde_json::to_value(
+            library
+                .metadata_by_ids(&assets.iter().map(|a| a.id.clone()).collect::<Vec<_>>())
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(before, after);
+    }
 }

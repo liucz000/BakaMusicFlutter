@@ -227,6 +227,7 @@ void runOnlineLocalPresentationRestoreTest({bool workspaceQueues = false}) {
       final track = player.currentTrack.value!;
       expect(track.id, asset.trackId);
       expect(track.raw['assetId'], asset.id);
+      expect(track.raw['localQuality'], 'HR');
       expect(track.title, 'Original title');
       expect(track.artists, ['Original artist']);
       expect(track.album, 'Original album');

@@ -1,0 +1,12 @@
+{
+  "id": "fix-local-quality-badges",
+  "title": "Unify local audio quality badges and restore quality before playback",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "playback",
+  "currentPhase": "completed",
+  "nextAction": "Archived with atomic fix commit",
+  "createdAt": "2026-12-03T12:38:30.034235+00:00",
+  "branch": ""
+}

@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 String? _reference(Track track) {
   if (track.isLocal) {
     final value = track.raw['localQuality'];
-    return const {'HR', 'SQ', 'HQ'}.contains(value) ? value as String : null;
+    return const {'LQ', 'MQ', 'HQ', 'SQ', 'HR'}.contains(value)
+        ? value as String
+        : null;
   }
   final q = track.raw['qualities'];
   final source = track.raw['source'];
@@ -62,7 +64,7 @@ void main() {
   });
 
   test(
-    'mutated metadata remains live and local quality policy is unchanged',
+    'mutated metadata remains live and local quality follows native tiers',
     () {
       final qualities = <String, Object?>{'320k': null};
       final track = _track(qualities, {'320k': false});
@@ -71,7 +73,17 @@ void main() {
       expect(trackQualityBadge(track), 'DB');
       qualities.remove('dolby');
       expect(trackQualityBadge(track), 'HQ');
-      for (final quality in ['HR', 'SQ', 'HQ', 'DB', 'flac', null]) {
+      for (final quality in [
+        'HR',
+        'SQ',
+        'HQ',
+        'MQ',
+        'LQ',
+        'standard',
+        'DB',
+        'flac',
+        null,
+      ]) {
         final local = Track(
           providerId: Track.localProviderId,
           id: 'local',

@@ -16,3 +16,9 @@ String qualityAbbreviation(String quality) =>
       'master': 'MS',
     }[quality.toLowerCase()] ??
     'HQ';
+
+/// Recognize native local-file tiers without guessing from bitrate or format.
+String? localQualityAbbreviation(Object? quality) =>
+    const {'LQ', 'MQ', 'HQ', 'SQ', 'HR'}.contains(quality)
+    ? quality as String
+    : null;

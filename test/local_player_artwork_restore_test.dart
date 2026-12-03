@@ -35,7 +35,11 @@ class _Library extends Fake implements LocalLibraryService {
     metadataReads.add(id);
     return metadataGate?.future ??
         Future.value(
-          LocalAudioMetadata.fromJson({'status': 'unavailable', 'artists': []}),
+          LocalAudioMetadata.fromJson({
+            'status': 'parsed',
+            'artists': [],
+            'quality': 'SQ',
+          }),
         );
   }
 
@@ -150,6 +154,7 @@ void main() {
         LocalAudioMetadata.fromJson({
           'status': 'parsed',
           'title': 'Embedded title',
+          'quality': 'HR',
           'artists': ['Embedded artist'],
         }),
       );
@@ -159,6 +164,7 @@ void main() {
       pending.result.complete(cover.uri.toString());
       await tester.pump();
       expect(player.currentTrack.value!.title, 'Embedded title');
+      expect(player.currentTrack.value!.raw['localQuality'], 'HR');
       expect(player.currentTrack.value!.artists, ['Embedded artist']);
       expect(player.currentTrack.value!.artwork, cover.uri.toString());
       expect(player.queueNotifier.value, same(snapshot));
@@ -198,6 +204,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(library.reads, ['asset']);
     expect(player.currentTrack.value!.artwork, cover.uri.toString());
+    expect(player.currentTrack.value!.raw['localQuality'], 'SQ');
     expect(
       tester.widget<TrackArtwork>(find.byType(TrackArtwork)).url,
       cover.uri.toString(),
@@ -295,6 +302,7 @@ void main() {
         LocalAudioMetadata.fromJson({
           'status': 'parsed',
           'title': 'Embedded title',
+          'quality': 'HR',
           'artists': ['Embedded artist'],
           'album': 'Embedded album',
           'durationMs': 123000,
@@ -312,12 +320,14 @@ void main() {
       await tester.pump();
       if (staleAt == null) {
         expect(player.currentTrack.value!.title, 'Embedded title');
+        expect(player.currentTrack.value!.raw['localQuality'], 'HR');
         expect(player.currentTrack.value!.artists, ['Embedded artist']);
         expect(player.currentTrack.value!.album, 'Embedded album');
         expect(player.currentTrack.value!.durationMs, 123000);
         expect(player.currentTrack.value!.artwork, cover.uri.toString());
       } else {
         expect(player.currentTrack.value, same(replacement));
+        expect(player.currentTrack.value!.raw['localQuality'], isNull);
       }
       expect(player.queueNotifier.value, same(restoredQueue));
       expect(player.position, restoredPosition);

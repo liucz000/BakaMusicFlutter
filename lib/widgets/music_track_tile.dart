@@ -9,13 +9,13 @@ import 'music_video_badge.dart';
 import 'track_artwork.dart';
 import 'saved_track_artwork.dart';
 import 'music_track_row.dart';
+import 'quality_abbreviation.dart';
 
 /// Show one per-track badge in DB > VN > HR > SQ > HQ order. Source-wide
 /// capabilities are not proof that a track is available at that quality.
 String? trackQualityBadge(Track track) {
   if (track.isLocal) {
-    final value = track.raw['localQuality'];
-    return const {'HR', 'SQ', 'HQ'}.contains(value) ? value as String : null;
+    return localQualityAbbreviation(track.raw['localQuality']);
   }
   final q = track.raw['qualities'];
   final source = track.raw['source'];

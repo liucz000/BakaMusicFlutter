@@ -606,13 +606,8 @@ fn quality_tier(
     if matches!(
         format,
         FileType::Mpeg | FileType::Aac | FileType::Opus | FileType::Vorbis | FileType::Mpc
-    ) && bitrate.is_some_and(|b| b > 0)
-    {
-        return Some(if bitrate.is_some_and(|b| b >= 320) {
-            "HQ"
-        } else {
-            "standard"
-        });
+    ) {
+        return baka_local_library::lossy_quality_tier(bitrate);
     }
     None
 }
@@ -711,7 +706,7 @@ mod tests {
         );
         assert_eq!(
             quality_tier(false, FileType::Mpeg, Some(44_100), None, Some(128)),
-            Some("standard")
+            Some("LQ")
         );
         assert_eq!(
             quality_tier(false, FileType::Mp4, Some(96_000), Some(24), Some(1500)),
@@ -722,6 +717,61 @@ mod tests {
             None
         );
         assert_eq!(quality_tier(false, FileType::Wav, None, None, None), None);
+    }
+
+    #[test]
+    fn lossy_quality_thresholds_require_an_admitted_codec() {
+        for format in [
+            FileType::Mpeg,
+            FileType::Aac,
+            FileType::Opus,
+            FileType::Vorbis,
+            FileType::Mpc,
+        ] {
+            for (bitrate, expected) in [
+                (None, None),
+                (Some(0), None),
+                (Some(1), Some("LQ")),
+                (Some(128), Some("LQ")),
+                (Some(191), Some("LQ")),
+                (Some(192), Some("MQ")),
+                (Some(256), Some("MQ")),
+                (Some(319), Some("MQ")),
+                (Some(320), Some("HQ")),
+                (Some(u32::MAX), Some("HQ")),
+            ] {
+                assert_eq!(
+                    quality_tier(false, format, Some(96_000), Some(24), bitrate),
+                    expected,
+                    "{format:?} {bitrate:?}",
+                );
+            }
+        }
+        // Containers and hybrid codecs without confirmed lossy codec evidence
+        // must not gain a badge just because the bitrate is high.
+        for format in [
+            FileType::Mp4,
+            FileType::WavPack,
+            FileType::Wav,
+            FileType::Aiff,
+        ] {
+            assert_eq!(
+                quality_tier(false, format, Some(96_000), Some(24), Some(320)),
+                None
+            );
+        }
+        for (rate, bits, expected) in [
+            (Some(48_000), Some(24), "SQ"),
+            (Some(48_001), Some(16), "SQ"),
+            (Some(48_001), Some(17), "HR"),
+            (None, Some(24), "SQ"),
+            (Some(96_000), None, "SQ"),
+        ] {
+            assert_eq!(
+                quality_tier(true, FileType::Flac, rate, bits, Some(128)),
+                Some(expected)
+            );
+        }
     }
 
     use super::super::lyrics::{BYTE_LIMIT as LYRIC_BUDGET, read as lyrics};

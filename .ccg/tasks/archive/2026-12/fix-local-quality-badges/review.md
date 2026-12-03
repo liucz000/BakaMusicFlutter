@@ -1,0 +1,5 @@
+Local independent code review: no Critical or Warning findings. External Claude calls skipped per explicit machine-wide user override.
+
+Validation: cargo test -p baka-local-library --lib: 107 passed, 2 ignored; focused baka-ffi local_library metadata tests: 13 passed; cargo build -p baka-ffi --lib succeeded. Flutter player_landscape, track_file_quality, track_quality_picker, quality_preference, local_quality_badge, track_quality_badge_performance suites: 111 passed, 1 optional benchmark skipped. Real FFI local_playback and three presentation restore suites with rebuilt DLL: 4 passed. Workspace-specific local presentation restore: 1 passed. Focused Flutter analysis has no errors/warnings, five pre-existing material.dart deprecation infos (--no-fatal-infos exit 0). git diff --check passed.
+
+Known boundaries: online remote songs retain preferred-quality-before-play behavior; offline originals retain saved metadata and may show unknown -- if no recognized saved quality. File detail descriptions remain localized; only badges are abbreviations. No device validation or Android APK build claimed.

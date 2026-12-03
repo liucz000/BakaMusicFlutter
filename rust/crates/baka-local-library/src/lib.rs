@@ -24,7 +24,7 @@ mod sources;
 pub use albums::{AlbumCandidateEntry, AlbumGroup};
 pub use artists::ArtistSummary;
 pub use folders::FolderSummary;
-pub use metadata::MetadataEntry;
+pub use metadata::{MetadataEntry, lossy_quality_tier};
 pub use playlists::{Playlist, PlaylistEntry};
 pub use sources::Source;
 
@@ -122,7 +122,7 @@ impl Library {
             tx.execute_batch(include_str!("schema.sql"))?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
             tx.pragma_update(None, "user_version", 1)?;
-        } else if !(1..=14).contains(&version) || app != APPLICATION_ID {
+        } else if !(1..=15).contains(&version) || app != APPLICATION_ID {
             return Err(Error::IncompatibleDatabase);
         }
         if version < 2 {
@@ -176,6 +176,10 @@ impl Library {
         if version < 14 {
             playlists::migrate_overview_order(&tx)?;
             tx.pragma_update(None, "user_version", 14)?;
+        }
+        if version < 15 {
+            metadata::migrate_quality_tiers(&tx)?;
+            tx.pragma_update(None, "user_version", 15)?;
         }
         tx.commit()?;
         Ok(Self { db })

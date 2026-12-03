@@ -879,7 +879,7 @@ mod tests {
             lib.db
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            14
+            15
         );
         assert_eq!(lib.page(&source, None, 256).unwrap(), before);
         let groups = lib.album_groups_page(&source, None, 10).unwrap();

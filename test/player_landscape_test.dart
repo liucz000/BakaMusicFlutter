@@ -2802,4 +2802,47 @@ lyrics:{get:async({entity:track})=>({rawLrc:track.lyric??Array.from({length:60},
       },
     );
   }
+  for (final size in [const Size(390, 844), const Size(844, 390)]) {
+    testWidgets(
+      'local quality badge refreshes on metadata hydration at $size',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        final player = PlayerService.instance;
+        final previous = player.currentTrack.value;
+        addTearDown(() => player.currentTrack.value = previous);
+        Track local(Object? quality) => Track(
+          providerId: Track.localProviderId,
+          id: 'quality-refresh',
+          title: 'Local quality refresh',
+          raw: {'assetId': 'quality-refresh', 'localQuality': quality},
+        );
+        player.currentTrack.value = local(null);
+        await mount(tester, size, localWorkspace: true);
+        final state = tester.state(find.byType(PlayerPage));
+        expect(find.text('--'), findsOneWidget);
+        for (final quality in [
+          'LQ',
+          'MQ',
+          'HQ',
+          'SQ',
+          'HR',
+          'standard',
+          null,
+        ]) {
+          // Same identity, new metadata: retain the mounted player's state.
+          player.currentTrack.value = local(quality);
+          await tester.pump();
+          expect(tester.state(find.byType(PlayerPage)), same(state));
+          expect(
+            find.text(
+              quality == null || quality == 'standard' ? '--' : quality,
+            ),
+            findsOneWidget,
+          );
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 }

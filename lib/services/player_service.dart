@@ -1564,6 +1564,7 @@ class PlayerService {
           'title': metadata!.title ?? track.title,
           'artists': metadata.artists,
           'album': metadata.album ?? track.album,
+          'localQuality': metadata.quality,
           if (metadata.durationMs != null)
             'duration': metadata.durationMs! / 1000,
         },

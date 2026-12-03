@@ -244,6 +244,8 @@ class _LocalTrackIdentityMenu extends TrackIdentityMenu {
       'HR' => tr('高解析无损'),
       'SQ' => tr('无损'),
       'HQ' => tr('高品质'),
+      'LQ' => 'LQ',
+      'MQ' => 'MQ',
       'standard' => tr('标准音质'),
       _ => tr('未分级'),
     };

@@ -1366,13 +1366,10 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
           child: Center(
             child: Text(
               _player.currentTrack.value?.isLocal == true
-                  ? switch (_player.currentTrack.value!.raw['localQuality']) {
-                      'HR' => 'HR',
-                      'SQ' => 'SQ',
-                      'HQ' => 'HQ',
-                      'standard' => tr('标准'),
-                      _ => tr('本地'),
-                    }
+                  ? localQualityAbbreviation(
+                          _player.currentTrack.value!.raw['localQuality'],
+                        ) ??
+                        '--'
                   : qualityAbbreviation(actual ?? preferred),
               textScaler: TextScaler.noScaling,
               style: TextStyle(
