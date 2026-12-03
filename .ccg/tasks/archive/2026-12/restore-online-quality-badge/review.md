@@ -1,0 +1,7 @@
+Independent local static review: no Critical or Warning findings. External Claude analysis/review disabled by explicit user override.
+
+Native persistence stores actual quality separately from provider metadata and global preferences, scoped to canonical requested identity including typed IDs. Successful source installation and current playback token are required before recording. Native queue checkpoint invalidation covers full writes, retries, progress and managed workspace drafts; old/malformed optional fields preserve existing queue restoration. Player displays active, then remembered, then preference. Existing local behavior preserved.
+
+Validation: cargo test playback_queue: 24 passed, 1 ignored benchmark; workspace_queues: 29 passed, 2 ignored benchmarks; focused quality regressions: 4 passed. cargo build -p baka-ffi --lib passed. Rebuilt host DLL used for Flutter test suites: player_landscape, quality_preference, playback_quality_scope, local_player_artwork_restore, online_local_presentation_restore, workspace_online_local_presentation_restore: 80 passed; new online_quality_restore and workspace_online_quality_restore: 2 passed. Focused Flutter analyze --no-fatal-infos: no errors/warnings; two existing material.dart deprecation infos. git diff --check passed.
+
+Limits: old snapshots without successful-quality evidence retain preference fallback until next successful playback. No real-device restart or APK build claimed. Shared native-assets Flutter invocations were serialized after an initial concurrent-run lock; final runs passed.

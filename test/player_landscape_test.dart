@@ -2845,4 +2845,47 @@ lyrics:{get:async({entity:track})=>({rawLrc:track.lyric??Array.from({length:60},
       },
     );
   }
+  for (final size in [const Size(390, 844), const Size(844, 390)]) {
+    testWidgets(
+      'online badge retains last played quality before playback at $size',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        final player = PlayerService.instance;
+        final previousTrack = player.currentTrack.value;
+        final previousActive = player.activeQualityNotifier.value;
+        final previousRemembered = player.lastPlayedQualityNotifier.value;
+        final previousPreferred = player.preferredQualityNotifier.value;
+        addTearDown(() {
+          player.currentTrack.value = previousTrack;
+          player.activeQualityNotifier.value = previousActive;
+          player.lastPlayedQualityNotifier.value = previousRemembered;
+          player.preferredQualityNotifier.value = previousPreferred;
+        });
+        player.currentTrack.value = track;
+        player.activeQualityNotifier.value = null;
+        player.lastPlayedQualityNotifier.value = 'flac';
+        player.preferredQualityNotifier.value = 'master';
+        await mount(tester, size);
+        expect(find.text('SQ'), findsOneWidget);
+        expect(find.text('MS'), findsNothing);
+        // A preferences change cannot rewrite the last successfully heard tier.
+        player.preferredQualityNotifier.value = '320k';
+        await tester.pump();
+        expect(find.text('SQ'), findsOneWidget);
+        // Once a new source is loaded, its actual tier takes precedence.
+        player.activeQualityNotifier.value = '128k';
+        await tester.pump();
+        expect(find.text('LQ'), findsOneWidget);
+        player.activeQualityNotifier.value = null;
+        await tester.pump();
+        expect(find.text('SQ'), findsOneWidget);
+        // Old snapshots without a remembered tier retain the preference fallback.
+        player.lastPlayedQualityNotifier.value = null;
+        await tester.pump();
+        expect(find.text('HQ'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 }

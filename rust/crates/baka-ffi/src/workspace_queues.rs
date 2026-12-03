@@ -194,7 +194,8 @@ fn restore(raw: &Value, progress: &Value, local: bool) -> Draft {
         let mut queue = Queue::default();
         queue.command(&json!({"command":if local {"restoreLocal"} else {"restore"},"tracks":tracks,
             "index":value["index"],"shuffle":value["shuffle"],"loopMode":value["loopMode"],
-            "lyricOffsets":value["lyricOffsets"],"lyricSources":value["lyricSources"],"artworkOverrides":value["artworkOverrides"]}))?;
+            "lyricOffsets":value["lyricOffsets"],"lyricSources":value["lyricSources"],"artworkOverrides":value["artworkOverrides"],
+            "lastPlaybackQuality":value["lastPlaybackQuality"]}))?;
         let checkpoint_id = value["checkpointId"]
             .as_str()
             .filter(|id| id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()))
@@ -620,3 +621,7 @@ impl Queues {
 #[cfg(test)]
 #[path = "workspace_queues_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "workspace_queue_quality_tests.rs"]
+mod quality_tests;

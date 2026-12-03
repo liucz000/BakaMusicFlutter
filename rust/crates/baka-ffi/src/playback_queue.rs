@@ -16,6 +16,8 @@ pub struct Queue {
     artwork_overrides: Arc<Vec<Value>>,
     lyric_offsets: Arc<Vec<Value>>,
     lyric_sources: Arc<Vec<Value>>,
+    // Playback evidence is separate from untrusted provider presentation data.
+    last_playback_quality: Option<Value>,
 }
 /// Alias evidence and installed-provider admission belong to the caller. Reject
 /// malformed destinations and local-library retargeting before any mutation.
@@ -61,6 +63,23 @@ fn same_identity(left: &Value, right: &Value) -> bool {
         .all(|key| left[*key] == right[*key])
 }
 
+fn playback_quality_record(track: &Value, quality: &Value) -> Result<Value, String> {
+    let track = canonical_track(track)?;
+    if track["providerId"] == "__local_library__" {
+        return Err("online playback quality requires an online track".into());
+    }
+    match quality.as_str() {
+        Some(
+            "master" | "atmos_pro" | "atmos_plus" | "atmos" | "dolby" | "dts" | "vinyl" | "hires"
+            | "flac24bit" | "flac" | "320k" | "192k" | "128k" | "96k",
+        ) => {}
+        _ => return Err("invalid playback quality".into()),
+    }
+    Ok(
+        json!({"providerId":track["providerId"],"kind":track["kind"],"id":track["id"],"quality":quality}),
+    )
+}
+
 fn overrides(input: &Value, field: &str) -> Result<Arc<Vec<Value>>, String> {
     let Some(values) = input.get(field).filter(|v| !v.is_null()) else {
         return Ok(Arc::default());
@@ -102,6 +121,9 @@ impl Queue {
                 changed |= rewrite_provider_fields(source, aliases);
             }
         }
+        if let Some(record) = &mut self.last_playback_quality {
+            changed |= rewrite_provider_fields(record, aliases);
+        }
         changed
     }
     #[cfg(test)]
@@ -128,6 +150,8 @@ impl Queue {
             lyric_sources: &'a [Value],
             lyric_offsets: &'a [Value],
             artwork_overrides: &'a [Value],
+            #[serde(skip_serializing_if = "Option::is_none")]
+            last_playback_quality: Option<&'a Value>,
         }
         serde_json::to_string(&StoredQueue {
             version: 2,
@@ -140,6 +164,7 @@ impl Queue {
             position_ms,
             queue: &self.tracks,
             shuffle: self.shuffle,
+            last_playback_quality: self.last_playback_quality.as_ref(),
         })
         .map_err(|error| error.to_string())
     }
@@ -258,6 +283,15 @@ impl Queue {
             "shuffle":self.shuffle,"loopMode":(["off","one","all"][self.repeat as usize]),
             "nextIndex":self.next_index(true),"action":action});
         result["startupAutoplayAllowed"] = json!(self.current_track().is_some());
+        result["lastPlayedQuality"] = self
+            .last_playback_quality
+            .as_ref()
+            .filter(|record| {
+                self.current_track()
+                    .is_some_and(|track| same_identity(track, record))
+            })
+            .map(|record| record["quality"].clone())
+            .unwrap_or(Value::Null);
         result["resumeFromStart"] = json!(
             self.index
                 .and_then(|i| self.tracks.get(i))
@@ -302,6 +336,17 @@ impl Queue {
             .ok_or("missing queue command name")?
         {
             "snapshot" => {}
+            "qualityRecord" => {
+                let record = playback_quality_record(&input["track"], &input["quality"])?;
+                if !self
+                    .current_track()
+                    .is_some_and(|track| same_identity(track, &record))
+                {
+                    return Err("playback quality selection expired".into());
+                }
+                self.last_playback_quality = Some(record);
+                return Ok(self.snapshot("none", false));
+            }
             "updateTrack" => {
                 let changed = self.update_track(&input["track"])?;
                 let mut state = self.snapshot("none", changed);
@@ -412,6 +457,13 @@ impl Queue {
                     self.lyric_sources = lyric_sources;
                     self.lyric_offsets = lyric_offsets;
                     self.artwork_overrides = artwork_overrides;
+                    // A damaged optional record must not discard an otherwise valid draft.
+                    self.last_playback_quality = playback_quality_record(
+                        &input["lastPlaybackQuality"],
+                        &input["lastPlaybackQuality"]["quality"],
+                    )
+                    .ok()
+                    .filter(|record| tracks.iter().any(|track| same_identity(track, record)));
                     self.shuffle = input["shuffle"] == true;
                     self.repeat = match input["loopMode"].as_str() {
                         Some("one") => 1,
@@ -496,6 +548,7 @@ impl Queue {
                 }
             }
             "clear" => {
+                self.last_playback_quality = None;
                 self.tracks = Arc::default();
                 self.order = Arc::default();
                 self.index = None;

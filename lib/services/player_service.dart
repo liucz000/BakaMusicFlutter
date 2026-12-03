@@ -1442,6 +1442,10 @@ class PlayerService {
   final ValueNotifier<String?> playbackError = ValueNotifier(null);
   final activeQualityNotifier = ValueNotifier<String?>(null);
 
+  /// Last successfully loaded remote quality for the selected queue identity.
+  /// Restoring this presentation value never prepares an audio source.
+  final lastPlayedQualityNotifier = ValueNotifier<String?>(null);
+
   final ValueNotifier<String> preferredQualityNotifier = ValueNotifier(
     QualityResolver.defaultPreferredQuality,
   );
@@ -2251,6 +2255,12 @@ class PlayerService {
         await load();
       }
       if (token != _playToken) return;
+      if (!track.isLocal) {
+        _queueCommand('qualityRecord', {
+          'track': _nativeTrack(track),
+          'quality': resolved.quality,
+        });
+      }
       AppLog.instance.record(
         '播放源已载入',
         category: 'playback',
@@ -2471,6 +2481,12 @@ class PlayerService {
       );
     }
     _queueIndex = state['index'] as int;
+    final lastPlayedQuality = state['lastPlayedQuality'];
+    lastPlayedQualityNotifier.value =
+        lastPlayedQuality is String &&
+            QualityResolver.qualityChoices.containsKey(lastPlayedQuality)
+        ? lastPlayedQuality
+        : null;
     _automaticNextIndex = state['nextIndex'] as int?;
     lyricOffsetMs.value = state['lyricOffsetMs'] as int? ?? 0;
     _shuffle = state['shuffle'] as bool;

@@ -1,0 +1,12 @@
+{
+  "id": "restore-online-quality-badge",
+  "title": "Restore online song last successful quality badge on restart",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "playback",
+  "currentPhase": "completed",
+  "nextAction": "Archived with atomic fix commit",
+  "createdAt": "2026-12-03T12:50:38.994318+00:00",
+  "branch": "main"
+}

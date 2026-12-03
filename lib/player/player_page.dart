@@ -1309,77 +1309,80 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     valueListenable: _player.activeQualityNotifier,
     builder: (context, actual, _) => ValueListenableBuilder<String>(
       valueListenable: _player.preferredQualityNotifier,
-      builder: (context, preferred, _) => IconButton(
-        tooltip: tr(
-          _player.currentTrack.value?.isLocal == true || widget.localWorkspace
-              ? "文件音质"
-              : "播放音质",
-        ),
-        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-        onPressed: _player.currentTrack.value == null
-            ? null
-            : () async {
-                final track = _player.currentTrack.value!;
-                final playbackToken = _player.lyricPlaybackToken;
-                if (track.isLocal) {
-                  await showLocalTrackQualityDetails(context, track);
-                  return;
-                }
-                final choice = await showTrackQualityPicker(
-                  context,
-                  track,
-                  title: tr("播放音质"),
-                  selected: actual ?? preferred,
-                  playbackDetails: AudioPlaybackDetails(
-                    source: _player.handler.audioInfo,
-                    inspect: _player.handler.player.audioDiagnostics,
-                  ),
-                );
-                if (choice == null ||
-                    !context.mounted ||
-                    _player.lyricPlaybackToken != playbackToken) {
-                  return;
-                }
-                try {
-                  await _player.switchQuality(
-                    choice.$2,
-                    track: choice.$1,
-                    expectedPlaybackToken: playbackToken,
+      builder: (context, preferred, _) => ValueListenableBuilder<String?>(
+        valueListenable: _player.lastPlayedQualityNotifier,
+        builder: (context, lastPlayed, _) => IconButton(
+          tooltip: tr(
+            _player.currentTrack.value?.isLocal == true || widget.localWorkspace
+                ? "文件音质"
+                : "播放音质",
+          ),
+          constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+          onPressed: _player.currentTrack.value == null
+              ? null
+              : () async {
+                  final track = _player.currentTrack.value!;
+                  final playbackToken = _player.lyricPlaybackToken;
+                  if (track.isLocal) {
+                    await showLocalTrackQualityDetails(context, track);
+                    return;
+                  }
+                  final choice = await showTrackQualityPicker(
+                    context,
+                    track,
+                    title: tr("播放音质"),
+                    selected: actual ?? lastPlayed ?? preferred,
+                    playbackDetails: AudioPlaybackDetails(
+                      source: _player.handler.audioInfo,
+                      inspect: _player.handler.player.audioDiagnostics,
+                    ),
                   );
-                  if (!context.mounted) return;
-                  final error = _player.playbackError.value;
-                  if (error != null) {
-                    ScaffoldMessenger.of(context)
-                        .showSnackBar(SnackBar(content: Text(error)));
+                  if (choice == null ||
+                      !context.mounted ||
+                      _player.lyricPlaybackToken != playbackToken) {
+                    return;
                   }
-                } catch (error) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(tr("音质切换失败：{0}", [error]))),
+                  try {
+                    await _player.switchQuality(
+                      choice.$2,
+                      track: choice.$1,
+                      expectedPlaybackToken: playbackToken,
                     );
+                    if (!context.mounted) return;
+                    final error = _player.playbackError.value;
+                    if (error != null) {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(error)));
+                    }
+                  } catch (error) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(tr("音质切换失败：{0}", [error]))),
+                      );
+                    }
                   }
-                }
-              },
-        icon: SizedBox(
-          width: 32,
-          height: 24,
-          child: Center(
-            child: Text(
-              _player.currentTrack.value?.isLocal == true
-                  ? localQualityAbbreviation(
-                          _player.currentTrack.value!.raw['localQuality'],
-                        ) ??
-                        '--'
-                  : qualityAbbreviation(actual ?? preferred),
-              textScaler: TextScaler.noScaling,
-              style: TextStyle(
-                color: _player.currentTrack.value == null
-                    ? _disabledActionColor
-                    : _actionColor,
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
-                height: 1,
-                letterSpacing: 0,
+                },
+          icon: SizedBox(
+            width: 32,
+            height: 24,
+            child: Center(
+              child: Text(
+                _player.currentTrack.value?.isLocal == true
+                    ? localQualityAbbreviation(
+                            _player.currentTrack.value!.raw['localQuality'],
+                          ) ??
+                          '--'
+                    : qualityAbbreviation(actual ?? lastPlayed ?? preferred),
+                textScaler: TextScaler.noScaling,
+                style: TextStyle(
+                  color: _player.currentTrack.value == null
+                      ? _disabledActionColor
+                      : _actionColor,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w500,
+                  height: 1,
+                  letterSpacing: 0,
+                ),
               ),
             ),
           ),
