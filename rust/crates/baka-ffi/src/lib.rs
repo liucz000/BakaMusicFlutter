@@ -1676,15 +1676,16 @@ mod tests {
         }]);
         command(engine, json!({"op":"restore","preferences":null}));
         assert!(unsafe { &*engine }.hosts.lock().unwrap().is_empty());
-        assert_eq!(
-            call(engine, "", "__exportEmbeddedLyrics", request.clone()),
-            json!("[00:01.250]Repaired")
-        );
+        let local = call(engine, "", "__exportEmbeddedLyrics", request.clone());
+        let parsed = baka_plugin_host::lyric_native::parse_core(local.as_str().unwrap()).unwrap();
+        assert_eq!(parsed[0].lrc, "Repaired");
+        assert_eq!(parsed[0].time, 1.25);
+        assert!(!parsed[0].has_word_timeline);
         transition(engine, json!({"type":"unlock","confirmed":true}));
         transition(engine, json!({"type":"switch","mode":"online"}));
         assert_eq!(
             call(engine, "", "__exportEmbeddedLyrics", request),
-            json!("[00:01.250]Repaired")
+            local
         );
         for (platform, args) in [
             ("", json!([])),

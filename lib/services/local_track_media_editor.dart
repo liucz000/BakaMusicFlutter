@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import '../data/model/models.dart';
-import '../download/download_postprocess.dart';
+import '../download/embedded_lyric_options.dart';
 import '../player/artwork_network.dart';
 import '../rust/bridge.dart';
 import 'local_library_service.dart';
@@ -19,7 +19,10 @@ class LocalTrackMediaEditor {
     final lyric = await bridge
         .getLyric(source, useAssociatedSource: false)
         .timeout(const Duration(seconds: 30));
-    final text = combineDownloadedLyrics(lyric);
+    final text = await bridge.exportEmbeddedLyrics(
+      lyric,
+      EmbeddedLyricOptions.legacy.toJson(),
+    );
     if (text.trim().isEmpty) throw StateError('local_media_empty_lyrics');
     await _embed(target, lyrics: text);
     // Local lyric loading reads the original, rather than saving a remote link.

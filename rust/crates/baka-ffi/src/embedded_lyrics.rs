@@ -46,7 +46,7 @@ pub(super) fn export(value: &Value) -> Result<String, String> {
     if order.is_empty() {
         return Err("embedded_lyrics_invalid_order".into());
     }
-    Ok(export::format_embedded(
+    let output = export::format_embedded_document(
         &request.lines,
         &request.raw,
         &export::Options {
@@ -55,13 +55,33 @@ pub(super) fn export(value: &Value) -> Result<String, String> {
             romanization_word_by_word: request.options.romanization_word_by_word,
             with_timestamp: true,
         },
-    ))
+    );
+    if output.len() > export::EMBEDDED_LYRIC_BYTE_LIMIT {
+        return Err("embedded_lyrics_document_limit_exceeded".into());
+    }
+    // Successful embedding must remain readable under the same XML structure
+    // and byte bounds as local playback, even after TTML markup expansion.
+    baka_plugin_host::lyric_native::parse_core(&output)
+        .map_err(|_| "embedded_lyrics_document_invalid".to_owned())?;
+    Ok(output)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn oversized_xml_is_rejected_before_writing_unreadable_tags() {
+        let result = export(&json!({
+            "lines":[{"time":1,"endTime":2,"lrc":"&".repeat(500_000)}],
+            "raw":"", "options":{"order":["original"],"wordByWord":true,"romanizationWordByWord":true}
+        }));
+        assert_eq!(
+            result.unwrap_err(),
+            "embedded_lyrics_document_limit_exceeded"
+        );
+    }
 
     #[test]
     fn rich_model_deserializes_without_reparsing_or_reapplying_offset() {
@@ -74,15 +94,25 @@ mod tests {
                 "ruby":[{"text":"reading"}],"romanWord":"Roma","space":false}],
             "romanizationWords":[{"text":"Roma","startTime":1.4,"endTime":2.3}]
         });
-        assert_eq!(
-            export(&json!({
-                "lines":[line],"raw":"[ti:Song]\n[offset:500]\n[00:50.00]Different",
-                "options":{"order":["translation","romanization","original"],
-                    "wordByWord":true,"romanizationWordByWord":false}
-            }))
-            .unwrap(),
-            "[ti:Song]\n\n[00:01.250]Translated\n[00:01.250]Roma\n[00:01.250]<00:01.300>Repaired<00:02.500>"
-        );
+        let output = export(&json!({
+            "lines":[line],"raw":"[ti:Song]\n[offset:500]\n[00:50.00]Different",
+            "options":{"order":["translation","romanization","original"],
+                "wordByWord":true,"romanizationWordByWord":false}
+        }))
+        .unwrap();
+        let lines = baka_plugin_host::lyric_native::parse_core(&output).unwrap();
+        assert_eq!(lines.len(), 1);
+        let line = &lines[0];
+        assert_eq!(line.lrc, "Repaired");
+        assert_eq!(line.time, 1.25);
+        assert_eq!(line.end_time, 2.5);
+        assert_eq!(line.translation.as_deref(), Some("Translated"));
+        assert_eq!(line.romanization.as_deref(), Some("Roma"));
+        assert_eq!(line.words[0].start_time, 1.3);
+        assert_eq!(line.words[0].end_time, 2.4);
+        assert!(line.is_bg && line.is_duet && line.is_duet_partner && line.has_singer_label);
+        assert!(!line.has_romanization_word_timeline);
+        assert!(!output.contains("Different") && !output.contains("offset"));
     }
 
     #[test]

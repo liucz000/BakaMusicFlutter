@@ -199,7 +199,7 @@ fn lqe(raw: &str) -> Result<Vec<Line>, String> {
     Ok(lines)
 }
 pub(super) fn parse(raw: &str) -> Result<Vec<Line>, String> {
-    if raw.len() > 2 * 1024 * 1024 {
+    if raw.len() > DOCUMENT_BYTE_LIMIT {
         return Err("lyric input limit exceeded".into());
     }
     let raw = raw

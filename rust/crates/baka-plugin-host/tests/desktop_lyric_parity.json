@@ -3289,7 +3289,26 @@
         ],
         "hasWordTimeline": true,
         "isBG": false,
-        "isDuet": false
+        "isDuet": false,
+        "romanizationWords": [
+          {
+            "text": "kyo",
+            "startTime": 1.0,
+            "endTime": 1.5,
+            "duration": 0.5,
+            "index": 0,
+            "space": false
+          },
+          {
+            "text": "u",
+            "startTime": 1.5,
+            "endTime": 2.0,
+            "duration": 0.5,
+            "index": 1,
+            "space": false
+          }
+        ],
+        "hasRomanizationWordTimeline": true
       },
       {
         "time": 1.2,
@@ -3324,7 +3343,7 @@
         "duration": 1,
         "lrc": "Main lyric",
         "translation": "主歌词",
-        "romanization": "main lyric",
+        "romanization": "main  lyric",
         "index": 0,
         "words": [
           {
@@ -3348,7 +3367,26 @@
         ],
         "hasWordTimeline": true,
         "isBG": false,
-        "isDuet": false
+        "isDuet": false,
+        "romanizationWords": [
+          {
+            "text": "main  ",
+            "startTime": 1.0,
+            "endTime": 1.5,
+            "duration": 0.5,
+            "index": 0,
+            "space": false
+          },
+          {
+            "text": "lyric",
+            "startTime": 1.5,
+            "endTime": 2.0,
+            "duration": 0.5,
+            "index": 1,
+            "space": false
+          }
+        ],
+        "hasRomanizationWordTimeline": true
       },
       {
         "time": 1.2,
@@ -3366,7 +3404,7 @@
             "space": false
           }
         ],
-        "hasWordTimeline": true,
+        "hasWordTimeline": false,
         "isBG": true,
         "isDuet": false
       }
@@ -3383,7 +3421,7 @@
         "duration": 1,
         "lrc": "Main lyric",
         "translation": "主歌词",
-        "romanization": "main lyric",
+        "romanization": "main  lyric",
         "index": 0,
         "words": [
           {
@@ -3407,7 +3445,26 @@
         ],
         "hasWordTimeline": true,
         "isBG": false,
-        "isDuet": false
+        "isDuet": false,
+        "romanizationWords": [
+          {
+            "text": "main  ",
+            "startTime": 1.0,
+            "endTime": 1.5,
+            "duration": 0.5,
+            "index": 0,
+            "space": false
+          },
+          {
+            "text": "lyric",
+            "startTime": 1.5,
+            "endTime": 2.0,
+            "duration": 0.5,
+            "index": 1,
+            "space": false
+          }
+        ],
+        "hasRomanizationWordTimeline": true
       },
       {
         "time": 1.2,
@@ -3425,7 +3482,7 @@
             "space": false
           }
         ],
-        "hasWordTimeline": true,
+        "hasWordTimeline": false,
         "isBG": true,
         "isDuet": false
       }
@@ -3610,47 +3667,15 @@
         "index": 0,
         "words": [
           {
-            "text": "こ",
+            "text": "こんにちは",
             "startTime": 1,
-            "duration": 0.4,
-            "endTime": 1.4,
-            "index": 0,
-            "isVirtual": true
-          },
-          {
-            "text": "ん",
-            "startTime": 1.4,
-            "duration": 0.4,
-            "endTime": 1.8,
-            "index": 1,
-            "isVirtual": true
-          },
-          {
-            "text": "に",
-            "startTime": 1.8,
-            "duration": 0.4,
-            "endTime": 2.2,
-            "index": 2,
-            "isVirtual": true
-          },
-          {
-            "text": "ち",
-            "startTime": 2.2,
-            "duration": 0.4,
-            "endTime": 2.6,
-            "index": 3,
-            "isVirtual": true
-          },
-          {
-            "text": "は",
-            "startTime": 2.6,
-            "duration": 0.4,
             "endTime": 3,
-            "index": 4,
-            "isVirtual": true
+            "duration": 2,
+            "index": 0,
+            "space": false
           }
         ],
-        "hasWordTimeline": false,
+        "hasWordTimeline": true,
         "isBG": false,
         "isDuet": false,
         "isVirtualWords": true
@@ -3664,47 +3689,15 @@
         "index": 1,
         "words": [
           {
-            "text": "さ",
+            "text": "さようなら",
             "startTime": 5,
-            "duration": 0.4,
-            "endTime": 5.4,
-            "index": 0,
-            "isVirtual": true
-          },
-          {
-            "text": "よ",
-            "startTime": 5.4,
-            "duration": 0.4,
-            "endTime": 5.8,
-            "index": 1,
-            "isVirtual": true
-          },
-          {
-            "text": "う",
-            "startTime": 5.8,
-            "duration": 0.4,
-            "endTime": 6.2,
-            "index": 2,
-            "isVirtual": true
-          },
-          {
-            "text": "な",
-            "startTime": 6.2,
-            "duration": 0.4,
-            "endTime": 6.6,
-            "index": 3,
-            "isVirtual": true
-          },
-          {
-            "text": "ら",
-            "startTime": 6.6,
-            "duration": 0.4,
             "endTime": 7,
-            "index": 4,
-            "isVirtual": true
+            "duration": 2,
+            "index": 0,
+            "space": false
           }
         ],
-        "hasWordTimeline": false,
+        "hasWordTimeline": true,
         "isBG": false,
         "isDuet": false,
         "isVirtualWords": true

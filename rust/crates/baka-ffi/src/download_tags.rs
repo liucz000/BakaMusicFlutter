@@ -186,6 +186,12 @@ fn persist_original(temporary: tempfile::NamedTempFile, destination: &Path) -> s
     }
     #[cfg(windows)]
     {
+        // Prefer the regular atomic replacement when no existing reader pins
+        // the destination; retain POSIX replacement for active original leases.
+        let temporary = match temporary.persist(destination) {
+            Ok(_) => return Ok(()),
+            Err(error) => error.file,
+        };
         use std::{
             ffi::c_void,
             os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle},
@@ -331,6 +337,9 @@ fn write_transaction_inner(
         drop(source);
         persist_original(temporary, &path)
             .map_err(|error| format!("Atomic tag replacement failed: {error}"))?;
+        if std::fs::metadata(&path)?.len() != size {
+            return Err("Published tag file verification failed".into());
+        }
         Ok(serde_json::json!({"size":size,"source_size":before.len(),"verification":verification}))
     };
     // Preparation may be long. Only the final replacement holds the policy lock.

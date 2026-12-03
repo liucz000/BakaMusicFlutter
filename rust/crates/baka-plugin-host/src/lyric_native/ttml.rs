@@ -9,6 +9,10 @@ struct Node {
     text: String,
 }
 impl Node {
+    fn role(&self, role: &str) -> bool {
+        self.attr("role")
+            .is_some_and(|value| value.split_whitespace().any(|token| token == role))
+    }
     fn attr(&self, k: &str) -> Option<&str> {
         self.attrs.get(k).map(String::as_str)
     }
@@ -104,7 +108,7 @@ fn contents(n: &Node, l: &mut Line, bg: &mut Vec<Line>, range: (i64, i64)) {
             continue;
         }
         let role = child.attr("role").unwrap_or("");
-        if role == "x-bg" {
+        if child.role("x-bg") {
             let mut b = parse_line(child, range).0;
             b.is_bg = true;
             b.is_duet = l.is_duet;
@@ -119,7 +123,7 @@ fn contents(n: &Node, l: &mut Line, bg: &mut Vec<Line>, range: (i64, i64)) {
             } else {
                 l.romanization = Some(sub.lrc);
                 l.romanization_words = sub.words;
-                l.has_romanization_word_timeline = !l.romanization_words.is_empty();
+                l.has_romanization_word_timeline = sub.has_word_timeline;
             }
             continue;
         }
@@ -138,7 +142,7 @@ fn contents(n: &Node, l: &mut Line, bg: &mut Vec<Line>, range: (i64, i64)) {
                     ruby.push(word(&clean(&node.all_text()), a, b, ruby.len()));
                 }
             }
-            let (a, b) = if ruby.is_empty() {
+            let (a, b) = if ruby.is_empty() || child.attr("begin").is_some() {
                 interval(child, range)
             } else {
                 (
@@ -148,15 +152,27 @@ fn contents(n: &Node, l: &mut Line, bg: &mut Vec<Line>, range: (i64, i64)) {
             };
             let mut w = word(&base, a, b, l.words.len());
             w.ruby = ruby;
+            w.roman_word = child
+                .children
+                .iter()
+                .find(|node| node.role("x-roman"))
+                .map(|node| clean(&node.all_text()));
             l.lrc.push_str(&base);
             l.words.push(w);
             continue;
         }
         if child.attr("begin").is_some() {
             let (a, b) = interval(child, range);
-            let text = clean(&child.all_text());
-            l.lrc.push_str(&text);
-            l.words.push(word(&text, a, b, l.words.len()));
+            let mut sub = line(String::new(), a, b, vec![]);
+            contents(child, &mut sub, bg, (a, b));
+            l.lrc.push_str(&sub.lrc);
+            if sub.words.is_empty() {
+                let mut w = word(&sub.lrc, a, b, l.words.len());
+                w.roman_word = sub.romanization;
+                l.words.push(w);
+            } else {
+                l.words.extend(sub.words);
+            }
         } else {
             contents(child, l, bg, range);
         }
@@ -170,10 +186,12 @@ fn parse_line(n: &Node, parent: (i64, i64)) -> (Line, Vec<Line>) {
     let mut bg = Vec::new();
     contents(n, &mut l, &mut bg, range);
     l.lrc = l.lrc.trim().to_owned();
+    l.has_word_timeline = !l.words.is_empty();
+    // A paragraph clock can be carried as one token without enabling
+    // word highlighting on an otherwise line-timed vocal.
     if l.words.is_empty() && !l.lrc.is_empty() && n.attr("begin").is_some() {
         l.words.push(word(&l.lrc, range.0, range.1, 0));
     }
-    l.has_word_timeline = !l.words.is_empty();
     if n.attr("begin").is_none()
         && let Some(w) = l.words.first()
     {
@@ -203,8 +221,15 @@ pub(super) fn parse(raw: &str) -> Result<Vec<Line>, String> {
                 if first_agent.is_none() {
                     first_agent = Some(agent.to_owned());
                 }
-                l.is_duet = agent != "v1" && first_agent.as_deref() != Some(agent);
+                l.is_duet = if agent == "v1" || agent == "v2" {
+                    agent == "v2"
+                } else {
+                    first_agent.as_deref() != Some(agent)
+                };
             }
+            l.is_bg = p.role("x-bg");
+            l.is_duet_partner = p.role("x-duet-partner");
+            l.has_singer_label = p.role("x-singer-label");
             for b in &mut bg {
                 b.is_duet = l.is_duet;
             }
@@ -230,10 +255,11 @@ pub(super) fn parse(raw: &str) -> Result<Vec<Line>, String> {
                     let (sub, _) =
                         parse_line(text, ((l.time * 1000.) as i64, (l.end_time * 1000.) as i64));
                     if roman {
-                        l.romanization =
-                            Some(sub.lrc.split_whitespace().collect::<Vec<_>>().join(" "));
+                        // Keep the same visible text as the retained timed
+                        // tokens; normalizing only the line breaks alignment.
+                        l.romanization = Some(sub.lrc);
                         l.romanization_words = sub.words;
-                        l.has_romanization_word_timeline = !l.romanization_words.is_empty();
+                        l.has_romanization_word_timeline = sub.has_word_timeline;
                     } else {
                         l.translation = Some(sub.lrc);
                     }
@@ -242,18 +268,20 @@ pub(super) fn parse(raw: &str) -> Result<Vec<Line>, String> {
         }
     }
     out.sort_by(|a, b| a.time.total_cmp(&b.time));
-    let mut roots = Vec::new();
-    doc.descendants("tt", &mut roots);
-    let word_mode = roots.iter().any(|n| n.attr("timing") == Some("Word"))
-        || out.iter().any(|l| l.words.len() > 1);
     for (i, l) in out.iter_mut().enumerate() {
         l.index = i;
-        l.has_word_timeline = word_mode && l.words.iter().any(|w| w.end_time > w.start_time);
-        for (word, roman) in l.words.iter_mut().zip(&l.romanization_words) {
-            word.roman_word = Some(roman.text.trim().into());
+        l.has_word_timeline &= l.words.iter().any(|w| w.end_time > w.start_time);
+        if l.has_romanization_word_timeline && l.words.len() == l.romanization_words.len() {
+            for (word, roman) in l.words.iter_mut().zip(&l.romanization_words) {
+                if word.roman_word.is_none() {
+                    word.roman_word = Some(roman.text.trim().into());
+                }
+            }
         }
-        l.romanization_words.clear();
-        l.has_romanization_word_timeline = false;
+        l.has_romanization_word_timeline &= l
+            .romanization_words
+            .iter()
+            .any(|w| w.end_time > w.start_time);
     }
     Ok(out)
 }
@@ -261,6 +289,32 @@ pub(super) fn parse(raw: &str) -> Result<Vec<Line>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn line_clock_does_not_create_word_romanization_or_cross_line_timing() {
+        let raw = r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>
+          <p begin="1s" end="3s" ttm:agent="v2"><span begin="1s" end="2s">First</span><span begin="2s" end="3s">word</span><span ttm:role="x-roman" begin="1s" end="3s">line reading</span></p>
+          <p begin="2s" end="4s" ttm:agent="v1">Parallel line<span ttm:role="x-roman"><span begin="2s" end="3s">timed </span><span begin="3s" end="4s">reading</span></span></p>
+          </div></body></tt>"#;
+        let lines = parse(raw).unwrap();
+        assert!(lines[0].is_duet && lines[0].has_word_timeline);
+        assert!(!lines[0].has_romanization_word_timeline);
+        assert!(lines[0].words.iter().all(|word| word.roman_word.is_none()));
+        assert!(!lines[1].is_duet && !lines[1].has_word_timeline);
+        assert!(lines[1].has_romanization_word_timeline);
+        assert!(lines[1].words.iter().all(|word| word.roman_word.is_none()));
+    }
+
+    #[test]
+    fn timed_transliteration_whitespace_survives_embedded_roundtrip() {
+        let raw = r#"<tt><head><transliteration><text for="one"><span begin="1s" end="2s">main </span> <span begin="2s" end="3s">reading</span></text></transliteration></head><body><div><p key="one" begin="1s" end="3s"><span begin="1s" end="3s">Original</span></p></div></body></tt>"#;
+        let lines = parse(raw).unwrap();
+        let document = export::format_embedded_document(&lines, raw, &export::Options::default());
+        let reread = parse(&document).unwrap();
+        assert_eq!(reread[0].romanization, lines[0].romanization);
+        assert_eq!(reread[0].romanization_words, lines[0].romanization_words);
+        assert!(reread[0].has_romanization_word_timeline);
+    }
     fn reference_parse(raw: &str) -> Result<Vec<Line>, String> {
         let doc = document(raw)?;
         let mut bodies = Vec::new();
@@ -306,10 +360,9 @@ mod tests {
                             ((l.time * 1000.) as i64, (l.end_time * 1000.) as i64),
                         );
                         if roman {
-                            l.romanization =
-                                Some(sub.lrc.split_whitespace().collect::<Vec<_>>().join(" "));
+                            l.romanization = Some(sub.lrc);
                             l.romanization_words = sub.words;
-                            l.has_romanization_word_timeline = !l.romanization_words.is_empty();
+                            l.has_romanization_word_timeline = sub.has_word_timeline;
                         } else {
                             l.translation = Some(sub.lrc);
                         }
@@ -318,18 +371,16 @@ mod tests {
             }
         }
         out.sort_by(|a, b| a.time.total_cmp(&b.time));
-        let mut roots = Vec::new();
-        doc.descendants("tt", &mut roots);
-        let word_mode = roots.iter().any(|n| n.attr("timing") == Some("Word"))
-            || out.iter().any(|l| l.words.len() > 1);
         for (i, l) in out.iter_mut().enumerate() {
             l.index = i;
-            l.has_word_timeline = word_mode && l.words.iter().any(|w| w.end_time > w.start_time);
+            l.has_word_timeline &= l.words.iter().any(|w| w.end_time > w.start_time);
             for (word, roman) in l.words.iter_mut().zip(&l.romanization_words) {
                 word.roman_word = Some(roman.text.trim().into());
             }
-            l.romanization_words.clear();
-            l.has_romanization_word_timeline = false;
+            l.has_romanization_word_timeline &= l
+                .romanization_words
+                .iter()
+                .any(|w| w.end_time > w.start_time);
         }
         Ok(out)
     }

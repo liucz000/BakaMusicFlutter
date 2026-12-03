@@ -12,6 +12,8 @@ pub mod timeline;
 mod ttml;
 use std::sync::LazyLock;
 
+pub const DOCUMENT_BYTE_LIMIT: usize = 2 * 1024 * 1024;
+
 static STAMP: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[(\d+):(\d+)(?:[.:](\d+))?\]").unwrap());
 static HEADER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[(\d+),(\d+)\]").unwrap());
@@ -101,7 +103,7 @@ fn line(text: String, start: i64, end: i64, words: Vec<Word>) -> Line {
 
 /// Core parser supports mixed LRC/QRC/YRC/A2. Unsupported rich syntax is explicit.
 fn parse_basic(raw: &str) -> Result<Vec<Line>, String> {
-    if raw.len() > 2 * 1024 * 1024 {
+    if raw.len() > DOCUMENT_BYTE_LIMIT {
         return Err("lyric input limit exceeded".into());
     }
     let offset = OFFSET

@@ -2,6 +2,9 @@
 //! Input is the decoded, repaired native model, never plugin ciphertext.
 use super::{Line, Word};
 
+/// Shared admission limit for a complete embedded document, including XML markup.
+pub const EMBEDDED_LYRIC_BYTE_LIMIT: usize = super::DOCUMENT_BYTE_LIMIT;
+
 /// Plain original-line LRC for system players, without word tags or duplicate
 /// secondary-language timestamps. The repaired native model is the authority.
 pub fn system_lrc(lines: &[Line]) -> String {
@@ -97,6 +100,195 @@ pub fn format(lines: &[Line], raw: &str, options: &Options) -> String {
 /// original lines. Metadata alone must never produce an embedded lyric tag.
 pub fn format_embedded(lines: &[Line], raw: &str, options: &Options) -> String {
     format_inner(lines, raw, options, false)
+}
+
+/// Semantic TTML for embedded lyrics. Original text is the primary vocal when
+/// selected and available; otherwise the first available selected part becomes
+/// the primary text, so translation-only/romanization-only exports still play.
+/// The independent LRC serializers above deliberately retain their old contract.
+pub fn format_embedded_document(lines: &[Line], _raw: &str, options: &Options) -> String {
+    let mut order = Vec::new();
+    for part in &options.order {
+        if !order.contains(part) {
+            order.push(*part);
+        }
+    }
+    let mut paragraphs = String::new();
+    for line in lines {
+        let selected: Vec<_> = order
+            .iter()
+            .copied()
+            .filter(|part| !document_part(line, *part).0.trim().is_empty())
+            .collect();
+        let Some(primary) = selected
+            .iter()
+            .find(|part| **part == Part::Original)
+            .or_else(|| selected.first())
+        else {
+            continue;
+        };
+        paragraphs.push_str("<p");
+        document_times(
+            &mut paragraphs,
+            line.time,
+            line.end_time,
+            options.with_timestamp,
+        );
+        paragraphs.push_str(if line.is_duet {
+            " ttm:agent=\"v2\""
+        } else {
+            " ttm:agent=\"v1\""
+        });
+        let roles: Vec<_> = [
+            (line.is_bg, "x-bg"),
+            (line.is_duet_partner, "x-duet-partner"),
+            (line.has_singer_label, "x-singer-label"),
+        ]
+        .into_iter()
+        .filter_map(|(enabled, role)| enabled.then_some(role))
+        .collect();
+        if !roles.is_empty() {
+            paragraphs.push_str(&format!(" ttm:role=\"{}\"", roles.join(" ")));
+        }
+        paragraphs.push('>');
+        for part in &selected {
+            paragraphs.push_str("<span");
+            if part != primary {
+                paragraphs.push_str(match part {
+                    Part::Translation => " ttm:role=\"x-translation\"",
+                    Part::Romanization => " ttm:role=\"x-roman\"",
+                    Part::Original => unreachable!(),
+                });
+            }
+            paragraphs.push('>');
+            let (text, words, timed) = document_part(line, *part);
+            let word_mode = match part {
+                Part::Romanization => options.romanization_word_by_word,
+                _ => options.word_by_word,
+            };
+            document_text(
+                &mut paragraphs,
+                text,
+                words,
+                options.with_timestamp && word_mode && timed,
+                order.contains(&Part::Romanization) && options.romanization_word_by_word,
+            );
+            paragraphs.push_str("</span>");
+        }
+        paragraphs.push_str("</p>\n");
+    }
+    if paragraphs.is_empty() {
+        return String::new();
+    }
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tt xmlns=\"http://www.w3.org/ns/ttml\" xmlns:ttm=\"http://www.w3.org/ns/ttml#metadata\" xmlns:tts=\"http://www.w3.org/ns/ttml#styling\" xml:space=\"preserve\"><head><metadata><ttm:agent xml:id=\"v1\" type=\"person\"/><ttm:agent xml:id=\"v2\" type=\"person\"/></metadata></head><body><div>\n{paragraphs}</div></body></tt>"
+    )
+}
+
+fn document_part(line: &Line, part: Part) -> (&str, &[Word], bool) {
+    match part {
+        Part::Original => (&line.lrc, &line.words, line.has_word_timeline),
+        Part::Translation => (line.translation.as_deref().unwrap_or(""), &[], false),
+        Part::Romanization => (
+            line.romanization.as_deref().unwrap_or(""),
+            &line.romanization_words,
+            line.has_romanization_word_timeline,
+        ),
+    }
+}
+
+fn document_escape(out: &mut String, text: &str) {
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            // XML 1.0 cannot represent these control characters.
+            c if c < ' ' && !matches!(c, '\n' | '\r' | '\t') => {}
+            c => out.push(c),
+        }
+    }
+}
+
+fn document_times(out: &mut String, start: f64, end: f64, enabled: bool) {
+    if enabled {
+        out.push_str(&format!(
+            " begin=\"{}ms\" end=\"{}ms\"",
+            milliseconds(start),
+            milliseconds(end).max(milliseconds(start))
+        ));
+    }
+}
+
+fn milliseconds(time: f64) -> u64 {
+    if time.is_finite() {
+        (time.max(0.) * 1000.).round() as u64
+    } else {
+        0
+    }
+}
+
+fn document_text(out: &mut String, text: &str, words: &[Word], timed: bool, roman: bool) {
+    // Match each token separately: punctuation and untimed prefixes, inter-word
+    // text and suffixes must survive without inventing a timing for that text.
+    let mut cursor = 0;
+    let mut positions = Vec::new();
+    if timed {
+        for word in words {
+            let Some(offset) = (!word.text.is_empty())
+                .then(|| text[cursor..].find(&word.text))
+                .flatten()
+            else {
+                positions.clear();
+                break;
+            };
+            let start = cursor + offset;
+            cursor = start + word.text.len();
+            positions.push((start, cursor));
+        }
+    }
+    if positions.len() != words.len() || positions.is_empty() {
+        document_escape(out, text);
+        return;
+    }
+    cursor = 0;
+    for (word, (start, end)) in words.iter().zip(positions) {
+        document_escape(out, &text[cursor..start]);
+        document_word(out, word, roman);
+        cursor = end;
+    }
+    document_escape(out, &text[cursor..]);
+}
+
+fn document_word(out: &mut String, word: &Word, roman: bool) {
+    out.push_str("<span");
+    document_times(out, word.start_time, word.end_time, true);
+    if !word.ruby.is_empty() {
+        out.push_str(" tts:ruby=\"container\"");
+    }
+    out.push('>');
+    if word.ruby.is_empty() {
+        document_escape(out, &word.text);
+    } else {
+        out.push_str("<span tts:ruby=\"base\">");
+        document_escape(out, &word.text);
+        out.push_str("</span>");
+        for ruby in &word.ruby {
+            out.push_str("<span tts:ruby=\"text\"");
+            document_times(out, ruby.start_time, ruby.end_time, true);
+            out.push('>');
+            document_escape(out, &ruby.text);
+            out.push_str("</span>");
+        }
+    }
+    if roman && let Some(text) = &word.roman_word {
+        out.push_str("<span ttm:role=\"x-roman\">");
+        document_escape(out, text);
+        out.push_str("</span>");
+    }
+    out.push_str("</span>");
 }
 
 fn format_inner(lines: &[Line], raw: &str, options: &Options, legacy: bool) -> String {
@@ -197,6 +389,249 @@ mod tests {
             has_word_timeline: true,
             has_romanization_word_timeline: true,
             ..Default::default()
+        }
+    }
+
+    fn timed_word(text: &str, start: f64, end: f64) -> Word {
+        Word {
+            text: text.into(),
+            start_time: start,
+            end_time: end,
+            duration: end - start,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn embedded_document_roundtrips_parallel_vocals_and_independent_word_gaps() {
+        let mut main = rich_line();
+        main.time = 1.;
+        main.end_time = 6.;
+        main.lrc = "(A& B<!)".into();
+        main.words = vec![timed_word("A&", 1.1, 1.4), timed_word("B<", 3.2, 4.1)];
+        main.words[0].roman_word = Some("aa".into());
+        main.words[1].roman_word = Some("bee".into());
+        main.romanization = Some("aa bee".into());
+        main.romanization_words = vec![timed_word("aa", 1.2, 1.3), timed_word(" bee", 4.3, 5.7)];
+        main.translation = Some("\"<&' translation".into());
+        main.is_duet = true;
+        main.is_duet_partner = true;
+        main.has_singer_label = true;
+        let background = Line {
+            time: 1.,
+            end_time: 3.,
+            lrc: "(parallel background)".into(),
+            is_bg: true,
+            ..Default::default()
+        };
+        let line_only = Line {
+            time: 7.,
+            end_time: 8.,
+            lrc: "Line only".into(),
+            ..Default::default()
+        };
+        let output = format_embedded_document(
+            &[main.clone(), background.clone(), line_only],
+            "[offset:500]",
+            &Options::default(),
+        );
+        assert!(output.contains("xmlns=\"http://www.w3.org/ns/ttml\""));
+        assert!(output.contains("begin=\"1100ms\" end=\"1400ms\""));
+        assert!(output.contains("begin=\"4300ms\" end=\"5700ms\""));
+        assert!(output.contains("&quot;&lt;&amp;&apos; translation"));
+        let parsed = parse_core(&output).unwrap();
+        assert_eq!(parsed.len(), 3);
+        let actual = &parsed[0];
+        assert_eq!(actual.lrc, main.lrc);
+        assert_eq!(actual.time, main.time);
+        assert_eq!(actual.end_time, main.end_time);
+        assert_eq!(actual.translation, main.translation);
+        assert_eq!(actual.romanization, main.romanization);
+        assert_eq!(actual.romanization_words[0].end_time, 1.3);
+        assert_eq!(actual.romanization_words[1].start_time, 4.3);
+        assert!(actual.has_romanization_word_timeline);
+        assert!(actual.has_word_timeline);
+        assert!(actual.is_duet);
+        assert!(actual.is_duet_partner);
+        assert!(actual.has_singer_label);
+        assert_eq!(actual.words[0].text, "A& ");
+        assert_eq!(actual.words[0].roman_word.as_deref(), Some("aa"));
+        assert_eq!(actual.words[1].start_time, 3.2);
+        assert_eq!(actual.words[1].end_time, 4.1);
+        assert_eq!(parsed[1].lrc, background.lrc);
+        assert!(parsed[1].is_bg);
+        assert!(!parsed[1].is_duet);
+        assert!(!parsed[1].has_word_timeline);
+        assert!(!parsed[2].has_word_timeline);
+    }
+
+    #[test]
+    fn embedded_document_preserves_ruby_base_and_reading_timing() {
+        let mut line = rich_line();
+        line.lrc = "愛".into();
+        line.words = vec![timed_word("愛", 1.1, 2.)];
+        line.words[0].ruby = vec![timed_word("あ", 1.2, 1.5), timed_word("い", 1.6, 1.9)];
+        let output = format_embedded_document(&[line], "", &Options::default());
+        assert!(output.contains("tts:ruby=\"container\""));
+        let parsed = parse_core(&output).unwrap();
+        assert_eq!(parsed[0].lrc, "愛");
+        assert_eq!(parsed[0].words[0].start_time, 1.1);
+        assert_eq!(parsed[0].words[0].end_time, 2.);
+        assert_eq!(parsed[0].words[0].ruby[0].text, "あ");
+        assert_eq!(parsed[0].words[0].ruby[1].start_time, 1.6);
+    }
+
+    #[test]
+    fn embedded_document_preserves_word_only_romanization_when_selected() {
+        let mut line = rich_line();
+        line.romanization = None;
+        line.romanization_words.clear();
+        line.has_romanization_word_timeline = false;
+        line.words[0].roman_word = Some("word-only reading".into());
+        for selected in [false, true] {
+            for timed in [false, true] {
+                let mut order = vec![Part::Original];
+                if selected {
+                    order.push(Part::Romanization);
+                }
+                let options = Options {
+                    order,
+                    romanization_word_by_word: timed,
+                    ..Default::default()
+                };
+                let output = format_embedded_document(&[line.clone()], "", &options);
+                let parsed = parse_core(&output).unwrap();
+                assert_eq!(parsed[0].lrc, "Original");
+                assert_eq!(
+                    parsed[0].words[0].roman_word.as_deref(),
+                    (selected && timed).then_some("word-only reading")
+                );
+                assert!(parsed[0].romanization.is_none());
+                assert!(parsed[0].romanization_words.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn embedded_document_selectors_order_promotion_and_timing_switches() {
+        for original_timing in [false, true] {
+            for roman_timing in [false, true] {
+                let options = Options {
+                    order: vec![Part::Translation, Part::Romanization, Part::Original],
+                    word_by_word: original_timing,
+                    romanization_word_by_word: roman_timing,
+                    ..Default::default()
+                };
+                let output = format_embedded_document(&[rich_line()], "", &options);
+                assert!(output.find("Translation").unwrap() < output.find("Romanization").unwrap());
+                assert!(output.find("Romanization").unwrap() < output.find("Original").unwrap());
+                let parsed = parse_core(&output).unwrap();
+                assert_eq!(parsed[0].lrc, "Original");
+                assert_eq!(parsed[0].has_word_timeline, original_timing);
+                assert_eq!(parsed[0].has_romanization_word_timeline, roman_timing);
+            }
+        }
+        for part in [Part::Original, Part::Translation, Part::Romanization] {
+            let options = Options {
+                order: vec![part, part],
+                ..Default::default()
+            };
+            let output = format_embedded_document(&[rich_line()], "", &options);
+            let parsed = parse_core(&output).unwrap();
+            assert_eq!(parsed.len(), 1);
+            assert_eq!(
+                parsed[0].lrc,
+                match part {
+                    Part::Original => "Original",
+                    Part::Translation => "Translation",
+                    Part::Romanization => "Romanization",
+                }
+            );
+            assert!(parsed[0].translation.is_none());
+            assert!(parsed[0].romanization.is_none());
+            assert_eq!(
+                format_embedded_document(&[Line::default()], "[ti:Song]", &options),
+                ""
+            );
+        }
+        let options = Options {
+            with_timestamp: false,
+            ..Default::default()
+        };
+        let output = format_embedded_document(&[rich_line()], "", &options);
+        assert!(!output.contains("begin="));
+        assert!(!output.contains("end="));
+        assert_eq!(parse_core(&output).unwrap()[0].lrc, "Original");
+        assert_eq!(
+            format_embedded_document(
+                &[rich_line()],
+                "",
+                &Options {
+                    order: vec![],
+                    ..Default::default()
+                }
+            ),
+            ""
+        );
+    }
+
+    #[test]
+    fn embedded_document_all_subsets_preserve_primary_and_secondary_roles() {
+        for permutation in [
+            [Part::Original, Part::Translation, Part::Romanization],
+            [Part::Original, Part::Romanization, Part::Translation],
+            [Part::Translation, Part::Original, Part::Romanization],
+            [Part::Translation, Part::Romanization, Part::Original],
+            [Part::Romanization, Part::Original, Part::Translation],
+            [Part::Romanization, Part::Translation, Part::Original],
+        ] {
+            for mask in 1..8 {
+                let order: Vec<_> = permutation
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| mask & (1 << index) != 0)
+                    .map(|(_, part)| *part)
+                    .collect();
+                let primary = if order.contains(&Part::Original) {
+                    Part::Original
+                } else {
+                    order[0]
+                };
+                let options = Options {
+                    order: order.clone(),
+                    ..Default::default()
+                };
+                let output = format_embedded_document(&[rich_line()], "", &options);
+                let parsed = parse_core(&output).unwrap();
+                assert_eq!(parsed.len(), 1, "{order:?}");
+                assert_eq!(
+                    parsed[0].lrc,
+                    document_part(&rich_line(), primary).0,
+                    "{order:?}"
+                );
+                for (part, field) in [
+                    (Part::Translation, parsed[0].translation.as_deref()),
+                    (Part::Romanization, parsed[0].romanization.as_deref()),
+                ] {
+                    let expected = if order.contains(&part) && primary != part {
+                        Some(match part {
+                            Part::Translation => "Translation",
+                            _ => "Romanization",
+                        })
+                    } else {
+                        None
+                    };
+                    assert_eq!(field, expected, "{order:?}");
+                }
+                let offsets: Vec<_> = order
+                    .iter()
+                    .map(|part| output.find(document_part(&rich_line(), *part).0).unwrap())
+                    .collect();
+                assert!(
+                    offsets.windows(2).all(|pair| pair[0] < pair[1]),
+                    "{order:?}"
+                );
+            }
         }
     }
 

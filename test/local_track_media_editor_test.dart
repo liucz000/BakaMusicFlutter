@@ -20,6 +20,28 @@ import 'playback_loading_test.dart' show ControlledAudioPlayer;
 import 'support/local_tagged_flac.dart';
 import 'support/v2_fixture.dart';
 
+const _richSelectedLyrics =
+    '<tt xmlns="http://www.w3.org/ns/ttml" '
+    'xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>'
+    '<p begin="1s" end="4s" ttm:agent="v1">'
+    '<span begin="1s" end="2s">Selected </span>'
+    '<span begin="2s" end="4s">replacement lyric</span>'
+    '<span ttm:role="x-translation">Main translation</span>'
+    '<span ttm:role="x-roman"><span begin="1s" end="2s">Main </span>'
+    '<span begin="2s" end="4s">romanization</span></span>'
+    '<span ttm:role="x-bg" begin="1.5s" end="3.5s">'
+    '<span begin="1.5s" end="2.5s">Background </span>'
+    '<span begin="2.5s" end="3.5s">vocal</span>'
+    '<span ttm:role="x-translation">Background translation</span>'
+    '<span ttm:role="x-roman">Background romanization</span></span></p>'
+    '<p begin="3s" end="5s" ttm:agent="v2">Duet reply'
+    '<span ttm:role="x-translation">Duet translation</span>'
+    '<span ttm:role="x-roman">Duet romanization</span></p>'
+    '<p begin="6s" end="8s" ttm:agent="v1">Line timed ending'
+    '<span ttm:role="x-translation">Ending translation</span>'
+    '<span ttm:role="x-roman">Ending romanization</span></p>'
+    '</div></body></tt>';
+
 class EditingAudioPlayer extends ControlledAudioPlayer {
   int loads = 0;
 
@@ -224,20 +246,37 @@ void main() {
       );
       expect(player.currentTrack.value!.id, other.id);
 
-      final selected = lyricSource(
-        '[00:02.00]Selected replacement lyric',
-        'selected',
-      );
+      final selected = lyricSource(_richSelectedLyrics, 'selected');
+      final online = await bridge.getLyric(selected);
+      final expectedLines = online.nativeLines!;
+      expect(expectedLines, hasLength(4));
+      expect(expectedLines.where((line) => line['isBG'] == true), hasLength(1));
+      expect(expectedLines.where((line) => line['isDuet'] == true), isNotEmpty);
+      expect(expectedLines.first['translation'], 'Main translation');
+      expect(expectedLines.first['romanization'], 'Main romanization');
+      expect(expectedLines.first['hasRomanizationWordTimeline'], isTrue);
+      expect(expectedLines.first['words'], hasLength(2));
+      expect(expectedLines.last['hasWordTimeline'], isFalse);
       await player.updateLyricSource(target, selected);
       await editor.applyLyrics(target, selected);
       expect(await original.readAsBytes(), isNot(originalBytes));
       expect(
         (await library.resolveLyrics(asset.id))['lyrics']['rawLrc'],
-        contains('Selected replacement lyric'),
+        contains('replacement lyric'),
       );
       expect(
         (await bridge.getLyric(target)).rawLrc,
-        contains('Selected replacement lyric'),
+        contains('replacement lyric'),
+      );
+      expect(
+        (await library.resolveLyrics(asset.id))['lyrics']['parsedLines'],
+        expectedLines,
+        reason: 'Read the embedded original, preserving secondary/vocal roles',
+      );
+      final resolvedLyrics = await resolver.resolveLyrics(target);
+      expect(
+        resolvedLyrics.parsedLines!.map((line) => line.text),
+        online.parsedLines!.map((line) => line.text),
       );
       expect(player.currentTrack.value!.id, other.id);
       expect(player.queueNotifier.value.tracks.map((track) => track.id), [
@@ -293,8 +332,14 @@ void main() {
       expect(reopened.metadata.bitDepth, before.metadata.bitDepth);
       expect(
         (await LocalMediaResolver(library).resolveLyrics(target)).rawLrc,
-        contains('Selected replacement lyric'),
+        contains('replacement lyric'),
       );
+      expect(
+        (await library.resolveLyrics(asset.id))['lyrics']['parsedLines'],
+        expectedLines,
+        reason: 'Reopened library must prefer semantic embedded tags over LRC',
+      );
+      expect(await sibling.readAsString(), oldLyrics);
       expect(
         await File.fromUri(Uri.parse((await library.resolveArtwork(asset.id))!))
             .readAsBytes(),

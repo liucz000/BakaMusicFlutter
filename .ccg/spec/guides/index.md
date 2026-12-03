@@ -535,3 +535,7 @@ Carry the discovery response's length/strong ETag into playback and preserve the
 ALAC-only Range requirement. Do not retain decoder bodies or add a URL cache.
 Measure the complete metadata-free preparation chain separately from declared
 codec admission; keep unrecognized-container discovery best effort.
+
+## Semantic embedded lyric roundtrips
+
+Embed repaired lyrics as a bounded TTML document with explicit secondary roles, independent word clocks and vocal agents. Keep LRC compatibility export independent. A matching generated companion may yield to embedded structure after recognized metadata headers are removed; edited text/timestamps stay authoritative. Apply word-mode flags per vocal/secondary track rather than document-wide, and never infer word timing from a synthesized paragraph-clock token. Validate serialized output against the same byte/XML parser bounds used for local reads. Windows directory tagging prefers ordinary atomic replacement, retaining POSIX replacement for held original readers; verify publication as well as preparation.

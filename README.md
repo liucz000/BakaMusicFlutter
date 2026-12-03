@@ -117,8 +117,11 @@ Rust plugin host; JavaScript is retained for plugin compatibility contracts.
 
 In download settings, choose which lyric tracks to embed, arrange original,
 translated and romanized lines, and optionally preserve word timing. These
-choices apply to newly created download tasks; separately saved LRC files keep
-their existing output. Word highlighting depends on the playback application.
+choices apply to newly created download tasks. Embedded lyrics use TTML to
+retain original, translated and romanized text, independent timing and vocal
+roles; local lyric search selections use the same format. Separately saved LRC
+files keep their existing output. Other players need support for embedded TTML
+to display these lyrics and their word highlighting.
 First-time downloads embed romanized, original and translated lines in that
 order, preserve both word-timing tracks when available, and leave separate LRC
 file saving off by default.

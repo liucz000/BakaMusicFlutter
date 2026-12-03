@@ -276,12 +276,10 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
                 .timeout(const Duration(seconds: 20));
         lyrics = combineDownloadedLyrics(text);
         if (options.writeMetadata && options.writeLyrics) {
-          embeddedLyrics = options.embeddedLyrics == null
-              ? lyrics
-              : await bridge.exportEmbeddedLyrics(
-                  text,
-                  options.embeddedLyrics!.toJson(),
-                );
+          embeddedLyrics = await bridge.exportEmbeddedLyrics(
+            text,
+            (options.embeddedLyrics ?? EmbeddedLyricOptions.legacy).toJson(),
+          );
           if (options.embeddedLyrics != null && embeddedLyrics.trim().isEmpty) {
             warnings.add(tr('未写入歌词：没有所选类型的歌词'));
           }

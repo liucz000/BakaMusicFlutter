@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) const BYTE_LIMIT: usize = 256 * 1024;
+pub(super) const BYTE_LIMIT: usize = lyric_native::DOCUMENT_BYTE_LIMIT;
 const FORMATS: &[&str] = &["ttml", "yrc", "qrc", "krc", "lys", "lqe", "lrc"];
 const TRANSLATIONS: &[&str] = &["translation.lrc", "trans.lrc", "tlrc"];
 const ROMANIZATIONS: &[&str] = &[
@@ -263,21 +263,73 @@ fn best(candidates: &[Candidate]) -> Option<usize> {
     selected
 }
 
+/// A companion generated from this very document is a compatibility export.
+/// Prefer the structured original in that case; a separately edited sidecar
+/// remains authoritative, including when its words/timestamps were changed.
+fn primary_candidates(
+    sidecars: Vec<Candidate>,
+    embedded: &[String],
+    artist: Option<&str>,
+) -> (Vec<Candidate>, &'static str) {
+    let embedded: Vec<_> = embedded
+        .iter()
+        .filter_map(|raw| Candidate::parse(raw, artist))
+        .collect();
+    if sidecars.is_empty() {
+        return (embedded, "embedded");
+    }
+    if let Some(index) = best(&sidecars) {
+        let sidecar = &sidecars[index];
+        if embedded.iter().any(|candidate| {
+            candidate.lines.iter().any(|line| line.structured)
+                && compatibility_body(&lyric_native::export::format(
+                    &candidate.lines,
+                    &candidate.raw,
+                    &Default::default(),
+                )) == compatibility_body(&sidecar.raw)
+        }) {
+            // Keep only matching rich originals; unrelated alternate tags must
+            // not win by rank or donate fields to the selected document.
+            let matching = embedded
+                .into_iter()
+                .filter(|candidate| {
+                    candidate.lines.iter().any(|line| line.structured)
+                        && compatibility_body(&lyric_native::export::format(
+                            &candidate.lines,
+                            &candidate.raw,
+                            &Default::default(),
+                        )) == compatibility_body(&sidecar.raw)
+                })
+                .collect();
+            return (matching, "embedded");
+        }
+    }
+    (sidecars, "sidecar")
+}
+
+fn compatibility_body(raw: &str) -> String {
+    raw.lines()
+        .filter(|line| {
+            let line = line.trim();
+            !line.is_empty()
+                && !["ti", "ar", "al", "by"]
+                    .iter()
+                    .any(|key| line.starts_with(&format!("[{key}:")) && line.ends_with(']'))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Read only after the owner verifies the media, source generation and root.
 pub(super) fn read(path: &Path, root: &Path) -> Value {
     let (embedded, artist) = super::metadata::embedded_lyrics(path);
     let artist = artist.as_deref();
     let sidecars = Sidecars::discover(path, root);
-    let mut options = candidates(&sidecars, root, FORMATS, artist);
-    let source = if options.is_empty() {
-        options = embedded
-            .iter()
-            .filter_map(|raw| Candidate::parse(raw, artist))
-            .collect();
-        "embedded"
-    } else {
-        "sidecar"
-    };
+    let (options, source) = primary_candidates(
+        candidates(&sidecars, root, FORMATS, artist),
+        &embedded,
+        artist,
+    );
     let translations = candidates(&sidecars, root, TRANSLATIONS, artist);
     let romanizations = candidates(&sidecars, root, ROMANIZATIONS, artist);
     select(options, source, translations, romanizations, artist)
@@ -387,16 +439,7 @@ pub(super) fn read_tree_document(
             .filter_map(|s| texts.get(*s).and_then(|raw| Candidate::parse(raw, artist)))
             .collect()
     };
-    let mut options = parse(FORMATS);
-    let source = if options.is_empty() {
-        options = embedded
-            .iter()
-            .filter_map(|raw| Candidate::parse(raw, artist))
-            .collect();
-        "embedded"
-    } else {
-        "sidecar"
-    };
+    let (options, source) = primary_candidates(parse(FORMATS), &embedded, artist);
     select(
         options,
         source,
@@ -418,6 +461,46 @@ fn line_key(line: &Line) -> (i64, String, bool, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_lrc_metadata_does_not_override_rich_embedded_vocals() {
+        let raw = r#"<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div><p begin="1s" end="3s" ttm:agent="v1"><span begin="1s" end="2s">main</span><span ttm:role="x-roman">reading</span></p><p begin="1s" end="4s" ttm:agent="v2">parallel</p></div></body></tt>"#;
+        let lines = lyric_native::parse(raw, None, None, None).unwrap();
+        let generated =
+            lyric_native::export::format(&lines, "[ti:Song]\n[ar:Artists]", &Default::default());
+        let embedded = vec![raw.to_owned()];
+        let (options, source) = primary_candidates(
+            vec![Candidate::parse(&generated, None).unwrap()],
+            &embedded,
+            None,
+        );
+        assert_eq!(source, "embedded");
+        assert_eq!(options[0].lines, lines);
+        for changed in [
+            generated.replace("parallel", "edited"),
+            generated.replace("00:01.000", "00:01.250"),
+        ] {
+            let (_, source) = primary_candidates(
+                vec![Candidate::parse(&changed, None).unwrap()],
+                &embedded,
+                None,
+            );
+            assert_eq!(source, "sidecar");
+        }
+    }
+
+    #[test]
+    fn inferred_lrc_background_cannot_override_matching_literal_ttml() {
+        let raw = r#"<tt><body><div><p begin="1s" end="3s">(literal text)</p></div></body></tt>"#;
+        let lines = lyric_native::parse(raw, None, None, None).unwrap();
+        let generated = lyric_native::export::format(&lines, raw, &Default::default());
+        let sidecar = Candidate::parse(&generated, None).unwrap();
+        assert!(sidecar.lines[0].structured && sidecar.lines[0].is_bg);
+        let (options, source) = primary_candidates(vec![sidecar], &[raw.to_owned()], None);
+        assert_eq!(source, "embedded");
+        assert_eq!(options[0].lines[0].lrc, "(literal text)");
+        assert!(!options[0].lines[0].is_bg);
+    }
     const ORIGINAL: &str = "[1000,2000](1000,800,0)そ(1800,1200,0)ら";
     const ROMAN: &str = "[1000,2000](1000,800,0)so (1800,1200,0)ra";
     const TRANSLATION: &str = "[00:01.00]天空";
