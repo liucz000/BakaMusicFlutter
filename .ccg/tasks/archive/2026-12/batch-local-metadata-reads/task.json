@@ -1,0 +1,12 @@
+{
+  "id": "batch-local-metadata-reads",
+  "title": "Reuse prepared local metadata reads after rejecting batch-query regressions",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "high",
+  "domain": "local-library",
+  "currentPhase": "completed",
+  "nextAction": "Archive completed task; implementation commit d45f693",
+  "createdAt": "2026-12-03T11:42:17.8754864Z",
+  "branch": "main"
+}
