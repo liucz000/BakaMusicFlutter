@@ -8,15 +8,19 @@ headers, including local music, rather than an isolated page exception.
 - No thin black line, thick dark band, solid bottom strip or decorative divider
   at the header/content boundary. Do not conceal it with an opaque surface.
 - Reuse HeaderBackdrop through WallpaperHeaderBlur, WallpaperSmallTopAppBar and
-  WorkspaceTopAppBar. Gradually reduce the backdrop blur radius near the lower
-  edge, retaining actual blur above it and sharp foreground text and buttons.
+  WorkspaceTopAppBar. Use one bounded Gaussian backdrop blur and a continuous
+  feather painted inside its existing private layer. Keep foreground text and
+  buttons outside the filter. Segmented variable-radius filters are retired.
 - Keep the transition soft without visible horizontal steps or a rasterized
-  appearance. Adapt edge sampling to physical pixel density and ease the final
-  sharpening; a coarse fixed strip count is not an acceptable visual result.
-- Disjoint blur strips share their original backdrop input. A hard full-radius
-  blur clip can sample dark controls below the header and produce the band.
-  An extra ShaderMask/Opacity saveLayer can accidentally remove the real blur;
-  eliminating the line by losing blur does not satisfy this preference.
+  appearance. Screen density and header height must not multiply filter passes.
+- Keep the feathered filter ungrouped even under BackdropGroup: shared filter
+  optimizations can remove the private layer required by the inner dstIn mask.
+  Mask the complete clip with drawPaint to avoid fractional-pixel edge fringes,
+  then paint normal tint. Use an eased fade to suppress lower-content bleed on
+  raster backends that ignore Gaussian bounds; cap feathered sigma to one third
+  of header height. An ancestor ShaderMask/Opacity
+  saveLayer can remove the real blur; eliminating the line by losing blur does
+  not satisfy this preference.
 - Preserve normal no-wallpaper tint, opaque high-contrast fallback, zero blur,
   existing scroll and navigation ownership, retained state and hit targets.
 - Check actual edge pixels plus retained blur in light/dark themes, fractional

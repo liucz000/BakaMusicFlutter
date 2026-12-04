@@ -10,7 +10,45 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  for (final density in [1.0, 1.25, 3.0]) {
+  testWidgets('header blur has a constant single-filter rendering budget', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    for (final density in [1.0, 1.25, 2.75, 4.0]) {
+      tester.view.devicePixelRatio = density;
+      for (final height in [24.0, 100.0, 240.0]) {
+        for (final sigma in [10.8, 67.5]) {
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: Center(
+                child: SizedBox(
+                  width: 200,
+                  height: height,
+                  child: BackdropGroup(child: HeaderBackdrop(sigma: sigma)),
+                ),
+              ),
+            ),
+          );
+          expect(
+            tester.layers.whereType<BackdropFilterLayer>(),
+            hasLength(1),
+            reason: 'DPR=$density height=$height sigma=$sigma',
+          );
+          expect(tester.layers.whereType<ShaderMaskLayer>(), isEmpty);
+          expect(tester.layers.whereType<OpacityLayer>(), isEmpty);
+          expect(
+            tester.layers.whereType<BackdropFilterLayer>().single.backdropKey,
+            isNull,
+            reason: 'feather must own its layer even inside a backdrop group',
+          );
+        }
+      }
+    }
+    await tester.pumpWidget(const HeaderBackdrop(sigma: 0));
+    expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
+  });
+  for (final density in [1.0, 1.25, 2.75, 3.0]) {
     testWidgets(
       'patterned backdrop has no coarse horizontal blur steps DPR=$density',
       (tester) async {
@@ -65,14 +103,12 @@ void main() {
             y < (100 * density).floor();
             y++
           ) {
-            final previous = bytes.getUint8(
-              ((y - 1) * image.width + (98 * density).round()) * 4,
-            );
-            final current = bytes.getUint8(
-              (y * image.width + (98 * density).round()) * 4,
-            );
-            final step = (current - previous).abs();
-            if (step > largestStep) largestStep = step;
+            for (var x = (85 * density).ceil(); x < (125 * density); x++) {
+              final previous = bytes.getUint8(((y - 1) * image.width + x) * 4);
+              final current = bytes.getUint8((y * image.width + x) * 4);
+              final step = (current - previous).abs();
+              if (step > largestStep) largestStep = step;
+            }
           }
           image.dispose();
           expect(
@@ -176,6 +212,83 @@ void main() {
       }
     },
   );
+  testWidgets('adjacent dark content cannot leave a feather-edge band', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    const capture = ValueKey('adjacent-content');
+    for (final density in [1.0, 1.25, 2.75, 3.0]) {
+      tester.view.devicePixelRatio = density;
+      for (final tint in [Colors.transparent, const Color(0x40808080)]) {
+        for (final (height, sigma) in [
+          (24.0, 10.8),
+          (24.0, 67.5),
+          (100.0, 10.8),
+          (100.0, 67.5),
+        ]) {
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: Center(
+                child: RepaintBoundary(
+                  key: capture,
+                  child: SizedBox(
+                    width: 200,
+                    height: 200,
+                    child: Stack(
+                      children: [
+                        const Positioned.fill(
+                          child: ColoredBox(color: Colors.white),
+                        ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: height,
+                          bottom: 0,
+                          child: const ColoredBox(color: Colors.black),
+                        ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: 0,
+                          height: height,
+                          child: HeaderBackdrop(sigma: sigma, tint: tint),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          final render = tester.renderObject<RenderRepaintBoundary>(
+            find.byKey(capture),
+          );
+          await tester.runAsync(() async {
+            final image = await render.toImage(pixelRatio: density);
+            try {
+              final bytes = (await image.toByteData(
+                format: ui.ImageByteFormat.rawRgba,
+              ))!;
+              final expected = Color.alphaBlend(tint, Colors.white).r * 255;
+              // Stay inside the clip; a fractional edge pixel legitimately
+              // includes black content outside the header.
+              for (var y = 0; y < (height * density).floor(); y++) {
+                expect(
+                  bytes.getUint8((y * image.width + image.width ~/ 2) * 4),
+                  closeTo(expected, 2),
+                  reason: 'DPR=$density y=$y tint=$tint h=$height sigma=$sigma',
+                );
+              }
+            } finally {
+              image.dispose();
+            }
+          });
+        }
+      }
+    }
+  });
   for (final dark in [false, true]) {
     for (final small in [false, true]) {
       for (final alpha in [1.0, .5]) {

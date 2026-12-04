@@ -641,17 +641,23 @@ this consistently to shared small and collapsing headers across pages, including
 local music. Do not conceal the boundary with another opaque surface or remove
 the actual blur to make the seam disappear.
 
-Use HeaderBackdrop for shared wallpaper top bars. Taper only the backdrop blur
-radius at its lower edge; keep text and controls outside the backdrop. A tightly
-clipped full-radius blur can sample dark controls immediately below the header
-and turn the boundary into a dark band. Group disjoint blur strips so they read
-the same original scene. Keep the taper visually soft: use density-aware fine
-sampling with bounded work and eased sharpening, not coarse fixed-height strips.
+Use HeaderBackdrop for shared wallpaper top bars. Apply one bounded Gaussian
+backdrop blur, then continuously feather its result inside the existing private
+backdrop layer before painting normal tint. Keep text and controls outside the
+filter. Do not restore segmented variable-radius filters or scale expensive
+filter passes with screen density/header height.
+
+Keep the feathered filter ungrouped, including under an enclosing BackdropGroup:
+shared-filter optimizations can skip the private layer required by the dstIn
+mask. Cover the complete clip with drawPaint; an antialiased mask rectangle can
+leave unmasked fractional-pixel fringes. Use eased continuous fading to suppress
+dark lower-content bleed on raster backends that ignore Gaussian bounds.
+Cap the feathered radius at one third of the header height so short headers
+do not retain an oversized kernel on those backends.
+Do not wrap a live backdrop in ShaderMask/Opacity: an extra saveLayer before
+capture can lose its source. Preserve opaque high-contrast surfaces and ordinary
+no-wallpaper tint. Zero blur must bypass filtering and feathering.
 Test patterned wallpaper for adjacent-row jumps as well as a flat edge color.
-Do not wrap a live backdrop in ShaderMask/Opacity:
-the intermediate saveLayer can lose its source, silently disabling the blur.
-Preserve opaque high-contrast surfaces and ordinary no-wallpaper tint. Zero blur
-must bypass the blur strips.
 Regress actual edge pixels over a bright wallpaper with dark content just below,
 including fractional DPR, expanded/intermediate/collapsed heights and route
 opacity. Widget border/shadow assertions alone cannot establish a seamless edge.

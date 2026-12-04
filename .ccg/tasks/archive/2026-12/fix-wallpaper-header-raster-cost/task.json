@@ -1,0 +1,12 @@
+{
+  "id": "fix-wallpaper-header-raster-cost",
+  "title": "Replace segmented wallpaper header blur to fix raster regression",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived with the atomic wallpaper header redesign commit",
+  "createdAt": "2026-12-04T05:15:06.1154805Z",
+  "branch": "main"
+}

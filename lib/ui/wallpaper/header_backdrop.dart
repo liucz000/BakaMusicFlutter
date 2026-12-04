@@ -3,8 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
-/// Tapers the blur radius before its lower boundary without fading foreground
-/// controls or introducing a saveLayer between the backdrop and its source.
+/// Blurs the header's own backdrop once, continuously revealing the original
+/// scene at its lower edge. Foreground controls stay outside this widget.
 class HeaderBackdrop extends StatelessWidget {
   const HeaderBackdrop({
     super.key,
@@ -17,71 +17,81 @@ class HeaderBackdrop extends StatelessWidget {
   final Color tint;
   final bool feather;
 
-  Widget _filter(double radius, {bool grouped = false}) {
-    if (radius <= 0) return ColoredBox(color: tint);
-    final filter = ui.ImageFilter.blur(
-      sigmaX: radius,
-      sigmaY: radius,
-      tileMode: TileMode.clamp,
+  @override
+  Widget build(BuildContext context) {
+    if (!feather || sigma <= 0) return _blur(sigma);
+    return LayoutBuilder(
+      // Short headers must not retain a kernel larger than their feather area,
+      // including on raster backends that ignore bounded Gaussian sampling.
+      builder: (context, constraints) =>
+          _blur(math.min(sigma, constraints.maxHeight / 3)),
     );
+  }
+
+  Widget _blur(double radius) {
+    final surface = ColoredBox(color: tint);
+    if (radius <= 0) return surface;
     return ClipRect(
-      child: grouped
-          ? BackdropFilter.grouped(
-              filter: filter,
-              child: ColoredBox(color: tint),
-            )
-          : BackdropFilter(
-              filter: filter,
-              child: ColoredBox(color: tint),
-            ),
+      child: BackdropFilter(
+        // Bound kernel sampling on supported renderers. The feather also
+        // suppresses edge bleed on renderers that ignore Gaussian bounds.
+        // Keep this ungrouped: its mask requires a private backdrop layer.
+        filterConfig: ImageFilterConfig.blur(
+          sigmaX: radius,
+          sigmaY: radius,
+          tileMode: TileMode.clamp,
+          bounded: feather,
+        ),
+        child: feather
+            ? CustomPaint(painter: _BackdropFeather(radius * 3), child: surface)
+            : surface,
+      ),
+    );
+  }
+}
+
+class _BackdropFeather extends CustomPainter {
+  const _BackdropFeather(this.extent);
+
+  final double extent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final tail = math.min(size.height, extent);
+    // This paints INSIDE BackdropFilter's existing backdrop layer. An ancestor
+    // ShaderMask/Opacity would introduce an empty layer before capture and lose
+    // the source. dstIn fades only the filtered result; srcOver then reveals the
+    // original scene beneath it. The child paints the normal tint afterwards.
+    // Cover the complete clip, including partially covered physical edge pixels.
+    // An antialiased drawRect can leave a fringe of unmasked blur at fractional
+    // DPR even though the gradient itself has already reached zero there.
+    canvas.drawPaint(
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..shader = ui.Gradient.linear(
+          Offset(0, size.height - tail),
+          Offset(0, size.height),
+          // A quartic fade suppresses the kernel's distant lower-edge samples
+          // even on raster backends that do not honor bounded blur. These are
+          // interpolation stops in ONE gradient, never separate filter passes.
+          const [
+            Color(0xffffffff),
+            Color(0x95ffffff),
+            Color(0x51ffffff),
+            Color(0x27ffffff),
+            Color(0x10ffffff),
+            Color(0x05ffffff),
+            Color(0x01ffffff),
+            Color(0x00ffffff),
+            Color(0x00ffffff),
+          ],
+          const [0, .125, .25, .375, .5, .625, .75, .875, 1],
+        ),
     );
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (!feather || sigma <= 0) return _filter(sigma);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final height = constraints.maxHeight;
-        final tail = math.min(height, sigma * 3);
-        // Coarse fixed-height strips expose horizontal changes in sharpness on
-        // textured wallpaper. Sample at physical-pixel scale, with a fixed cap
-        // on filter work for high-density displays and unusually large radii.
-        final density = MediaQuery.devicePixelRatioOf(context);
-        final steps = (tail * density).ceil().clamp(1, 64);
-        final band = tail / steps;
-        // All strips read the same original scene. Without a shared backdrop
-        // key later strips can sample the earlier blur and darken the boundary.
-        return BackdropGroup(
-          child: Stack(
-            children: [
-              if (height > tail)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  height: height - tail,
-                  child: _filter(sigma, grouped: true),
-                ),
-              for (var i = 0; i < steps; i++)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: height - tail + i * band,
-                  height: band,
-                  // A Gaussian needs about 3 sigma of input. Bound that reach
-                  // by the remaining header height, excluding controls below.
-                  // Ease the final sharpening instead of ending with a large
-                  // linear jump from blurred wallpaper to the original image.
-                  child: _filter(
-                    tail / 3 * math.pow((steps - i - 1) / steps, 1.25),
-                    grouped: true,
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
-    );
-  }
+  bool shouldRepaint(_BackdropFeather oldDelegate) =>
+      extent != oldDelegate.extent;
 }
