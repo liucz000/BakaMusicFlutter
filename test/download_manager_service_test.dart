@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/download/download_service.dart';
 import 'package:baka_music/download/ios_download_storage.dart';
+import 'package:baka_music/download/native_download_coordinator.dart';
 import 'package:baka_music/download/workspace_download_session.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/quality_resolver.dart';
@@ -99,6 +100,202 @@ Future<void> _until(bool Function() ready) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final video in [false, true]) {
+    test(
+      'delete ${video ? 'video' : 'audio'} uses the latest finalized path',
+      () async {
+        final files = await Directory.systemTemp.createTemp(
+          'baka-delete-files-',
+        );
+        addTearDown(() => files.delete(recursive: true));
+        final requested = await File('${files.path}/requested.mp3')
+            .writeAsString('unrelated original');
+        final output = await File(
+          '${files.path}/final (1).${video ? 'mp4' : 'flac'}',
+        ).writeAsString('final download');
+        final lyric = await File('${files.path}/final (1).lrc')
+            .writeAsString('lyrics');
+        final unrelated = await File('${files.path}/final (1).json')
+            .writeAsString('user metadata');
+        final f = await _Fixture.open({
+          'download.tasks.v1': jsonEncode([
+            DownloadTask(
+              id: 'delete-final',
+              track: Track(
+                providerId: 'fixture.manager',
+                id: 'delete-final',
+                title: 'Song',
+              ),
+              url: '',
+              quality: 'master',
+              filePath: requested.path,
+              isVideo: video,
+              state: DownloadTaskState.queued,
+              receivedBytes: 0,
+              totalBytes: 0,
+            ).toJson(),
+          ]),
+        });
+        final stale = f.service.tasksNotifier.value.single;
+        final ledger = NativeDownloadCoordinator(
+          '${f.storage.coordinatorDirectory}/download-v2.sqlite',
+        );
+        final claimed = (await ledger.send('next'))['job'] as Map;
+        await ledger.send('event', {
+          'taskId': claimed['taskId'],
+          'generation': claimed['generation'],
+          'operationSeq': claimed['operationSeq'],
+          'eventId': 'processing-path',
+          'phase': 'postprocessing',
+          'patch': {'filePath': output.path, 'transferComplete': true},
+        });
+        await ledger.send('event', {
+          'taskId': claimed['taskId'],
+          'generation': claimed['generation'],
+          'operationSeq': claimed['operationSeq'],
+          'eventId': 'finalized-path',
+          'phase': 'completed',
+          'patch': {'filePath': output.path, 'transferComplete': true},
+        });
+        // The service still holds the pre-finalization path, as when a native
+        // checkpoint wins just before the user's remove command.
+        expect(stale.filePath, requested.path);
+        await f.service.remove(stale.id, deleteFiles: true);
+        expect(await output.exists(), isFalse);
+        expect(await requested.readAsString(), 'unrelated original');
+        expect(await lyric.exists(), video);
+        expect(await unrelated.readAsString(), 'user metadata');
+        expect(f.service.tasksNotifier.value, isEmpty);
+        await f.reopen();
+        expect(f.service.tasksNotifier.value, isEmpty);
+      },
+    );
+  }
+
+  test('record-only removal preserves finalized audio and lyrics', () async {
+    final files = await Directory.systemTemp.createTemp('baka-keep-files-');
+    addTearDown(() => files.delete(recursive: true));
+    final audio = await File('${files.path}/song.flac').writeAsString('audio');
+    final lyric = await File('${files.path}/song.lrc').writeAsString('lyrics');
+    final f = await _Fixture.open({
+      'download.tasks.v1': jsonEncode([
+        DownloadTask(
+          id: 'keep-files',
+          track: Track(
+            providerId: 'fixture.manager',
+            id: 'keep-files',
+            title: 'Song',
+          ),
+          url: '',
+          quality: 'master',
+          filePath: audio.path,
+          state: DownloadTaskState.completed,
+          receivedBytes: 5,
+          totalBytes: 5,
+        ).toJson(),
+      ]),
+    });
+    await f.service.remove(f.service.tasksNotifier.value.single.id);
+    expect(await audio.readAsString(), 'audio');
+    expect(await lyric.readAsString(), 'lyrics');
+    expect(f.service.tasksNotifier.value, isEmpty);
+    await f.reopen();
+    expect(f.service.tasksNotifier.value, isEmpty);
+  });
+
+  test('deleting an unstarted job preserves an occupied destination', () async {
+    final files = await Directory.systemTemp.createTemp(
+      'baka-unstarted-delete-',
+    );
+    addTearDown(() => files.delete(recursive: true));
+    final audio = await File('${files.path}/song.mp3')
+        .writeAsString('original');
+    final lyric = await File('${files.path}/song.lrc')
+        .writeAsString('original lyrics');
+    final f = await _Fixture.open({
+      'download.tasks.v1': jsonEncode([
+        DownloadTask(
+          id: 'unstarted',
+          track: Track(
+            providerId: 'fixture.manager',
+            id: 'unstarted',
+            title: 'Song',
+          ),
+          url: '',
+          quality: 'master',
+          filePath: audio.path,
+          state: DownloadTaskState.queued,
+          receivedBytes: 0,
+          totalBytes: 0,
+        ).toJson(),
+      ]),
+    });
+    await f.service.remove(
+      f.service.tasksNotifier.value.single.id,
+      deleteFiles: true,
+    );
+    expect(await audio.readAsString(), 'original');
+    expect(await lyric.readAsString(), 'original lyrics');
+    expect(f.service.tasksNotifier.value, isEmpty);
+  });
+
+  for (final deleteFiles in [false, true]) {
+    test(
+      'remove deleteFiles=$deleteFiles preserves files or retains deletion failure',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'baka-delete-failure-',
+        );
+        addTearDown(() => directory.delete(recursive: true));
+        // A directory masquerading as a media file deterministically refuses a
+        // file deletion on all hosts; exists() incorrectly treats it as absent.
+        final blocked = await Directory('${directory.path}/song.mp3').create();
+        final contents = await File('${blocked.path}/keep')
+            .writeAsString('original');
+        final f = await _Fixture.open({
+          'download.tasks.v1': jsonEncode([
+            DownloadTask(
+              id: 'blocked-delete',
+              track: Track(
+                providerId: 'fixture.manager',
+                id: 'blocked-delete',
+                title: 'Song',
+              ),
+              url: '',
+              quality: 'master',
+              filePath: blocked.path,
+              state: DownloadTaskState.completed,
+              receivedBytes: 1,
+              totalBytes: 1,
+            ).toJson(),
+          ]),
+        });
+        final id = f.service.tasksNotifier.value.single.id;
+        if (deleteFiles) {
+          await expectLater(
+            f.service.remove(id, deleteFiles: true),
+            throwsA(isA<FileSystemException>()),
+          );
+          expect(f.service.tasksNotifier.value.single.id, id);
+        } else {
+          await f.service.remove(id);
+          expect(f.service.tasksNotifier.value, isEmpty);
+        }
+        expect(await contents.readAsString(), 'original');
+        await f.reopen();
+        expect(f.service.tasksNotifier.value.length, deleteFiles ? 1 : 0);
+        if (deleteFiles) {
+          await contents.delete();
+          await blocked.delete();
+          await File(blocked.path).writeAsString('now removable');
+          await f.service.remove(id, deleteFiles: true);
+          expect(await File(blocked.path).exists(), isFalse);
+          expect(f.service.tasksNotifier.value, isEmpty);
+        }
+      },
+    );
+  }
+
   test(
     'concurrency restores safe defaults and persists every supported limit',
     () async {
@@ -448,5 +645,27 @@ void main() {
       ),
     );
     expect(finished.length, 6);
+    await service.enqueue(
+      Track(
+        providerId: 'fixture.manager',
+        id: 'active-delete',
+        title: 'Delete active',
+      ),
+    );
+    await _until(() => held.containsKey('active-delete'));
+    final deleting = service.tasksNotifier.value.singleWhere(
+      (task) => task.track.id == 'active-delete',
+    );
+    // The server still holds its response: deletion must abort and drain the
+    // real writer rather than wait for a successful download to finish.
+    await service
+        .remove(deleting.id, deleteFiles: true)
+        .timeout(const Duration(seconds: 10));
+    expect(
+      service.tasksNotifier.value.any((task) => task.id == deleting.id),
+      isFalse,
+    );
+    expect(await File(deleting.filePath).exists(), isFalse);
+    held['active-delete']!.complete();
   }, timeout: const Timeout(Duration(seconds: 60)));
 }

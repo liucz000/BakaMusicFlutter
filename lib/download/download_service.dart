@@ -498,6 +498,7 @@ class DownloadService {
   Future<void>? _suspending;
   bool _workspaceStopFailed = false;
   final _runs = <String, Future<void>>{};
+  final _removing = <String>{};
 
   Future<void> activateWorkspace(WorkspaceDownloadSession session) async {
     if (_workspaceStopFailed) await suspendWorkspace();
@@ -999,6 +1000,7 @@ class DownloadService {
   }
 
   Future<bool> _retry(String taskId, {String? quality}) async {
+    if (_removing.contains(taskId)) return false;
     if (_workspaceSuspended || (_workspaceManaged && !_workspace!.active)) {
       return false;
     }
@@ -1008,7 +1010,8 @@ class DownloadService {
     await _runs[taskId];
     await _reloadNative();
     final current = _tasks[taskId];
-    if (current == null ||
+    if (_removing.contains(taskId) ||
+        current == null ||
         !current.canRetry ||
         current.generation != task.generation) {
       return false;
@@ -1217,23 +1220,65 @@ class DownloadService {
   Future<void> remove(String taskId, {bool deleteFiles = false}) async {
     final task = _tasks[taskId];
     if (task == null) return;
-    await cancel(taskId, deletePartial: deleteFiles);
-    if (deleteFiles && task.filePath.isNotEmpty) {
-      final audio = File(task.filePath);
-      if (await audio.exists()) await audio.delete();
-      final lyric = File('${p.withoutExtension(task.filePath)}.lrc');
-      if (await lyric.exists()) await lyric.delete();
+    if (!_removing.add(taskId)) {
+      throw StateError('download_removal_in_progress');
     }
-    await _reloadNative();
-    final removing = _tasks[taskId];
-    if (removing != null)
+    try {
+      // Keep completed ownership durable if deletion fails, including legacy
+      // records without a transferComplete checkpoint, so a later retry can
+      // still delete the same published file.
+      if (task.state == DownloadTaskState.completed) {
+        await _runs[taskId];
+        if (deleteFiles) await _control('discardPartials', taskId);
+      } else {
+        await cancel(taskId, deletePartial: deleteFiles);
+      }
+      // Cancellation waits for the writer. Its final checkpoint may have
+      // corrected an extension, allocated a unique name or converted the file.
+      await _reloadNative();
+      final removing = _tasks[taskId];
+      if (removing == null) return;
+      if (deleteFiles &&
+          removing.filePath.isNotEmpty &&
+          (removing.transferComplete ||
+              task.state == DownloadTaskState.completed)) {
+        await DownloadDirectory.requestAccess();
+        await _deleteDownloadFile(removing.filePath);
+        if (!removing.isVideo) {
+          await _deleteDownloadFile(
+            '${p.withoutExtension(removing.filePath)}.lrc',
+          );
+        }
+      }
       await _ledger.send('remove', {
         'taskId': taskId,
         'expectedRevision': removing.revision,
       });
-    _tasks.remove(taskId);
-    _taskOrder.remove(taskId);
-    _notify();
+      _tasks.remove(taskId);
+      _nativeJobs.remove(taskId);
+      _taskOrder.remove(taskId);
+      _notify();
+    } finally {
+      _removing.remove(taskId);
+    }
+  }
+
+  Future<void> _deleteDownloadFile(String path) async {
+    if (!p.isAbsolute(path)) {
+      throw FileSystemException('download_path_unavailable', path);
+    }
+    try {
+      // exists() also returns false for inaccessible files and directories.
+      // Only a genuine missing path counts as an already completed deletion.
+      await File(path).delete();
+    } on FileSystemException catch (error) {
+      final code = error.osError?.errorCode;
+      if (code != 2 && !(Platform.isWindows && code == 3)) rethrow;
+      if (await FileSystemEntity.type(path, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        rethrow;
+      }
+    }
   }
 
   Future<void> clearFinished() async {
@@ -1257,7 +1302,8 @@ class DownloadService {
       await _runs[task.id];
       await _reloadNative();
       final current = _tasks[task.id];
-      if (current == null ||
+      if (_removing.contains(task.id) ||
+          current == null ||
           current.state != task.state ||
           current.generation != task.generation) {
         continue;
