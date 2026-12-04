@@ -216,7 +216,8 @@ impl Timeline {
         let mut previous = 0u128;
         // Round cumulative presentation boundaries, not each duration, so many
         // movie ticks do not accumulate sample drift. Only final coded EOF can
-        // absorb the unavoidable half-movie-tick rounding discrepancy.
+        // absorb a movie tick: real muxers ceil the segment duration to the
+        // movie clock (rather than rounding it to the nearest tick).
         for (index, &(duration, media_ticks)) in self.edits.iter().enumerate() {
             // media_time belongs to the track clock, independently of the movie
             // clock and decoded sample rate. Quantize its position to the nearest
@@ -245,7 +246,7 @@ impl Timeline {
                     frames = available;
                 }
                 if frames > available {
-                    let tolerance = u64::from(rate).div_ceil(u64::from(self.movie_scale) * 2);
+                    let tolerance = u64::from(rate).div_ceil(u64::from(self.movie_scale));
                     if index + 1 != self.edits.len() || frames - available > tolerance {
                         return Err("AV3A MP4 edit exceeds coded samples".into());
                     }
@@ -379,6 +380,24 @@ mod tests {
             edits: vec![(189452, Some(0))],
         };
         assert_eq!(real.segments(44100, 8354816).unwrap()[0].frames, 8354816);
+        let supplied = Timeline {
+            movie_scale: 1000,
+            media_scale: 44100,
+            edits: vec![(250103, Some(0))],
+        };
+        assert_eq!(
+            supplied.segments(44100, 11029504).unwrap()[0].frames,
+            11029504
+        );
+        let mut boundary = Timeline {
+            movie_scale: 1000,
+            media_scale: 44100,
+            edits: vec![(10, Some(0))],
+        };
+        assert_eq!(boundary.segments(44100, 396).unwrap()[0].frames, 396);
+        assert!(boundary.segments(44100, 395).is_err());
+        boundary.edits.push((1, None));
+        assert!(boundary.segments(44100, 396).is_err());
         let timeline = Timeline {
             movie_scale: 1000,
             media_scale: 44100,

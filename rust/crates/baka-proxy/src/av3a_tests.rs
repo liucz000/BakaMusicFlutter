@@ -86,7 +86,7 @@ async fn accepted_real_corpus_admits_edited_fragmented_and_hybrid_av3a() {
 
 // Deterministic legal 7.1.4 bed: disabled metadata/TNS/coupling and zero entropy.
 // The production embedded model and codebook decode it; no external fixture path.
-fn packet() -> Vec<u8> {
+pub(super) fn packet() -> Vec<u8> {
     fn put(bytes: &mut Vec<u8>, bits: &mut usize, value: u32, width: u8) {
         for bit in (0..width).rev() {
             if bits.is_multiple_of(8) {
@@ -814,11 +814,18 @@ async fn ios_remote_known_and_opaque_discovery_pin_headers_and_representation() 
                 .get(url)
                 .header("range", "bytes=80-100")
                 .send()
-                .await
-                .unwrap();
-            assert!(
-                response.status() == StatusCode::BAD_GATEWAY || response.bytes().await.is_err()
-            );
+                .await;
+            match response {
+                Ok(response) => assert!(
+                    response.status() == StatusCode::BAD_GATEWAY || response.bytes().await.is_err()
+                ),
+                // The body can fail before Hyper writes response headers. That
+                // closes HTTP/1 rather than exposing a successful changed source.
+                Err(error) => assert!(
+                    error.is_request() && !error.is_timeout() && !error.is_connect(),
+                    "{error}"
+                ),
+            }
             changed.store(false, Ordering::SeqCst);
         }
         server.abort();

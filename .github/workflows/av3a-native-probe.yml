@@ -1,0 +1,58 @@
+name: AV3A native request probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/build/av3a-probe-cargo
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - name: Set up pinned Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          pin=$(python3 -c 'import pathlib,tomllib; print(tomllib.loads(pathlib.Path("rust/rust-toolchain.toml").read_text())["toolchain"]["channel"])')
+          rustup toolchain install "$pin" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$pin" >> "$GITHUB_ENV"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            build/av3a-probe-cargo
+          key: av3a-native-probe-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: av3a-native-probe-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock') }}-
+      - name: Compile synthetic AVPlayer observer
+        shell: bash
+        run: |
+          mkdir -p build/av3a-probe
+          xcrun swiftc scripts/av3a_avplayer_probe.swift -o build/av3a-probe/player
+      - name: Measure synthetic native requests
+        shell: bash
+        env:
+          BAKA_AV3A_NATIVE_PROBE: ${{ github.workspace }}/build/av3a-probe/player
+        run: |
+          set -euo pipefail
+          cargo test --manifest-path rust/Cargo.toml --locked --release -p baka-proxy --lib darwin_probe::synthetic_avplayer_range_trace -- --ignored --nocapture 2>&1 | tee build/av3a-probe/trace.txt
+      - name: Upload sanitized trace
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: av3a-native-request-trace
+          path: build/av3a-probe/trace.txt
+          retention-days: 7

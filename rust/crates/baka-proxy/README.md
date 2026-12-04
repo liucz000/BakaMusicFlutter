@@ -22,7 +22,7 @@ no device-side download is required. Supported channel beds retain their speaker
 layout. Rate-1 MP4 edit lists apply start/end trimming, empty presentation gaps
 and repeated media segments to the virtual WAV timeline. Movie/media timestamps
 are converted independently to PCM frames; final movie-clock rounding is bounded
-by half a tick. Unsupported rates, malformed edits and nonzero fragmented decode
+by one movie tick. Unsupported rates, malformed edits and nonzero fragmented decode
 origins are rejected. Object/HOA rendering is not implemented.
 Unknown-length live sources remain outside the AV3A adapter. Each seek reconstructs
 decoder history from the beginning, so distant seeks cost more work. iOS admission

@@ -6,6 +6,8 @@ use baka_av3a_core::{FrameHeader, Profile};
 use std::io::{self, Read, Seek, SeekFrom};
 use tokio::sync::mpsc;
 
+#[path = "av3a/diagnostics.rs"]
+mod diagnostics;
 #[path = "av3a/timeline.rs"]
 mod timeline;
 use timeline::{Segment, Timeline};
@@ -461,24 +463,29 @@ pub(super) async fn stream(
     start: u64,
     end: u64,
 ) -> Result<Body> {
+    let mut diagnostic = diagnostics::Request::new(start, end, layout.total, layout.order.len());
     if start > end || end >= layout.total {
+        diagnostic.error();
         return Err("Invalid AV3A PCM range".into());
     }
     if end < layout.header.len() as u64 {
-        return Ok(Body::from(
-            layout.header[start as usize..=end as usize].to_vec(),
-        ));
+        let bytes = Bytes::copy_from_slice(&layout.header[start as usize..=end as usize]);
+        return Ok(diagnostic.body(futures_util::stream::once(async move { Ok(bytes) })));
     }
-    let scope = layout
-        .ticket
-        .acquire()
-        .map_err(|_| "AV3A original directory unavailable")?;
+    let scope = layout.ticket.acquire().map_err(|_| {
+        diagnostic.error();
+        "AV3A original directory unavailable"
+    })?;
     let permit = shared
         .flac_workers
         .clone()
         .try_acquire_owned()
-        .map_err(|_| "PCM workers busy")?;
+        .map_err(|_| {
+            diagnostic.error();
+            "PCM workers busy"
+        })?;
     let (sender, mut receiver) = mpsc::channel::<Chunk>(2);
+    let packets = diagnostic.packets();
     let runtime = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
@@ -498,7 +505,14 @@ pub(super) async fn stream(
                             if reader.metadata()?.len() != layout.original_total {
                                 return Err(io::Error::other("AV3A original changed length"));
                             }
-                            decode(&mut reader, &layout, start, end, &sender)
+                            decode_with_progress(
+                                &mut reader,
+                                &layout,
+                                start,
+                                end,
+                                &sender,
+                                &packets,
+                            )
                         },
                     )
                 })
@@ -511,25 +525,43 @@ pub(super) async fn stream(
                 layout.original_total,
             );
             reader.pin_etag(layout.etag.clone());
-            decode(&mut reader, &layout, start, end, &sender)
+            decode_with_progress(&mut reader, &layout, start, end, &sender, &packets)
         };
         if let Err(error) = result {
             let _ = sender.blocking_send(Err(error));
         }
     });
-    Ok(Body::from_stream(
-        async_stream::stream! {while let Some(chunk) = receiver.recv().await {yield chunk;}},
-    ))
+    Ok(diagnostic
+        .body(async_stream::stream! {while let Some(chunk) = receiver.recv().await {yield chunk;}}))
 }
 
 trait ReadSeek: Read + Seek {}
 impl<T: Read + Seek> ReadSeek for T {}
+#[cfg(test)]
 fn decode(
     reader: &mut dyn ReadSeek,
     layout: &Layout,
     start: u64,
     end: u64,
     sender: &mpsc::Sender<Chunk>,
+) -> io::Result<()> {
+    decode_with_progress(
+        reader,
+        layout,
+        start,
+        end,
+        sender,
+        &std::sync::atomic::AtomicU64::new(0),
+    )
+}
+
+fn decode_with_progress(
+    reader: &mut dyn ReadSeek,
+    layout: &Layout,
+    start: u64,
+    end: u64,
+    sender: &mpsc::Sender<Chunk>,
+    packets: &std::sync::atomic::AtomicU64,
 ) -> io::Result<()> {
     let send = |bytes: Vec<u8>| {
         sender
@@ -567,7 +599,7 @@ fn decode(
             let source_end = source_start
                 .checked_add(last - first)
                 .ok_or_else(|| io::Error::other("AV3A media end overflow"))?;
-            decode_media(reader, layout, source_start, source_end, sender)?;
+            decode_media(reader, layout, source_start, source_end, sender, packets)?;
         } else {
             let mut position = first;
             while position < last {
@@ -592,6 +624,7 @@ fn decode_media(
     start: u64,
     end: u64,
     sender: &mpsc::Sender<Chunk>,
+    packets: &std::sync::atomic::AtomicU64,
 ) -> io::Result<()> {
     let mut decoder = PcmDecoder::new(&layout.assets);
     let mut pcm = vec![0; MAX_PCM];
@@ -616,6 +649,7 @@ fn decode_media(
         let count = decoder
             .decode(&packet, &mut pcm, false)
             .map_err(io::Error::other)?;
+        packets.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if decoder.rate != layout.rate || decoder.channels != layout.order.len() {
             return Err(io::Error::other("AV3A PCM layout changed"));
         }
@@ -640,3 +674,7 @@ fn decode_media(
 #[cfg(test)]
 #[path = "av3a_tests.rs"]
 mod tests;
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "av3a_darwin_probe.rs"]
+mod darwin_probe;
