@@ -1,0 +1,13 @@
+{
+  "id": "coalesce-local-track-refresh",
+  "title": "Coalesce repeated local track refreshes after a song mutation",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "performance",
+  "currentPhase": "completed",
+  "nextAction": "Archived after focused refresh-count and regression validation",
+  "createdAt": "2026-12-04T05:52:02.0318619Z",
+  "branch": "main",
+  "completedAt": "2026-12-04T06:10:32.9733894Z"
+}

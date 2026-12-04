@@ -649,7 +649,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       if (sourceChanged) {
         _load(reset: true);
       } else {
-        _reload();
+        _scheduleReload();
       }
     }
   }
@@ -675,6 +675,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   @override
   void dispose() {
     LocalLibraryService.favoritesRevision.removeListener(_favoritesChanged);
+    _cancelScheduledReload();
     _request++;
     _searchTimer?.cancel();
     _search.dispose();
@@ -708,7 +709,35 @@ class _LocalTrackListState extends State<LocalTrackList> {
   void _favoritesChanged() {
     if (_selecting) return;
     if (_searchTimer?.isActive ?? false) return;
-    _load(preserveScroll: true);
+    _scheduleReload();
+  }
+
+  Completer<void>? _scheduledReload;
+
+  Future<void> _scheduleReload() {
+    final pending = _scheduledReload;
+    if (pending != null) return pending.future;
+    final completion = Completer<void>();
+    _scheduledReload = completion;
+    // Fence old results immediately; admit one read after notification-driven
+    // parent builds and menu completion have joined this frame's refresh.
+    final request = ++_request;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (identical(_scheduledReload, completion)) _scheduledReload = null;
+      if (mounted && request == _request) {
+        completion.complete(_reload());
+      } else {
+        completion.complete();
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+    return completion.future;
+  }
+
+  void _cancelScheduledReload() {
+    final pending = _scheduledReload;
+    _scheduledReload = null;
+    if (pending != null && !pending.isCompleted) pending.complete();
   }
 
   Future<void> _load({
@@ -717,6 +746,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
     bool preserveScroll = false,
     bool retainResults = false,
   }) async {
+    // Explicit search, source changes and manual refresh supersede a queued
+    // refresh. Later mutations must be able to schedule a new one.
+    _cancelScheduledReload();
     final request = ++_request;
     _fetching = true;
     if (query != null) _query = query.trim();
@@ -1626,7 +1658,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
           }
         },
       );
-      if (mounted && owner == _ownerRevision) await _load(preserveScroll: true);
+      if (mounted && owner == _ownerRevision) await _scheduleReload();
     } finally {
       _actionBusy.remove(entry.asset.trackId);
       if (mounted) setState(() {});

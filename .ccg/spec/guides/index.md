@@ -81,6 +81,13 @@ size-sort row/key budget, including titles retained inside Rust for admission.
 Reducing the bridge payload must not relax entry/byte limits or change legacy
 scope coercion, global duplicate visibility or unavailable-source membership.
 
+Revision-driven local track-list refreshes coalesce same-frame mutation
+notifications and action completion into one post-frame read. Explicit search,
+source changes and manual refresh supersede a queued refresh, while request
+fences still retire in-flight results and preserve retained metadata and scroll
+position. A completed action must await the coalesced refresh before releasing
+its busy state.
+
 Keep caches bounded and key all layout/metadata inputs. Text metric caches must
 invalidate when system fonts change and release native paragraphs promptly.
 PCM optimizations require comparison with the original converter at sample-bit
