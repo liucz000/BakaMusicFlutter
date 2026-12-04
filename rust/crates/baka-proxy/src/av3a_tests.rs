@@ -1,6 +1,56 @@
 use super::*;
 use serde_json::json;
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires BAKA_AV3A_VALIDATION_ROOT containing accepted private corpus fixtures"]
+async fn accepted_real_corpus_admits_raw_fragmented_and_hybrid_av3a() {
+    let root = std::path::PathBuf::from(std::env::var_os("BAKA_AV3A_VALIDATION_ROOT").unwrap());
+    let proxy = MediaProxy::start().await.unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
+    let expected = std::fs::read(root.join("3440171245-prefix.pcm")).unwrap();
+    let (_, order) = speakers(Profile::ChannelBed { configuration: 10 }).unwrap();
+    let mut golden = Vec::new();
+    for samples in expected[..1024 * 12 * 2].chunks_exact(24) {
+        for &channel in order {
+            golden.extend_from_slice(&samples[channel * 2..channel * 2 + 2]);
+        }
+    }
+    for fixture in [
+        "3440171245.av3a",
+        "fragment-pcm/3440171245-fragments.mp4",
+        "fragment-pcm/3440171245-hybrid.mp4",
+    ] {
+        let path = root.join(fixture);
+        let prepared = proxy
+            .prepare_ios_local_playback(
+                json!({"url":Url::from_file_path(&path).unwrap().as_str(),"quality":"av3a"}),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("{fixture}: {e}"));
+        assert_eq!(prepared["playbackDecoder"], "baka-av3a-rust", "{fixture}");
+        let response = client
+            .get(prepared["url"].as_str().unwrap())
+            .header("range", format!("bytes=80-{}", 80 + 1024 * 12 * 4 - 1))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT, "{fixture}");
+        let pcm = response.bytes().await.unwrap();
+        let actual: Vec<u8> = pcm
+            .chunks_exact(4)
+            .flat_map(|value| {
+                let value = f32::from_le_bytes(value.try_into().unwrap());
+                ((value * 32768.0 + 0.5).floor().clamp(-32768.0, 32767.0) as i16).to_le_bytes()
+            })
+            .collect();
+        assert_eq!(actual, golden, "{fixture}");
+        proxy.release_playback(prepared["_playbackLease"].as_str().unwrap());
+    }
+}
+
 // Deterministic legal 7.1.4 bed: disabled metadata/TNS/coupling and zero entropy.
 // The production embedded model and codebook decode it; no external fixture path.
 fn packet() -> Vec<u8> {
@@ -557,18 +607,35 @@ async fn ios_remote_known_and_opaque_discovery_pin_headers_and_representation() 
                 listener,
                 Router::new()
                     .route("/opaque", get(origin))
+                    .route("/opaque.aac", get(origin))
                     .with_state(state),
             )
             .await
             .unwrap();
         });
-        for known in [true, false] {
-            let mut source = json!({"url":format!("http://{addr}/opaque"),"quality":"dolby","headers":{"x-fixture-key":"native"}});
-            if known {
-                source["codec"] = json!("av3a");
+        let cases = [("dolby", "av3a"), ("dolby", "")].into_iter().chain(
+            ["atmos_pro", "vivid"].into_iter().flat_map(|quality| {
+                ["", "audio", "av3a", "AV3A", "audio/av3a"]
+                    .into_iter()
+                    .map(move |codec| (quality, codec))
+            }),
+        );
+        for (quality, codec) in cases {
+            let path = if quality == "dolby" {
+                "opaque"
+            } else {
+                "opaque.aac"
+            };
+            let mut source = json!({"url":format!("http://{addr}/{path}"),"quality":quality,"headers":{"x-fixture-key":"native"}});
+            if !codec.is_empty() {
+                source["codec"] = json!(codec);
             }
-            let prepared = proxy.prepare_ios_playback(source).await.unwrap();
+            let prepared = proxy
+                .prepare_ios_playback(source)
+                .await
+                .unwrap_or_else(|e| panic!("quality={quality} codec={codec}: {e}"));
             assert_eq!(prepared["playbackDecoder"], "baka-av3a-rust");
+            assert_eq!(prepared["quality"], quality);
             let url = prepared["url"].as_str().unwrap();
             let wave = client.get(url).send().await.unwrap().bytes().await.unwrap();
             assert_eq!(wave.len(), 80 + 4 * 1024 * 12 * 4);

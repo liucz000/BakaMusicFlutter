@@ -392,8 +392,50 @@ let infoStarted=false; module.exports={manifest:{apiVersion:2,kind:'provider',id
     let timings = resolved["timings"].as_array().unwrap();
     assert!(!timings.iter().any(|t| t["stage"] == "__musicInfo"));
     assert_eq!(timings[0]["ok"], false);
+    assert_eq!(timings[0]["quality"], "flac");
+    assert_eq!(timings[0]["errorCode"], "media_resolve_timeout");
     assert!(timings[0]["ms"].as_u64().unwrap() >= 2900);
     assert_eq!(metadata.join().unwrap()["title"], "Updated");
+    unsafe { baka_engine_free(engine) };
+}
+
+#[test]
+fn playback_resolution_retains_redacted_preparation_failure_before_quality_fallback() {
+    let script = r#"// @baka-provider 2
+module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.fixture',sourceId:'fixture.v1',name:'Fixture',author:'Tests',version:'1.0.0',capabilities:["media.resolve"],supportedQualities:['flac','128k']},handlers:{media:{resolve:async({quality:q}) => q==='flac' ? {url:'https://private.test/audio?token=secret',ekey:'invalid'} : {url:'https://example.test/audio.mp3'}}}};"#;
+    let sources = CString::new(json!({"test.fixture":script}).to_string()).unwrap();
+    let engine = unsafe { baka_engine_new(sources.as_ptr()) };
+    assert!(!engine.is_null());
+    result(unsafe { baka_plugin_catalog(engine) });
+    let resolved = call(
+        engine,
+        "__playbackResolve",
+        json!([{
+            "providerId":"test.fixture", "track":{"providerId":"test.fixture","kind":"music","id":1},
+            "preferred":"flac", "fallback":false
+        }]),
+    );
+    assert_eq!(resolved["quality"], "128k");
+    let timings = resolved["timings"].as_array().unwrap();
+    assert!(
+        timings
+            .iter()
+            .any(|timing| timing["stage"] == "prepareSource"
+                && timing["quality"] == "flac"
+                && timing["ok"] == false
+                && timing["errorCode"] == "media_decryption_failed")
+    );
+    assert!(
+        timings
+            .iter()
+            .any(|timing| timing["stage"] == "prepareSource"
+                && timing["quality"] == "128k"
+                && timing["ok"] == true)
+    );
+    let diagnostic = resolved["timings"].to_string();
+    for sensitive in ["secret", "private.test", "ekey", "https://"] {
+        assert!(!diagnostic.contains(sensitive));
+    }
     unsafe { baka_engine_free(engine) };
 }
 

@@ -103,6 +103,58 @@ impl MediaSource for DiscoveryReader {
 }
 
 impl MediaProxy {
+    /// Forced playback accepts only this proxy's E-AC-3 session, validates its
+    /// first decoded layout and returns PCM without an encoded retry candidate.
+    pub(super) async fn prepare_eac3_primary(&self, source: Value) -> Result<Value> {
+        let owned = |value: &Value| {
+            value["url"]
+                .as_str()
+                .and_then(|raw| Url::parse(raw).ok())
+                .and_then(|url| self.alac_parent(&url))
+                .filter(|session| matches!(&session.decoder, Decoder::Eac3(_)))
+        };
+        let prepared = if owned(&source).is_some() {
+            source
+        } else {
+            self.prepare_eac3_playback(source).await?
+        };
+        let (candidate, session) = if let Some(session) = owned(&prepared) {
+            (&prepared, session)
+        } else {
+            let candidate = &prepared["compatibilitySource"];
+            let session = owned(candidate).ok_or("E-AC-3 native playback session unavailable")?;
+            (candidate, session)
+        };
+        let session = materialize(self.shared.clone(), session).await?;
+        let Decoder::Eac3(layout) = &session.decoder else {
+            unreachable!("validated E-AC-3 session");
+        };
+        let metadata = &layout
+            .ready
+            .get()
+            .ok_or("Missing E-AC-3 PCM layout")?
+            .metadata;
+        let mut primary = candidate.clone();
+        primary
+            .as_object_mut()
+            .ok_or("Invalid media source")?
+            .remove("compatibilitySource");
+        for key in ["_playbackLease", "_applePlaybackLease"] {
+            if let Some(lease) = prepared.get(key) {
+                primary[key] = lease.clone();
+            }
+        }
+        primary["playbackDecoder"] = serde_json::json!("rust-eac3-pcm");
+        primary["audioInfo"] = serde_json::json!({
+            "codec":"eac3", "decoder":"rust-eac3-pcm", "processing":"decode",
+            "sampleRate":metadata.sample_rate, "sourceChannels":metadata.channels,
+            "pcmChannels":metadata.channels, "pcmBits":32, "channelMask":metadata.channel_mask,
+            "isJoc":metadata.is_joc, "layoutEvidence":"decoder-channel-mask",
+            "outputVerified":false, "spatialOutput":"unverified"
+        });
+        Ok(primary)
+    }
+
     /// Playback only: download resolution preserves original encoded bytes.
     pub async fn prepare_eac3_playback(&self, mut source: Value) -> Result<Value> {
         if !candidate(&source) || source["compatibilitySource"].is_object() {
@@ -173,8 +225,7 @@ impl MediaProxy {
     }
 }
 
-/// Discover only when the player requests the optional native fallback. A failed
-/// native layout or decode never prevents the primary encoded source playing.
+/// Materialize on optional fallback requests or before forced PCM installation.
 pub(super) async fn materialize(
     shared: Arc<Shared>,
     session: Arc<Session>,

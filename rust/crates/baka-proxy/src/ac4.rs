@@ -118,7 +118,7 @@ impl MediaProxy {
         let prepared = if owned {
             source
         } else {
-            self.prepare_ac4_discovery(source, initial, !required)
+            self.prepare_ac4_discovery(source, initial, !required, true)
                 .await?
         };
         let fallback = if owned {
@@ -164,7 +164,8 @@ impl MediaProxy {
         source: Value,
         initial: Option<(Vec<u8>, u64)>,
     ) -> Result<Value> {
-        self.prepare_ac4_discovery(source, initial, false).await
+        self.prepare_ac4_discovery(source, initial, false, false)
+            .await
     }
 
     async fn prepare_ac4_discovery(
@@ -172,6 +173,7 @@ impl MediaProxy {
         source: Value,
         initial: Option<(Vec<u8>, u64)>,
         optional: bool,
+        native_primary: bool,
     ) -> Result<Value> {
         if source["compatibilitySource"].is_object() {
             return Ok(source);
@@ -182,9 +184,11 @@ impl MediaProxy {
             return Ok(source);
         }
         let path = src.path().to_ascii_lowercase();
-        if [".flac", ".ogg", ".mp3", ".wav", ".aac", ".m3u8", ".mpd"]
-            .iter()
-            .any(|ext| path.ends_with(ext))
+        if [".m3u8", ".mpd"].iter().any(|ext| path.ends_with(ext))
+            || (!native_primary
+                && [".flac", ".ogg", ".mp3", ".wav", ".aac"]
+                    .iter()
+                    .any(|ext| path.ends_with(ext)))
         {
             return Ok(source);
         }
@@ -1026,6 +1030,45 @@ mod tests {
     }
     fn mp4() -> Vec<u8> {
         mp4_with_edits(None, 0)
+    }
+
+    #[test]
+    fn ios_pro_discovers_ac4_despite_aac_filename() {
+        run(async {
+            let proxy = MediaProxy::start().await.unwrap();
+            let reference = Original::new(RAW, "ac4");
+            let baseline = proxy
+                .prepare_ios_playback(json!({"url":reference.url(),"codec":"ac4"}))
+                .await
+                .unwrap();
+            let expected = client()
+                .get(baseline["url"].as_str().unwrap())
+                .send()
+                .await
+                .unwrap()
+                .bytes()
+                .await
+                .unwrap();
+            for bytes in [RAW.to_vec(), mp4()] {
+                let file = Original::new(&bytes, "aac");
+                let prepared = proxy
+                    .prepare_ios_playback(json!({"url":file.url(),"quality":"atmos_pro"}))
+                    .await
+                    .unwrap();
+                assert_eq!(prepared["playbackDecoder"], "baka-ac4-rust");
+                assert_eq!(prepared["quality"], "atmos_pro");
+                assert!(prepared.get("compatibilitySource").is_none());
+                let wave = client()
+                    .get(prepared["url"].as_str().unwrap())
+                    .send()
+                    .await
+                    .unwrap()
+                    .bytes()
+                    .await
+                    .unwrap();
+                assert_eq!(wave, expected);
+            }
+        });
     }
     fn mp4_with_edits(edit: Option<Vec<u8>>, movie_scale: u32) -> Vec<u8> {
         let (rate, n, _) = reference();

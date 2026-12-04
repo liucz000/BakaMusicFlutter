@@ -22,8 +22,58 @@ use tokio::sync::watch;
 use super::read_cache::SOURCE_TTL;
 const MAX_CACHE: usize = 32;
 const TOTAL_BUDGET: Duration = Duration::from_secs(30);
+// Metadata hydration runs independently; media resolution caps each quality
+// candidate separately so fallback can finish within the overall deadline.
 const ATTEMPT_BUDGET: Duration = Duration::from_secs(8);
 const MEDIA_BUDGET: Duration = Duration::from_secs(3);
+
+// Match complete known diagnostics only. Arbitrary plugin/network text can
+// contain signed URLs, headers or account data, even when it resembles a code.
+fn resolution_error_code(error: &str) -> &'static str {
+    match error {
+        "media.resolve timed out" => "media_resolve_timeout",
+        "media.prepare timed out" => "media_prepare_timeout",
+        "plugin_failure:quality_unavailable" => "quality_unavailable",
+        "provider is unavailable" | "bound resolver is unavailable" => "resolver_unavailable",
+        "Playback request superseded" | "workspace_request_expired" => "request_expired",
+        "PCM workers busy" => "pcm_workers_busy",
+        "Failed to decrypt QMC ekey" | "Invalid QMC ekey" => "media_decryption_failed",
+        "AV3A original read timed out" => "av3a_read_timeout",
+        "AV3A original read failed" | "AV3A original unavailable" => "av3a_read_failed",
+        "AV3A source changed length" | "AV3A source representation changed" => {
+            "av3a_source_changed"
+        }
+        "AV3A object/HOA playback requires an explicit output mapping"
+        | "Unsupported AV3A speaker layout" => "av3a_layout_unsupported",
+        "AV3A MP4 edit lists unsupported" => "av3a_edits_unsupported",
+        "no AV3A audio track" => "av3a_track_missing",
+        "invalid AV3A packet/CRC" => "av3a_packet_invalid",
+        "container/frame format mismatch" => "av3a_format_mismatch",
+        "a bounded strong ASCII ETag is required" => "range_etag_required",
+        "HTTP representation ETag changed" => "range_etag_changed",
+        "HTTP range or body length mismatch" => "range_length_mismatch",
+        "encoded range bodies are unsupported" => "range_encoding_unsupported",
+        "range metadata byte limit" => "range_metadata_limit",
+        "AV3A preparation worker failed" => "av3a_worker_failed",
+        _ => "unclassified",
+    }
+}
+
+fn resolution_timing(
+    stage: &'static str,
+    quality: &str,
+    elapsed: Duration,
+    error: Option<&str>,
+) -> Value {
+    let mut timing = json!({
+        "stage":stage, "ms":elapsed.as_millis(), "ok":error.is_none(),
+        "quality":if ORDER.contains(&quality) { quality } else { "custom" },
+    });
+    if let Some(error) = error {
+        timing["errorCode"] = json!(resolution_error_code(error));
+    }
+    timing
+}
 
 #[derive(Serialize)]
 // Match the original json! request's insertion order: it is part of the key
@@ -321,22 +371,24 @@ struct Request<'a> {
     timings: Vec<Value>,
 }
 impl Request<'_> {
-    fn record_timing(&mut self, timing: Value) {
-        // Only native stage names, numbers and flags enter release diagnostics.
-        // Provider metadata, media URLs, headers and errors may contain secrets.
+    fn record_timing(
+        &mut self,
+        stage: &'static str,
+        quality: &str,
+        elapsed: Duration,
+        error: Option<&str>,
+    ) {
+        // The same bounded fields enter returned timings and release logs.
+        let timing = resolution_timing(stage, quality, elapsed, error);
+        let mut diagnostic = timing.clone();
+        diagnostic["request"] = json!(self.token);
+        diagnostic["prefetch"] = json!(self.prefetch);
         baka_logging::record(
             "INFO",
             "playback",
             "Resolver",
             "Playback resolution stage finished",
-            &json!({
-                "request": self.token,
-                "prefetch": self.prefetch,
-                "stage": timing["stage"],
-                "ms": timing["ms"],
-                "ok": timing["ok"],
-            })
-            .to_string(),
+            &diagnostic.to_string(),
         );
         self.timings.push(timing);
     }
@@ -418,7 +470,12 @@ impl Request<'_> {
                 &self.guard,
             )
             .await;
-            self.record_timing(json!({"stage":"media.resolve","ms":started.elapsed().as_millis(),"ok":result.is_ok()}));
+            self.record_timing(
+                "media.resolve",
+                &quality,
+                started.elapsed(),
+                result.as_ref().err().map(String::as_str),
+            );
             match result {
                 Ok((source, target, args)) => {
                     let source = if baka_proxy::apple::is_source(&source) {
@@ -473,7 +530,12 @@ impl Request<'_> {
                         },
                         Err(e) => Err(e),
                     };
-                    self.record_timing(json!({"stage":"prepareSource","ms":started.elapsed().as_millis(),"ok":prepared.is_ok()}));
+                    self.record_timing(
+                        "prepareSource",
+                        &quality,
+                        started.elapsed(),
+                        prepared.as_ref().err().map(String::as_str),
+                    );
                     match prepared {
                         Ok(mut source) => {
                             // Providers can fulfill a request at a lower quality
@@ -726,6 +788,52 @@ mod tests {
             borrowed,
             r#"{"track":{"providerId":"org.example.music","kind":"music","id":7,"title":"Track","metadata":{"providerId":"opaque","nested":[1,"two"]}},"providerId":"org.example.music","preferred":"flac","token":41,"prefetch":true,"softwareFlac":true}"#
         );
+    }
+
+    #[test]
+    fn resolution_diagnostics_allowlist_codes_and_redact_provider_content() {
+        for (error, expected) in [
+            ("media.resolve timed out", "media_resolve_timeout"),
+            ("media.prepare timed out", "media_prepare_timeout"),
+            (
+                "AV3A object/HOA playback requires an explicit output mapping",
+                "av3a_layout_unsupported",
+            ),
+            (
+                "a bounded strong ASCII ETag is required",
+                "range_etag_required",
+            ),
+            ("invalid AV3A packet/CRC", "av3a_packet_invalid"),
+        ] {
+            let timing = resolution_timing(
+                "prepareSource",
+                "atmos_pro",
+                Duration::from_millis(37),
+                Some(error),
+            );
+            assert_eq!(
+                timing,
+                json!({"stage":"prepareSource", "quality":"atmos_pro", "ms":37,
+                "ok":false, "errorCode":expected})
+            );
+        }
+        let secret =
+            "https://private.test/audio?token=secret Authorization: bearer secret".repeat(10000);
+        for error in [
+            secret.as_str(),
+            "media.resolve timed out https://private.test/?token=secret",
+            "plugin_failure:quality_unavailable token=secret",
+        ] {
+            let timing = resolution_timing("prepareSource", &secret, Duration::ZERO, Some(error));
+            assert_eq!(timing["quality"], "custom");
+            assert_eq!(timing["errorCode"], "unclassified");
+            assert!(timing.to_string().len() < 150);
+            assert!(!timing.to_string().contains("secret"));
+        }
+        let success = resolution_timing("media.resolve", "atmos_plus", Duration::ZERO, None);
+        assert_eq!(success["quality"], "atmos_plus");
+        assert_eq!(success["ok"], true);
+        assert!(success.get("errorCode").is_none());
     }
 
     #[test]

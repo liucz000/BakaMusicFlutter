@@ -34,7 +34,7 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    fn parse(probe: &[u8], source_total: u64) -> Result<Option<Self>> {
+    fn parse(probe: &[u8], source_total: u64, force: bool) -> Result<Option<Self>> {
         if probe.get(..4) != Some(b"fLaC") {
             return Ok(None);
         }
@@ -46,7 +46,7 @@ impl Layout {
         let rate = (packed >> 44) as u32;
         let channels = ((packed >> 41) & 7) as u16 + 1;
         // Small frames fit the platform input buffer, including multichannel FLAC.
-        if max_frame != 0 && max_frame <= 32768 {
+        if !force && max_frame != 0 && max_frame <= 32768 {
             return Ok(None);
         }
         let bits = ((packed >> 36) & 31) as u16 + 1;
@@ -203,6 +203,12 @@ impl MediaProxy {
 
     async fn prepare_playback_inner(&self, source: Value, policy: PlaybackPolicy) -> Result<Value> {
         let ios = matches!(policy, PlaybackPolicy::Ios);
+        // Pro is a quality tier, not a codec. Discover its actual bytes even
+        // when a CDN uses a generic or misleading filename extension.
+        let native_pro = ios
+            && source["quality"].as_str().is_some_and(|quality| {
+                matches!(quality.to_ascii_lowercase().as_str(), "atmos_pro" | "vivid")
+            });
         let apple = matches!(policy, PlaybackPolicy::Darwin | PlaybackPolicy::Ios);
         let software_flac = match policy {
             PlaybackPolicy::Darwin | PlaybackPolicy::Ios => true,
@@ -221,6 +227,7 @@ impl MediaProxy {
             match session.decoder {
                 Decoder::Ac4(_) => return self.prepare_ac4_primary(source, None, true).await,
                 Decoder::Av3a(_) => return Ok(source),
+                Decoder::Eac3(_) if native_pro => return self.prepare_eac3_primary(source).await,
                 _ => {}
             }
         }
@@ -231,13 +238,20 @@ impl MediaProxy {
         ]
         .iter()
         .filter_map(|value| value.as_str())
+        .map(str::trim)
         .find(|s| !s.is_empty())
         .unwrap_or("")
-        .to_ascii_lowercase()
-        .replace(['-', '_', ' ', '.'], "");
+        .to_ascii_lowercase();
+        let codec = codec
+            .strip_prefix("audio/")
+            .unwrap_or(&codec)
+            .replace(['-', '_', ' ', '.'], "");
         let raw = source["url"].as_str().ok_or("Missing media URL")?;
         let src = Url::parse(raw).map_err(|_| "Invalid media URL")?;
         let path = src.path().to_ascii_lowercase();
+        if native_pro && src.scheme() == "file" {
+            return self.prepare_ios_local_playback(source).await;
+        }
         let av3a_hint = codec == "av3a"
             || (codec.is_empty()
                 && (path.ends_with(".av3a")
@@ -262,7 +276,11 @@ impl MediaProxy {
             self.prepare_eac3_playback(source).await?
         };
         if source["compatibilitySource"]["playbackDecoder"] == "rust-eac3-pcm" {
-            return Ok(source);
+            return if native_pro {
+                self.prepare_eac3_primary(source).await
+            } else {
+                Ok(source)
+            };
         }
         if matches!(codec.as_str(), "dts" | "dtsx") || source["quality"] == "dts" {
             if source["playbackDecoder"] == "baka-dtsx-rust" {
@@ -271,7 +289,11 @@ impl MediaProxy {
             return self.prepare_dtsx_playback(source).await;
         }
         if codec == "alac" {
-            return self.prepare_alac_playback(source, !apple).await;
+            let mut source = source;
+            source["codec"] = serde_json::json!("alac");
+            return self
+                .prepare_alac_playback(source, !apple || native_pro)
+                .await;
         }
         if matches!(codec.as_str(), "ac4" | "ajoc" | "ac4ajoc") {
             return if apple {
@@ -302,9 +324,10 @@ impl MediaProxy {
         }
         // Known non-FLAC containers need no extra request. For opaque URLs,
         // inspect actual magic rather than trusting quality labels or CDN MIME.
-        if [".mp3", ".m3u8", ".mpd", ".wav", ".aac"]
-            .iter()
-            .any(|ext| path.ends_with(ext))
+        if !native_pro
+            && [".mp3", ".m3u8", ".mpd", ".wav", ".aac"]
+                .iter()
+                .any(|ext| path.ends_with(ext))
         {
             return self.prepare_eac3_playback(source).await;
         }
@@ -346,13 +369,24 @@ impl MediaProxy {
                     }
                     super::probe::Codec::Alac(layout) => {
                         source["codec"] = serde_json::json!("alac");
-                        return self
-                            .prepare_alac_layout(source, src, headers, layout, !apple, parent);
+                        return self.prepare_alac_layout(
+                            source,
+                            src,
+                            headers,
+                            layout,
+                            !apple || native_pro,
+                            parent,
+                        );
                     }
                     super::probe::Codec::Eac3 => {
                         source["codec"] = serde_json::json!("eac3");
                         source["audioInfo"]["codec"] = serde_json::json!("eac3");
-                        return self.prepare_eac3_playback(source).await;
+                        let prepared = self.prepare_eac3_playback(source).await?;
+                        return if native_pro {
+                            self.prepare_eac3_primary(prepared).await
+                        } else {
+                            Ok(prepared)
+                        };
                     }
                     super::probe::Codec::Av3a if ios => {
                         return self.prepare_av3a_playback(source).await;
@@ -402,7 +436,7 @@ impl MediaProxy {
                 "layoutEvidence":"codec-default", "spatialOutput":"unverified"
             });
         }
-        let Some(layout) = Layout::parse(&probe, total)? else {
+        let Some(layout) = Layout::parse(&probe, total, native_pro)? else {
             return self.prepare_eac3_playback(source).await;
         };
         let mut decoded = source.clone();

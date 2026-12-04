@@ -199,6 +199,43 @@ fn source(server: &Server) -> serde_json::Value {
 }
 
 #[tokio::test]
+async fn ios_pro_forces_shared_flac_even_when_frames_fit_platform_buffers() {
+    let (bytes, pcm) = fixture(1024, 4, true);
+    let origin = server(bytes, false).await;
+    let proxy = MediaProxy::start().await.unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
+    for quality in ["atmos_pro", "vivid"] {
+        let mut raw = source(&origin);
+        raw["quality"] = json!(quality);
+        let prepared = proxy.prepare_ios_playback(raw).await.unwrap();
+        assert_eq!(prepared["quality"], quality);
+        assert_eq!(prepared["playbackDecoder"], "rust-flac-pcm");
+        assert!(prepared.get("compatibilitySource").is_none());
+        let wav = client
+            .get(prepared["url"].as_str().unwrap())
+            .send()
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap();
+        assert_eq!(&wav[44..], pcm);
+        assert_eq!(
+            proxy.prepare_ios_playback(prepared.clone()).await.unwrap(),
+            prepared
+        );
+    }
+    let mut raw = source(&origin);
+    raw["quality"] = json!("atmos_plus");
+    let prepared = proxy.prepare_ios_playback(raw.clone()).await.unwrap();
+    assert_eq!(prepared["url"], raw["url"]);
+    assert_eq!(prepared["audioInfo"]["decoder"], "platform");
+}
+
+#[tokio::test]
 async fn extended_pcm_policy_keeps_software_flac_an_independent_preference() {
     let (bytes, pcm) = fixture(16384, 2, true);
     let origin = server(bytes, false).await;

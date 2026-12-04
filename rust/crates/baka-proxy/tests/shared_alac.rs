@@ -76,6 +76,21 @@ async fn shared_alac_discovers_real_codec_and_preserves_pcm_for_local_online_and
             true
         );
         let native = &darwin["compatibilitySource"];
+        let mut ios_pro = Vec::new();
+        for source in [
+            json!({"url":url,"quality":"atmos_pro"}),
+            json!({"url":url,"quality":"atmos_pro","codec":"audio/alac"}),
+            json!({"url":reqwest::Url::from_file_path(&path).unwrap().as_str(),"quality":"atmos_pro","codec":"alac"}),
+        ] {
+            let prepared = proxy.prepare_ios_playback(source).await.unwrap();
+            assert_eq!(prepared["quality"], "atmos_pro");
+            assert!(prepared.get("compatibilitySource").is_none());
+            assert_eq!(
+                proxy.prepare_ios_playback(prepared.clone()).await.unwrap(),
+                prepared
+            );
+            ios_pro.push(prepared);
+        }
         let http = client();
         let full = http
             .get(online["url"].as_str().unwrap())
@@ -92,7 +107,7 @@ async fn shared_alac_discovers_real_codec_and_preserves_pcm_for_local_online_and
             hex::encode(Sha256::digest(&full[44..])),
             expected[bits.to_string()]["sha256"].as_str().unwrap()
         );
-        for candidate in [&local, &online, native] {
+        for candidate in [&local, &online, native].into_iter().chain(ios_pro.iter()) {
             assert_eq!(candidate["playbackDecoder"], "rust-alac-pcm");
             assert_eq!(candidate["audioInfo"]["sourceBits"], bits);
             assert_eq!(candidate["audioInfo"]["pcmBits"], bits);

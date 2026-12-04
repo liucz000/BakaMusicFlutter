@@ -23,7 +23,11 @@ layout. Object/HOA rendering and iOS MP4 edit-list presentation are not implemen
 Unknown-length live sources remain outside the AV3A adapter. Each seek reconstructs
 decoder history from the beginning, so distant seeks cost more work. iOS admission
 rejects recognized unsupported AC-4/AV3A instead of returning it to system decoding.
-Host PCM tests do not establish Apple build or device playback acceptance.
+iOS Pro quality sources are inspected by actual encoding even when the URL has
+a generic audio extension; supported AV3A, AC-4, ALAC and E-AC-3 use native PCM.
+Pro FLAC uses Rust even when
+its frames fit platform buffers. An explicitly returned lower quality retains
+its identity. Host PCM tests do not establish Apple build or device playback acceptance.
 
 `resolve_apple()` accepts a provider-neutral `apple-hls` v1 descriptor and an
 owning-plugin key callback. It streams Temari-decrypted AAC as virtual MP4, or

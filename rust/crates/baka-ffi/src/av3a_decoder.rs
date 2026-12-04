@@ -1,7 +1,7 @@
 //! Android packet adapter: decoding and PCM conversion live in the shared core.
 #[cfg(test)]
 use baka_av3a_core::{FrameHeader, Profile};
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 pub(crate) use baka_proxy::av3a_packet::MAX_PACKET;
 pub(crate) use baka_proxy::av3a_packet::{Assets, MAX_PCM, PcmDecoder, channel_mask};
 #[cfg(test)]

@@ -87,3 +87,42 @@ async fn ios_known_native_formats_never_fall_through_to_system_on_failure() {
         );
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ios_pro_eac3_uses_native_primary_for_known_and_misleading_originals() {
+    let proxy = MediaProxy::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let data = include_bytes!("../src/eac3/stereo.m4a");
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
+    let mut reference = None;
+    for (name, codec) in [("known.m4a", Some("eac3")), ("opaque.aac", None)] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, data).unwrap();
+        let url = Url::from_file_path(&path).unwrap();
+        let source = json!({"url":url.as_str(), "quality":"atmos_pro", "codec":codec});
+        let prepared = proxy.prepare_ios_playback(source).await.unwrap();
+        assert_eq!(prepared["playbackDecoder"], "rust-eac3-pcm");
+        assert_eq!(prepared["quality"], "atmos_pro");
+        assert!(prepared.get("compatibilitySource").is_none());
+        assert_eq!(
+            proxy.prepare_ios_playback(prepared.clone()).await.unwrap(),
+            prepared
+        );
+        let wav = client
+            .get(prepared["url"].as_str().unwrap())
+            .send()
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap();
+        assert_eq!(&wav[..4], b"RIFF");
+        if let Some(expected) = &reference {
+            assert_eq!(&wav, expected);
+        }
+        reference = Some(wav);
+    }
+}

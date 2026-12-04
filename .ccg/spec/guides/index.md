@@ -421,6 +421,10 @@ PCM through the existing compatibility source contract, except formats explicitl
 selected as native-only by the sink policy. On iOS, recognized AC-4 and AV3A use
 shared native PCM immediately; failed native admission must not return compressed
 media to the system. Generic quality labels must not override an identified codec.
+Quality tiers such as Pro are not codec identifiers. Inspect their actual bytes
+even under misleading CDN extensions; do not route every Pro source to AV3A.
+Keep native preparation diagnostics allowlisted and exclude raw provider errors,
+URLs and headers; identify the attempted quality before a later fallback succeeds.
 Unknown optional discovery must preserve unrelated formats until actual sample
 entries establish codec ownership; stop at complete metadata rather than reading
 unused media/tails. Android/iOS packet consumers must call the same application

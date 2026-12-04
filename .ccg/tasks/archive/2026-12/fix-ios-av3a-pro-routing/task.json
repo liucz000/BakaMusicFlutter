@@ -1,0 +1,12 @@
+{
+  "id": "fix-ios-av3a-pro-routing",
+  "title": "Repair iOS AV3A selection and force native Pro playback",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "mobile",
+  "currentPhase": "completed",
+  "nextAction": "Push verified 0.6.2+6022 source and dispatch dedicated iOS build",
+  "createdAt": "2026-12-04T00:00:00Z",
+  "branch": "main"
+}

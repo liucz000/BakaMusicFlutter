@@ -118,6 +118,84 @@ fn fallback(source: &Value) -> &str {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn forced_primary_validates_metadata_and_preserves_reader_pcm_ranges() {
+    let origin = origin(EAC3).await;
+    let proxy = MediaProxy::start().await.unwrap();
+    let encoded = proxy.prepare_eac3_playback(source(&origin)).await.unwrap();
+    assert_eq!(origin.state.calls.load(Ordering::SeqCst), 0);
+    let prepared = proxy.prepare_eac3_primary(encoded.clone()).await.unwrap();
+    assert_eq!(prepared["url"], encoded["compatibilitySource"]["url"]);
+    assert!(prepared.get("compatibilitySource").is_none());
+    assert_eq!(prepared["playbackDecoder"], "rust-eac3-pcm");
+    assert_eq!(prepared["quality"], "dolby_768");
+    let mut reference = Eac3Reader::open_media(Box::new(io::Cursor::new(EAC3.to_vec()))).unwrap();
+    let metadata = reference.metadata().clone();
+    assert_eq!(prepared["audioInfo"]["sampleRate"], metadata.sample_rate);
+    assert_eq!(prepared["audioInfo"]["sourceChannels"], metadata.channels);
+    assert_eq!(prepared["audioInfo"]["pcmChannels"], metadata.channels);
+    assert_eq!(prepared["audioInfo"]["channelMask"], metadata.channel_mask);
+    assert_eq!(prepared["audioInfo"]["pcmBits"], 32);
+    assert_eq!(prepared["audioInfo"]["outputVerified"], false);
+    let calls = origin.state.calls.load(Ordering::SeqCst);
+    let mut stale = prepared.clone();
+    stale["audioInfo"] = serde_json::json!("stale metadata");
+    stale["playbackDecoder"] = serde_json::json!("platform");
+    assert_eq!(proxy.prepare_eac3_primary(stale).await.unwrap(), prepared);
+    assert_eq!(origin.state.calls.load(Ordering::SeqCst), calls);
+    let mut bytes = vec![0; reference.len() as usize];
+    reference.read_at(0, &mut bytes).unwrap();
+    let url = prepared["url"].as_str().unwrap();
+    let client = client();
+    let head = client.head(url).send().await.unwrap();
+    assert_eq!(head.status(), StatusCode::OK);
+    assert_eq!(head.headers()["content-length"], bytes.len().to_string());
+    for (start, end) in [
+        (0, bytes.len() - 1),
+        (3, 25),
+        (65, 79),
+        (69, 241),
+        (bytes.len() - 7, bytes.len() - 1),
+    ] {
+        let response = client
+            .get(url)
+            .header("range", format!("bytes={start}-{end}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(&response.bytes().await.unwrap()[..], &bytes[start..=end]);
+    }
+}
+
+#[tokio::test]
+async fn forced_primary_rejects_failed_or_unowned_fallbacks() {
+    let proxy = MediaProxy::start().await.unwrap();
+    let endpoint = origin(EAC3).await;
+    let mut spoofed = source(&endpoint);
+    spoofed["compatibilitySource"] = serde_json::json!({
+        "url":"http://127.0.0.1:1/stream/fake.wav", "playbackDecoder":"rust-eac3-pcm"
+    });
+    assert!(proxy.prepare_eac3_primary(spoofed).await.is_err());
+    assert_eq!(endpoint.state.calls.load(Ordering::SeqCst), 0);
+    endpoint.state.range.store(false, Ordering::SeqCst);
+    let encoded = proxy
+        .prepare_eac3_playback(source(&endpoint))
+        .await
+        .unwrap();
+    assert!(proxy.prepare_eac3_primary(encoded).await.is_err());
+    endpoint.state.range.store(true, Ordering::SeqCst);
+    endpoint.state.fail.store(true, Ordering::SeqCst);
+    assert!(proxy.prepare_eac3_primary(source(&endpoint)).await.is_err());
+    let malformed = origin(AAC).await;
+    assert!(
+        proxy
+            .prepare_eac3_primary(source(&malformed))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn owned_original_eac3_fallback_pins_registered_parent() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("original.m4a");
@@ -168,6 +246,64 @@ async fn owned_original_eac3_fallback_pins_registered_parent() {
             .status()
             .is_client_error()
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn forced_primary_keeps_owned_original_parent_and_release_lease() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("original.m4a");
+    std::fs::write(&path, EAC3).unwrap();
+    let proxy = MediaProxy::start().await.unwrap();
+    let encoded = proxy
+        .prepare_local_playback(
+            serde_json::json!({"url":Url::from_file_path(&path).unwrap().as_str()}),
+            std::fs::File::open(&path).unwrap(),
+            false,
+        )
+        .await
+        .unwrap();
+    let expected_parent = proxy
+        .alac_parent(&Url::parse(encoded["url"].as_str().unwrap()).unwrap())
+        .unwrap();
+    let primary = proxy.prepare_eac3_primary(encoded.clone()).await.unwrap();
+    assert_eq!(primary["_playbackLease"], encoded["_playbackLease"]);
+    assert!(primary.get("compatibilitySource").is_none());
+    let url = primary["url"].as_str().unwrap();
+    let parsed = Url::parse(url).unwrap();
+    let token = parsed
+        .path()
+        .strip_prefix("/stream/")
+        .unwrap()
+        .split('.')
+        .next()
+        .unwrap();
+    {
+        let sessions = proxy.shared.sessions.lock().unwrap();
+        assert!(Arc::ptr_eq(
+            sessions[token]._parent.as_ref().unwrap(),
+            &expected_parent
+        ));
+    }
+    let response = client()
+        .get(url)
+        .header("range", "bytes=0-103")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(&response.bytes().await.unwrap()[..4], b"RIFF");
+    drop(expected_parent);
+    proxy.release_playback(primary["_playbackLease"].as_str().unwrap());
+    assert!(
+        client()
+            .get(url)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_client_error()
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), EAC3);
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn system_source_is_preserved_and_fallback_pcm_ranges_match_reader() {
