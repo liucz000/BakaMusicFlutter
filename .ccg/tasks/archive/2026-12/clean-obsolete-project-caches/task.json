@@ -1,0 +1,14 @@
+{
+  "id": "clean-obsolete-project-caches",
+  "title": "清理不影响构建的废弃缓存",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "maintenance",
+  "currentPhase": "completed",
+  "nextAction": "已归档",
+  "createdAt": "2026-12-04T09:57:29.623393+00:00",
+  "branch": "main",
+  "completedAt": "2026-12-04T10:01:34.093289+00:00",
+  "freedBytes": 19852656640
+}

@@ -1,0 +1,1 @@
+清理项目内可再生成且不影响构建能力的废弃缓存。只清理Rust Windows/Android调试incremental与Flutter build/test_cache；保留SDK、包依赖、工具链、源代码、签名配置、现有原生库与构建输出。删除前检查绝对路径、嵌套reparse point、Git跟踪/ignore及活动进程；删除后校验重要文件哈希、仓库状态与实际磁盘空闲。首次增量编译/测试缓存重建可能稍慢。不做全量clean，不调用Claude，不纳入其他暂存文件。
