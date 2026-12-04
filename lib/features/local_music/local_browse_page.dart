@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import '../../widgets/baka_pull_to_refresh.dart';
@@ -27,6 +28,74 @@ enum LocalBrowseKind {
   const LocalBrowseKind(this.value, this.label, this.icon);
   final String value, label;
   final IconData icon;
+}
+
+/// Coalesces lazy card-art metadata requests without hydrating offscreen rows.
+class _CollectionArtworkMetadataBatcher {
+  _CollectionArtworkMetadataBatcher(this.library);
+
+  static const _batchSize = 64;
+  final LocalLibraryService library;
+  final _pending = <String, Completer<LocalMetadataEntry?>>{};
+  bool _scheduled = false;
+  bool _active = false;
+  bool _disposed = false;
+
+  Future<List<LocalMetadataEntry>> load(String assetId) {
+    if (_disposed) return Future.value(const []);
+    final completer = _pending.putIfAbsent(
+      assetId,
+      Completer<LocalMetadataEntry?>.new,
+    );
+    _schedule();
+    return completer.future.then((entry) => entry == null ? const [] : [entry]);
+  }
+
+  void _schedule() {
+    if (_disposed || _scheduled || _active || _pending.isEmpty) return;
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      unawaited(_flush());
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Future<void> _flush() async {
+    if (_disposed || _active || _pending.isEmpty) return;
+    _active = true;
+    final batch = _pending.entries.take(_batchSize).toList();
+    try {
+      final rows = await library.metadataByIds(
+        batch.map((entry) => entry.key).toList(growable: false),
+      );
+      final byId = {for (final row in rows) row.asset.id: row};
+      for (final request in batch) {
+        if (identical(_pending[request.key], request.value)) {
+          _pending.remove(request.key);
+          request.value.complete(byId[request.key]);
+        }
+      }
+    } catch (_) {
+      for (final request in batch) {
+        if (identical(_pending[request.key], request.value)) {
+          _pending.remove(request.key);
+          request.value.complete(null);
+        }
+      }
+    } finally {
+      _active = false;
+      _schedule();
+    }
+  }
+
+  void dispose() {
+    _disposed = true;
+    for (final request in _pending.values) {
+      if (!request.isCompleted) request.complete(null);
+    }
+    _pending.clear();
+  }
 }
 
 class LocalBrowsePage extends StatefulWidget {
@@ -70,6 +139,7 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
       : 'grid';
   bool _savingLayout = false;
   final _scroll = ScrollController();
+  late _CollectionArtworkMetadataBatcher _artworkMetadata;
   final _headerKey = GlobalKey();
   int _columns = 1;
   double _rowExtent = 80;
@@ -81,6 +151,7 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
   @override
   void dispose() {
     _request++;
+    _artworkMetadata.dispose();
     _search.dispose();
     _scroll.dispose();
     super.dispose();
@@ -89,6 +160,7 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
   @override
   void initState() {
     super.initState();
+    _artworkMetadata = _CollectionArtworkMetadataBatcher(widget.library);
     _load();
   }
 
@@ -115,6 +187,8 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
   }
 
   Future<void> _load({String? sort}) async {
+    _artworkMetadata.dispose();
+    _artworkMetadata = _CollectionArtworkMetadataBatcher(widget.library);
     final request = ++_request;
     final layoutRequest = _layoutRequest;
     _opening = false;
@@ -291,7 +365,7 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
     Widget artwork = LocalCollectionArtwork(
       library: widget.library,
       identity: (item.sourceId, item.key, _request),
-      loadFirst: () => widget.library.metadataByIds([item.firstAssetId]),
+      loadFirst: () => _artworkMetadata.load(item.firstAssetId),
       label: _title(item),
       icon: widget.kind.icon,
       size: artSize,

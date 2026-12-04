@@ -1,0 +1,12 @@
+{
+  "id": "batch-local-category-artwork",
+  "title": "Batch visible local category artwork metadata reads",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "performance",
+  "currentPhase": "completed",
+  "nextAction": "Archived with validation and review",
+  "createdAt": "2026-12-04T06:27:27.2783776Z",
+  "branch": "main"
+}
