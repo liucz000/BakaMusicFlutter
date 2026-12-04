@@ -611,8 +611,10 @@ its fill: clear both within the filter scope, without changing global palettes.
 Verify actual composited pixels in light/dark themes, wallpaper on/off and large
 text. Retain selected/button semantics, disabled behavior and 48px tap targets.
 
-Re-selecting an active artist tab must preserve batch selection; switching to
-another tab retires it. Preserve local browse TabController/TabBarView ownership,
+Center the artist songs/albums tabs as a group, keeping wrap support for narrow
+panes and large text. Re-selecting an active artist tab must preserve batch
+selection; switching to another tab retires it. Preserve local browse
+TabController/TabBarView ownership,
 retained state, callbacks and typed category IDs. These browsing rules do not
 automatically redesign settings cards, dialogs or the desktop lyric window.
 

@@ -1,0 +1,12 @@
+{
+  "id": "center-artist-category-tabs",
+  "title": "Center the artist songs/albums tab group",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archive validated artist tab alignment",
+  "createdAt": "2026-12-04T04:35:00Z",
+  "branch": "main"
+}

@@ -1079,6 +1079,7 @@ class _CollectionPageState extends State<CollectionPage> {
                   vertical: 8,
                 ),
                 child: Wrap(
+                  alignment: WrapAlignment.center,
                   children: [
                     BakaCategoryTab(
                       key: const ValueKey('artist-tab-songs'),

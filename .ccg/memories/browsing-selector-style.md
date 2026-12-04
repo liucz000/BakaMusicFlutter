@@ -11,6 +11,8 @@ wallpaper and should not be reintroduced.
 - Compact filters: lightly tinted translucent pills, thin borders and selected
   checkmarks. Applies to download status filters and category pickers. Preserve
   the accessibility high-contrast fallback.
+- Artist songs/albums tabs are centered as a group; retain wrapping for narrow
+  panes and large text. Other category bars keep their page-appropriate alignment.
 - Reuse BakaCategoryTab, BakaFilterChip and BakaFilterChipTheme. Local music keeps
   its existing TabBar/TabController/TabBarView and transparent underline styling.
   Chip transparency includes its scoped Material canvas, not only its fill.
