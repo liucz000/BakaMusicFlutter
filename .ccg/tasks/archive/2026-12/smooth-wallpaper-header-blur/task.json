@@ -1,0 +1,12 @@
+{
+  "id": "smooth-wallpaper-header-blur",
+  "title": "Reduce visible banding in wallpaper header blur",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archive validated smooth backdrop tuning",
+  "createdAt": "2026-12-04T04:40:00Z",
+  "branch": "main"
+}

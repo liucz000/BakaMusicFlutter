@@ -10,6 +10,80 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final density in [1.0, 1.25, 3.0]) {
+    testWidgets(
+      'patterned backdrop has no coarse horizontal blur steps DPR=$density',
+      (tester) async {
+        tester.view.devicePixelRatio = density;
+        addTearDown(tester.view.reset);
+        const capture = ValueKey('smooth-backdrop');
+        await tester.pumpWidget(
+          const Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: RepaintBoundary(
+                key: capture,
+                child: SizedBox(
+                  width: 200,
+                  height: 200,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(child: ColoredBox(color: Colors.white)),
+                      Positioned(
+                        left: 100,
+                        top: 0,
+                        bottom: 0,
+                        width: 20,
+                        child: ColoredBox(color: Colors.black),
+                      ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height: 100,
+                        child: HeaderBackdrop(sigma: 10.8),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final render = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(capture),
+        );
+        await tester.runAsync(() async {
+          final image = await render.toImage(pixelRatio: density);
+          final bytes = (await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!;
+          var largestStep = 0;
+          for (
+            var y = (68 * density).ceil();
+            y < (100 * density).floor();
+            y++
+          ) {
+            final previous = bytes.getUint8(
+              ((y - 1) * image.width + (98 * density).round()) * 4,
+            );
+            final current = bytes.getUint8(
+              (y * image.width + (98 * density).round()) * 4,
+            );
+            final step = (current - previous).abs();
+            if (step > largestStep) largestStep = step;
+          }
+          image.dispose();
+          expect(
+            largestStep,
+            lessThanOrEqualTo(18),
+            reason: 'adjacent rows must not jump between coarse blur bands',
+          );
+        });
+      },
+    );
+  }
   testWidgets(
     'backdrop stays blurred while its edge and foreground stay clear',
     (tester) async {

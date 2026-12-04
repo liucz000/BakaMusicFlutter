@@ -10,6 +10,9 @@ headers, including local music, rather than an isolated page exception.
 - Reuse HeaderBackdrop through WallpaperHeaderBlur, WallpaperSmallTopAppBar and
   WorkspaceTopAppBar. Gradually reduce the backdrop blur radius near the lower
   edge, retaining actual blur above it and sharp foreground text and buttons.
+- Keep the transition soft without visible horizontal steps or a rasterized
+  appearance. Adapt edge sampling to physical pixel density and ease the final
+  sharpening; a coarse fixed strip count is not an acceptable visual result.
 - Disjoint blur strips share their original backdrop input. A hard full-radius
   blur clip can sample dark controls below the header and produce the band.
   An extra ShaderMask/Opacity saveLayer can accidentally remove the real blur;

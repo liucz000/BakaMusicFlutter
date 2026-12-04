@@ -630,7 +630,10 @@ Use HeaderBackdrop for shared wallpaper top bars. Taper only the backdrop blur
 radius at its lower edge; keep text and controls outside the backdrop. A tightly
 clipped full-radius blur can sample dark controls immediately below the header
 and turn the boundary into a dark band. Group disjoint blur strips so they read
-the same original scene. Do not wrap a live backdrop in ShaderMask/Opacity:
+the same original scene. Keep the taper visually soft: use density-aware fine
+sampling with bounded work and eased sharpening, not coarse fixed-height strips.
+Test patterned wallpaper for adjacent-row jumps as well as a flat edge color.
+Do not wrap a live backdrop in ShaderMask/Opacity:
 the intermediate saveLayer can lose its source, silently disabling the blur.
 Preserve opaque high-contrast surfaces and ordinary no-wallpaper tint. Zero blur
 must bypass the blur strips.

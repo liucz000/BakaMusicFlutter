@@ -44,7 +44,11 @@ class HeaderBackdrop extends StatelessWidget {
       builder: (context, constraints) {
         final height = constraints.maxHeight;
         final tail = math.min(height, sigma * 3);
-        const steps = 8;
+        // Coarse fixed-height strips expose horizontal changes in sharpness on
+        // textured wallpaper. Sample at physical-pixel scale, with a fixed cap
+        // on filter work for high-density displays and unusually large radii.
+        final density = MediaQuery.devicePixelRatioOf(context);
+        final steps = (tail * density).ceil().clamp(1, 64);
         final band = tail / steps;
         // All strips read the same original scene. Without a shared backdrop
         // key later strips can sample the earlier blur and darken the boundary.
@@ -67,7 +71,12 @@ class HeaderBackdrop extends StatelessWidget {
                   height: band,
                   // A Gaussian needs about 3 sigma of input. Bound that reach
                   // by the remaining header height, excluding controls below.
-                  child: _filter((steps - i - 1) * band / 3, grouped: true),
+                  // Ease the final sharpening instead of ending with a large
+                  // linear jump from blurred wallpaper to the original image.
+                  child: _filter(
+                    tail / 3 * math.pow((steps - i - 1) / steps, 1.25),
+                    grouped: true,
+                  ),
                 ),
             ],
           ),
