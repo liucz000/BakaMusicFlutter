@@ -1,0 +1,14 @@
+{
+  "id": "behavior-preserving-performance",
+  "title": "审查并实施保持效果的性能优化",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "performance",
+  "currentPhase": "completed",
+  "nextAction": "已归档；无待实施工作",
+  "createdAt": "2026-12-04T08:55:33.128743+00:00",
+  "branch": "main",
+  "implementationCommit": "8bdd3b4c3f4b2d495ab639cf5af43ce1bf0a9196",
+  "completedAt": "2026-12-04T09:05:34.243668+00:00"
+}
