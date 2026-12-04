@@ -1,0 +1,22 @@
+{
+  "branch": "main",
+  "currentPhase": "completed",
+  "status": "completed",
+  "risk": "low",
+  "id": "download-ios-062-6012",
+  "complexity": "S",
+  "createdAt": "2026-12-04T14:20:42.4603362Z",
+  "domain": "release",
+  "title": "Download and verify iOS 0.6.2+6012 build output",
+  "nextAction": "User signs and verifies physical playback",
+  "validation": {
+    "workflow": "success",
+    "sha256": "matched receipt and release digest",
+    "ipa_zip_crc": "passed",
+    "bundle_version": "0.6.2+6012",
+    "build_identity": "matched requested source/run"
+  },
+  "runId": 47348676449,
+  "sha256": "3f98c815bee268193c5aacb3713177299092f9d5b3bd9d1013bd9006f29927a3",
+  "bytes": 24025741
+}
