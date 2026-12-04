@@ -478,6 +478,140 @@ fn search_protocol_supports_keyset_pages_and_rejects_invalid_queries() {
 }
 
 #[test]
+fn browse_track_ids_dispatches_through_versioned_c_abi_and_keeps_protocol_errors() {
+    unsafe {
+        let directory = tempfile::tempdir().unwrap();
+        let sources = CString::new("{}").unwrap();
+        let engine = crate::baka_engine_new(sources.as_ptr());
+        assert!(!engine.is_null());
+        struct Guard(*mut crate::BakaEngine);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                unsafe { crate::baka_engine_free(self.0) }
+            }
+        }
+        let guard = Guard(engine);
+        let platform = CString::new("").unwrap();
+        let entry = CString::new("__localLibrary").unwrap();
+        let call = |command: Value| -> Result<Value, String> {
+            let args = CString::new(json!([command]).to_string()).unwrap();
+            let response =
+                crate::baka_call(engine, platform.as_ptr(), entry.as_ptr(), args.as_ptr());
+            if response.is_null() {
+                return Err(crate::take_last_error());
+            }
+            let decoded = serde_json::from_slice(std::ffi::CStr::from_ptr(response).to_bytes());
+            crate::baka_string_free(response);
+            Ok(decoded.unwrap())
+        };
+        let handle =
+            call(request(json!({"op":"open","directory":directory.path()}))).unwrap()["handle"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+        assert_eq!(
+            call(action(&handle, json!({"op":"browseTrackIds","scope":{}}))).unwrap(),
+            json!([])
+        );
+        let source =
+            call(action(&handle, json!({"op":"createSource"}))).unwrap()["sourceId"].clone();
+        let generation = call(action(&handle, json!({"op":"startScan","source":source}))).unwrap()
+            ["generation"]
+            .clone();
+        call(action(
+            &handle,
+            json!({"op":"commitBatch","source":source,"generation":generation,
+            "sequence":"0","complete":true,"observations":[
+                {"locator":"Music/曲%_.flac","size":1,"modifiedMs":1},
+                {"locator":"Music/Other.flac","size":20,"modifiedMs":1}]}),
+        ))
+        .unwrap();
+        let assets = call(action(
+            &handle,
+            json!({"op":"page","source":source,"limit":2}),
+        ))
+        .unwrap();
+        call(action(&handle, json!({"op":"setFavorite","assetId":assets[0]["id"],"trackId":assets[0]["trackId"],"favorite":true}))).unwrap();
+        for scope in [
+            json!({}),
+            json!({"source":source}),
+            json!({"favorites":true}),
+            json!({"query":"曲%_"}),
+            json!({"source":"unknown"}),
+            json!({"source":3,"favorites":"true","query":false}),
+            json!({"sort":false,"playCounts":{"bad":-1}}),
+        ] {
+            let compact = call(action(
+                &handle,
+                json!({"op":"browseTrackIds","scope":scope}),
+            ))
+            .unwrap();
+            let mut preflight = scope.clone();
+            preflight["sort"] = json!("sizeDesc");
+            let full = call(action(
+                &handle,
+                json!({"op":"browseIndex","scope":preflight}),
+            ))
+            .unwrap();
+            let expected: std::collections::BTreeSet<_> = full["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["trackId"].as_str().unwrap())
+                .collect();
+            let actual: std::collections::BTreeSet<_> = compact
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|id| id.as_str().unwrap())
+                .collect();
+            assert_eq!(actual, expected, "scope={scope}");
+            assert_eq!(actual.len(), compact.as_array().unwrap().len());
+        }
+        for command in [
+            action(&handle, json!({"op":"browseTrackIds"})),
+            action(
+                &handle,
+                json!({"op":"browseTrackIds","scope":{},"source":source}),
+            ),
+            action(&handle, json!({"op":"browseTrackIDs","scope":{}})),
+            request(json!({"op":"browseTrackIds","handle":handle,"scope":{}})),
+        ] {
+            assert_eq!(call(command).unwrap_err(), "local_library_invalid_protocol");
+        }
+        assert_eq!(
+            call(action("wrong", json!({"op":"browseTrackIds","scope":{}}))).unwrap_err(),
+            "local_library_stale_handle"
+        );
+        assert_eq!(
+            call(
+                json!({"version":2,"command":{"op":"execute","handle":handle,
+            "action":{"op":"browseTrackIds","scope":{}}}})
+            )
+            .unwrap_err(),
+            "local_library_unsupported_version"
+        );
+        assert_eq!(
+            call(action(
+                &handle,
+                json!({"op":"browseTrackIds","scope":{"query":"x".repeat(257)}})
+            ))
+            .unwrap_err(),
+            "local_library_invalid_input"
+        );
+        let retained = call(action(&handle, json!({"op":"browseTrackIds","scope":{}}))).unwrap();
+        call(request(json!({"op":"close","handle":handle}))).unwrap();
+        assert_eq!(retained.as_array().unwrap().len(), 2);
+        assert_eq!(
+            call(action(&handle, json!({"op":"browseTrackIds","scope":{}}))).unwrap_err(),
+            "local_library_not_open"
+        );
+        drop(guard);
+        directory.close().unwrap();
+    }
+}
+
+#[test]
 fn actual_c_abi_works_on_empty_engine_and_rejects_platform_envelope() {
     unsafe {
         let sources = CString::new("{}").unwrap();

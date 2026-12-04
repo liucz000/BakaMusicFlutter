@@ -235,6 +235,9 @@ enum Action {
     BrowseIndex {
         scope: Value,
     },
+    BrowseTrackIds {
+        scope: Value,
+    },
     MetadataByIds {
         asset_ids: Vec<String>,
     },
@@ -1207,6 +1210,7 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             json!(library.set_source_availability(&source, counter(&generation)?, &availability)?)
         }
         Action::BrowseIndex { scope } => library.browse_index(&scope)?,
+        Action::BrowseTrackIds { scope } => library.browse_track_ids(&scope)?,
         Action::MetadataByIds { asset_ids } => {
             serde_json::to_value(library.metadata_by_ids(&asset_ids)?)?
         }

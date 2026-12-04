@@ -897,13 +897,10 @@ class LocalLibraryService {
     }
     // Scope the statistics read to current identities, including source/search
     // filters, so unrelated historical counts cannot exhaust the browse budget.
-    final index = await _action({
-      'op': 'browseIndex',
-      'scope': {...scope, 'sort': 'sizeDesc'},
-    }) as Map;
-    final ids = [
-      for (final entry in index['entries'] as List) entry['trackId'] as String,
-    ];
+    final ids = (await _action({
+      'op': 'browseTrackIds',
+      'scope': scope,
+    }) as List).cast<String>();
     return {
       ...scope,
       'playCounts': await (await LibraryService.open()).localPlayCounts(

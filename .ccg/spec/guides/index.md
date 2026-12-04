@@ -74,6 +74,13 @@ widgets while refreshing counts and action availability. Scoped statistics reads
 retain per-query SQLite variable bounds and bounded transport/result batches;
 use read-only batch application rather than introducing a write transaction.
 
+Play-count browsing preflights use unsorted native track identities, while the
+displayed index and playback share the frozen count snapshot. Keep the compact
+preflight on the same membership query as the full index and charge the former
+size-sort row/key budget, including titles retained inside Rust for admission.
+Reducing the bridge payload must not relax entry/byte limits or change legacy
+scope coercion, global duplicate visibility or unavailable-source membership.
+
 Keep caches bounded and key all layout/metadata inputs. Text metric caches must
 invalidate when system fonts change and release native paragraphs promptly.
 PCM optimizations require comparison with the original converter at sample-bit

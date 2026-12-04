@@ -56,6 +56,40 @@ pub(crate) fn order_text<'a>(labels: impl Iterator<Item = &'a str>) -> Value {
 impl Library {
     pub fn browse_index(&self, scope: &Value) -> Result<Value> {
         let sort = crate::catalog_sort::browse_sort(scope)?;
+        let (mut rows, keys) = self.browse_rows(scope, sort)?;
+        // Sort the complete scope; the returned permutation owns no row borrows.
+        let mut sorted = crate::catalog_sort::browse_order(&rows, &keys, sort);
+        let entries = sorted["indices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| rows[i.as_u64().unwrap() as usize].take())
+            .collect();
+        // Each native sort index occurs once, so move rows rather than cloning
+        // them into a temporary Vec and serializing that Vec into Values again.
+        Ok(Value::Object(serde_json::Map::from_iter([
+            ("entries".into(), Value::Array(entries)),
+            ("sections".into(), sorted["sections"].take()),
+        ])))
+    }
+
+    /// Scope membership for statistics, without ordering or bridge metadata.
+    pub fn browse_track_ids(&self, scope: &Value) -> Result<Value> {
+        // Match the sizeDesc preflight admission regardless of the eventual
+        // display sort or supplied counts, including its numeric-key budget.
+        let (rows, _) = self.browse_rows(scope, "sizeDesc")?;
+        Ok(Value::Array(
+            rows.into_iter()
+                .map(|mut row| row["trackId"].take())
+                .collect(),
+        ))
+    }
+
+    fn browse_rows(
+        &self,
+        scope: &Value,
+        sort: &str,
+    ) -> Result<(Vec<Value>, Vec<crate::catalog_sort::BrowseKey>)> {
         let counts = if sort == "playCountDesc" {
             match scope.get("playCounts") {
                 None => None,
@@ -141,20 +175,7 @@ impl Library {
         if encoded_size(&rows)? + key_bytes > 8 * 1024 * 1024 {
             return Err(Error::InvalidInput);
         }
-        // Sort the complete scope; the returned permutation owns no row borrows.
-        let mut sorted = crate::catalog_sort::browse_order(&rows, &keys, sort);
-        let entries = sorted["indices"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|i| rows[i.as_u64().unwrap() as usize].take())
-            .collect();
-        // Each native sort index occurs once, so move rows rather than cloning
-        // them into a temporary Vec and serializing that Vec into Values again.
-        Ok(Value::Object(serde_json::Map::from_iter([
-            ("entries".into(), Value::Array(entries)),
-            ("sections".into(), sorted["sections"].take()),
-        ])))
+        Ok((rows, keys))
     }
 
     pub fn metadata_by_ids(&self, ids: &[String]) -> Result<Vec<MetadataEntry>> {
@@ -371,3 +392,7 @@ mod ownership_tests;
 #[cfg(test)]
 #[path = "metadata_batch_tests.rs"]
 mod metadata_batch_tests;
+
+#[cfg(test)]
+#[path = "browse_track_ids_tests.rs"]
+mod browse_track_ids_tests;

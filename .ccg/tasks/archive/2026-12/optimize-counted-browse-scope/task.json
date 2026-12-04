@@ -1,0 +1,13 @@
+{
+  "id": "optimize-counted-browse-scope",
+  "title": "Remove duplicate full-index work from local play-count sorting",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "performance",
+  "currentPhase": "completed",
+  "nextAction": "Archived; optional host benchmark and deferred device verification documented in review.md",
+  "createdAt": "2026-12-04T05:20:33.642298+00:00",
+  "branch": "main",
+  "completedAt": "2026-12-04T05:46:33.420640+00:00"
+}

@@ -65,16 +65,58 @@ void main() {
       assets[2].trackId: 2,
     });
     final scope = <String, Object?>{'source': source, 'sort': 'playCountDesc'};
-    Future<void> expectOrder(List<int> order) async {
+
+    Future<Map<String, dynamic>> originalPipeline(
+      Map<String, Object?> scope,
+    ) async {
+      final preflight = await library.browseIndex({
+        ...scope,
+        'sort': 'sizeDesc',
+      });
+      final counts = await statistics.localPlayCounts(
+        trackIds: [
+          for (final entry in preflight['entries'] as List)
+            entry['trackId'] as String,
+        ],
+      );
+      return library.browseIndex({...scope, 'playCounts': counts});
+    }
+
+    Future<({Map<String, dynamic> index, LocalPlaylistPlayback playback})>
+    expectOriginalPipeline(Map<String, Object?> scope, {String? reason}) async {
+      final expected = await originalPipeline(scope);
+      expect(expected, contains('playCounts'), reason: reason);
       final index = await library.browseIndex(scope);
+      expect(index, expected, reason: reason);
+      final expectedPlayback = await library.browsePlayback(
+        scope: {...scope, 'playCounts': expected['playCounts']},
+      );
+      final playback = await library.browsePlayback(scope: scope);
+      Map<String, Object> identities(LocalPlaylistPlayback snapshot) => {
+        'assetIds': snapshot.tracks.map((entry) => entry.asset.id).toList(),
+        'trackIds': snapshot.tracks
+            .map((entry) => entry.asset.trackId)
+            .toList(),
+        'skipped': snapshot.skipped,
+      };
+      expect(
+        identities(playback),
+        identities(expectedPlayback),
+        reason: reason,
+      );
+      return (index: index, playback: playback);
+    }
+
+    Future<void> expectOrder(List<int> order) async {
+      final result = await expectOriginalPipeline(scope);
+      final index = result.index;
       expect(
         (index['entries'] as List).map((e) => e['trackId']),
         order.map((i) => assets[i].trackId),
       );
       expect(index['sections'], isEmpty);
-      final playback = await library.browsePlayback(scope: scope);
       expect(
-        playback.tracks.map((e) => e.asset.trackId),
+        result.playback.tracks.map((e) => e.asset.trackId),
         order.map((i) => assets[i].trackId),
       );
     }
@@ -104,5 +146,173 @@ void main() {
       retainedPlayback.tracks.map((e) => e.asset.trackId),
       [2, 1, 0].map((i) => assets[i].trackId),
     );
+    expect(
+      await library.browseIndex({
+        ...scope,
+        'playCounts': displayedIndex['playCounts'],
+      }),
+      displayedIndex,
+    );
+
+    final otherSource = await library.createSource();
+    final otherGeneration = await library.startScan(otherSource);
+    await library.commitBatch(
+      source: otherSource,
+      generation: otherGeneration,
+      sequence: '0',
+      complete: true,
+      observations: const [LocalObservation(locator: 'other.flac', size: 2)],
+    );
+    final otherAsset = (await library.page(otherSource)).single;
+    final otherTrack = Track(
+      providerId: Track.localProviderId,
+      id: otherAsset.trackId,
+      title: 'Other song',
+      artists: const [],
+    );
+    for (var i = 0; i < 4; i++) {
+      await statistics.recordPlayStarted(otherTrack);
+    }
+    await statistics.recordPlayStarted(
+      Track(
+        providerId: Track.localProviderId,
+        id: 'unindexed-local-track',
+        title: 'Unindexed song',
+        artists: [],
+      ),
+    );
+    for (final asset in [assets[1], otherAsset]) {
+      await library.setFavorite(
+        trackId: asset.trackId,
+        assetId: asset.id,
+        favorite: true,
+      );
+    }
+    final emptySource = await library.createSource();
+    final query = assets[1].observation.locator;
+    final scopes = <String, Map<String, Object?>>{
+      'all sources': {'sort': 'playCountDesc'},
+      'source': scope,
+      'other source': {...scope, 'source': otherSource},
+      'all-source search': {'sort': 'playCountDesc', 'query': query},
+      'source search': {...scope, 'query': query},
+      'all-source favorites': {'sort': 'playCountDesc', 'favorites': true},
+      'source favorites': {...scope, 'favorites': true},
+      'combined filters': {...scope, 'favorites': true, 'query': query},
+      'empty search': {...scope, 'query': 'absent-song'},
+      'empty source': {...scope, 'source': emptySource},
+    };
+    for (final entry in scopes.entries) {
+      await expectOriginalPipeline(entry.value, reason: entry.key);
+    }
+    final allIndex = await library.browseIndex(scopes['all sources']!);
+    expect(allIndex['playCounts'], {
+      assets[1].trackId: 3,
+      assets[2].trackId: 2,
+      otherAsset.trackId: 4,
+    });
+    expect(
+      (await library.browseIndex(scopes['combined filters']!))['playCounts'],
+      {assets[1].trackId: 3},
+    );
+
+    final unknownScope = {...scope, 'source': 'unknown-source'};
+    final unknownIndex = await originalPipeline(unknownScope);
+    expect(await library.browseIndex(unknownScope), unknownIndex);
+    expect(unknownIndex['entries'], isEmpty);
+    expect(unknownIndex['playCounts'], isEmpty);
+    for (final unknown in [
+      unknownScope,
+      {...unknownScope, 'playCounts': unknownIndex['playCounts']},
+    ]) {
+      await expectLater(
+        library.browsePlayback(scope: unknown),
+        throwsA(
+          isA<RustBridgeException>().having(
+            (error) => error.message,
+            'message',
+            'local_library_source_missing',
+          ),
+        ),
+      );
+    }
+
+    final explicitCounts = {assets[0].trackId: 99, 'unindexed-local-track': 50};
+    final explicitScope = {...scope, 'playCounts': explicitCounts};
+    final explicitIndex = await library.browseIndex(explicitScope);
+    expect(explicitIndex['playCounts'], explicitCounts);
+    expect(
+      (explicitIndex['entries'] as List).first['trackId'],
+      assets[0].trackId,
+    );
+    expect(
+      (await library.browsePlayback(scope: explicitScope))
+          .tracks
+          .first
+          .asset
+          .trackId,
+      assets[0].trackId,
+    );
+    for (final invalidCounts in <Object?>[
+      null,
+      [],
+      {assets[0].trackId: -1},
+      {assets[0].trackId: '2'},
+    ]) {
+      final invalidScope = {...scope, 'playCounts': invalidCounts};
+      final invalidInput = throwsA(
+        isA<RustBridgeException>().having(
+          (error) => error.message,
+          'message',
+          'local_library_invalid_input',
+        ),
+      );
+      await expectLater(library.browseIndex(invalidScope), invalidInput);
+      await expectLater(
+        library.browsePlayback(scope: invalidScope),
+        invalidInput,
+      );
+    }
+    expect(
+      await library.browseIndex({
+        ...scope,
+        'sort': 'title',
+        'playCounts': null,
+      }),
+      await library.browseIndex({...scope, 'sort': 'title'}),
+    );
+
+    var otherDescriptor = await library.source(otherSource);
+    for (final availability in [
+      LocalSourceAvailability.offline,
+      LocalSourceAvailability.permissionRequired,
+    ]) {
+      otherDescriptor = await library.setSourceAvailability(
+        source: otherSource,
+        generation: otherDescriptor.generation,
+        availability: availability,
+      );
+      for (final name in [
+        'all sources',
+        'other source',
+        'all-source favorites',
+      ]) {
+        await expectOriginalPipeline(
+          scopes[name]!,
+          reason: '$name with ${availability.name} source',
+        );
+      }
+      final unavailable = await library.browseIndex(scopes['other source']!);
+      expect(
+        (unavailable['entries'] as List).single['trackId'],
+        otherAsset.trackId,
+      );
+      expect(unavailable['playCounts'], {otherAsset.trackId: 4});
+      final playback = await library.browsePlayback(
+        scope: scopes['other source'],
+      );
+      expect(playback.tracks, isEmpty);
+      expect(playback.skipped, 1);
+    }
   });
 }
