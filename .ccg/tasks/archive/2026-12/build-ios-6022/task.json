@@ -1,0 +1,12 @@
+{
+  "id": "build-ios-6022",
+  "title": "Push and build iOS 0.6.2+6022",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "mobile",
+  "currentPhase": "completed",
+  "nextAction": "User signs and tests downloaded unsigned IPA; AV3A device acceptance pending",
+  "createdAt": "2026-12-04T15:20:00Z",
+  "branch": "main"
+}
