@@ -1,0 +1,18 @@
+{
+  "title": "Investigate Android high-quality playback interruptions from supplied diagnostics",
+  "currentPhase": "completed",
+  "risk": "low",
+  "complexity": "M",
+  "nextAction": "Obtain a controlled Master reproduction with source/buffer/underrun timing before selecting a repair",
+  "createdAt": "2026-12-04T13:50:35.9491400Z",
+  "status": "completed",
+  "domain": "playback",
+  "id": "investigate-android-master-underrun",
+  "branch": "main",
+  "validation": {
+    "log_timeline": "187 entries / 8 underruns / 7 after captured atmos load",
+    "flac_slow_origin_regression": "passed",
+    "master_reproduction": "not present in supplied log"
+  },
+  "applicationChanged": false
+}
