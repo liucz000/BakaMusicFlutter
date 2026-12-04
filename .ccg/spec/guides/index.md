@@ -621,6 +621,11 @@ a task retried by another caller. Use the page-owned Miuix feedback host on
 standalone MiuixScaffold pages; a ScaffoldMessenger alone has no registered
 Material Scaffold there.
 
+Native task revisions advance for visible snapshot mutations. Full ledger reloads
+must remain intact; when an existing task's revision is unchanged, reuse its
+immutable Dart snapshot and continue hydrating tasks whose revision changed.
+Preserve any newer live Track binding when deciding whether a snapshot is reusable.
+
 ## Browsing categories over wallpaper
 
 Page-level categories use transparent text, theme-primary selected text, stronger

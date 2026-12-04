@@ -76,6 +76,29 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'ledger reload reuses only snapshots with the same native revision',
+    () async {
+      final fixture = await _LedgerFixture.open(1);
+      final before = fixture.service.tasksNotifier.value.single;
+
+      final unchanged = await fixture.service.reloadTaskForTesting(before.id);
+      expect(identical(unchanged, before), isTrue);
+
+      final cancelled = await fixture.ledger.send('cancel', {
+        'taskId': before.id,
+        'expectedRevision': before.revision,
+      });
+      final nativeTask = cancelled['job'] as Map;
+      final changed = await fixture.service.reloadTaskForTesting(before.id);
+      expect(changed, isNotNull);
+      expect(changed!.revision, nativeTask['revision']);
+      expect(changed.generation, nativeTask['generation']);
+      expect(changed.state, DownloadTaskState.cancelled);
+      expect(identical(changed, before), isFalse);
+    },
+  );
+
+  test(
     'reload preserves existing order and prepends newly observed jobs',
     () async {
       final fixture = await _LedgerFixture.open(32);

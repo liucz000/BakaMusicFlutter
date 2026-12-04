@@ -1,0 +1,12 @@
+{
+  "id": "reuse-download-task-snapshots",
+  "title": "Reuse unchanged download task snapshots during ledger reload",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "medium",
+  "domain": "performance",
+  "currentPhase": "completed",
+  "nextAction": "Archived; commit the completed optimization",
+  "createdAt": "2026-12-04T00:00:00Z",
+  "branch": "main"
+}

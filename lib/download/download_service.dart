@@ -735,6 +735,12 @@ class DownloadService {
   }
 
   @visibleForTesting
+  Future<DownloadTask?> reloadTaskForTesting(String taskId) async {
+    await _reloadNative();
+    return _tasks[taskId];
+  }
+
+  @visibleForTesting
   Future<void> closeForTesting() async {
     _closed = true;
     if (identical(
@@ -1511,6 +1517,13 @@ class DownloadService {
   void _acceptJob(Map<String, dynamic> job, {List<String>? newTaskIds}) {
     final id = job['taskId'] as String;
     _nativeJobs[id] = job;
+    final previous = _tasks[id];
+    final liveTrack = _liveTracks[id];
+    if (previous != null &&
+        previous.revision == job['revision'] &&
+        (liveTrack == null || identical(previous.track, liveTrack))) {
+      return;
+    }
     final req = Map<String, dynamic>.from(job['request'] as Map);
     final phase = job['phase'] as String;
     final state = switch (phase) {
@@ -1532,9 +1545,8 @@ class DownloadService {
       'admitting' || 'resolving' => DownloadNativePhase.resolving,
       _ => DownloadNativePhase.queued,
     };
-    final previous = _tasks[id];
     final track =
-        _liveTracks[id] ??
+        liveTrack ??
         Track.fromJson(
           Map<String, dynamic>.from(job['track'] as Map),
           providerId: (job['entity'] as Map)['providerId'] as String,
