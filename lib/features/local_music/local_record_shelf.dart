@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -34,6 +33,16 @@ class LocalRecord {
   final VoidCallback onOpen;
 }
 
+/// Compare order without allocating identity lists or retaining stale metadata.
+@visibleForTesting
+bool localRecordIdentitiesEqual(List<LocalRecord> a, List<LocalRecord> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i].identity != b[i].identity) return false;
+  }
+  return true;
+}
+
 class LocalRecordShelf extends StatefulWidget {
   const LocalRecordShelf({super.key, required this.records});
   final List<LocalRecord> records;
@@ -49,10 +58,7 @@ class _LocalRecordShelfState extends State<LocalRecordShelf> {
   @override
   void didUpdateWidget(LocalRecordShelf oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (listEquals(
-      oldWidget.records.map((record) => record.identity).toList(),
-      widget.records.map((record) => record.identity).toList(),
-    )) {
+    if (localRecordIdentitiesEqual(oldWidget.records, widget.records)) {
       return;
     }
     final identity = oldWidget.records.isEmpty

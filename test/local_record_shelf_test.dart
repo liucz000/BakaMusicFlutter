@@ -135,6 +135,42 @@ void main() {
     },
   );
 
+  testWidgets('same identities refresh selected metadata, artwork and action', (
+    tester,
+  ) async {
+    await mount(tester, [1, 2, 3]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('local-record-next')));
+    await tester.pumpAndSettle();
+    final updated = [
+      for (final item in records([1, 2, 3]))
+        LocalRecord(
+          identity: item.identity,
+          title: 'Updated ${item.identity}',
+          subtitle: 'Updated artist',
+          artwork: (_) => const ColoredBox(color: Colors.orange),
+          onOpen: () => opened.add(100 + (item.identity as int)),
+        ),
+    ];
+    await mount(tester, [], customRecords: updated);
+    await tester.pumpAndSettle();
+    expect(title(tester), 'Updated 2');
+    expect(find.text('2 / 3'), findsOneWidget);
+    expect(find.text('Updated artist'), findsOneWidget);
+    final cover = find.byKey(const ValueKey<Object>(('local-record-cover', 2)));
+    expect(
+      tester
+          .widget<ColoredBox>(
+            find.descendant(of: cover, matching: find.byType(ColoredBox)),
+          )
+          .color,
+      Colors.orange,
+    );
+    await tester.tapAt(tester.getCenter(cover));
+    expect(opened, [102]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('perspective follows fractional drag and side taps only focus', (
     tester,
   ) async {
