@@ -1,0 +1,14 @@
+{
+  "id": "release-062",
+  "title": "Release 0.6.2 mobile builds",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "medium",
+  "domain": "release",
+  "currentPhase": "completed",
+  "nextAction": "GitHub Actions builds and publishes installers; remote run still in progress",
+  "createdAt": "2026-12-04T10:23:15.854826+00:00",
+  "branch": "main",
+  "commit": "f53edb4598fc6153516335bf88e403d955a4404d",
+  "workflowRun": "https://github.com/Zencok/BakaMusicFlutter/actions/runs/47315546418"
+}
