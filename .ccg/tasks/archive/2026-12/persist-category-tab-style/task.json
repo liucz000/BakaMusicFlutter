@@ -1,0 +1,12 @@
+{
+  "id": "persist-category-tab-style",
+  "title": "Persist the approved browsing selector style in project memory and rules",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "documentation",
+  "currentPhase": "completed",
+  "nextAction": "Archived after documentation consistency checks",
+  "createdAt": "2026-12-04T03:51:37Z",
+  "branch": "main"
+}

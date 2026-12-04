@@ -597,10 +597,21 @@ Material Scaffold there.
 
 ## Browsing categories over wallpaper
 
-Use shared transparent category tabs for page-level browsing and scoped filter
-chip themes for compact filters. Material RawChip can paint an opaque canvas
-under its fill: clear both within the filter scope and verify actual composited
-pixels in light/dark themes. Retain selection semantics and 48px tap targets.
+Page-level categories use transparent text, theme-primary selected text, stronger
+selected weight and a short rounded underline. Reuse BakaCategoryTab for playlist
+categories, chart groups, artist songs/albums and comment sorting. Local browse
+retains TabBar with a transparent backing and rounded label underline. Keep the
+same presentation with wallpaper enabled or disabled; do not restore solid chip
+fills, full-width bar backings or opaque selection blocks.
+
+Compact filters and category pickers use BakaFilterChip or BakaFilterChipTheme:
+light translucent selection tint, a thin border and a checkmark. Keep the existing
+high-contrast opaque fallback. Material RawChip can paint an opaque canvas under
+its fill: clear both within the filter scope, without changing global palettes.
+Verify actual composited pixels in light/dark themes, wallpaper on/off and large
+text. Retain selected/button semantics, disabled behavior and 48px tap targets.
+
 Re-selecting an active artist tab must preserve batch selection; switching to
-another tab retires it. Preserve local browse TabController/TabBarView ownership
-when changing the indicator presentation.
+another tab retires it. Preserve local browse TabController/TabBarView ownership,
+retained state, callbacks and typed category IDs. These browsing rules do not
+automatically redesign settings cards, dialogs or the desktop lyric window.
