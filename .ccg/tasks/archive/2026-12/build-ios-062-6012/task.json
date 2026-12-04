@@ -1,0 +1,23 @@
+{
+  "createdAt": "2026-12-04T13:55:26.3289605Z",
+  "branch": "main",
+  "risk": "low",
+  "complexity": "S",
+  "nextAction": "CI builds unsigned iOS IPA; build/package/device result pending",
+  "currentPhase": "completed",
+  "status": "completed",
+  "id": "build-ios-062-6012",
+  "title": "Push version 0.6.2+6012 and dispatch only iOS build",
+  "domain": "release",
+  "sourceCommit": "78675548e2e8ce4b459d972832206886c00e69e2",
+  "workflow": "ios-unsigned.yml",
+  "runId": 47348676449,
+  "runUrl": "https://github.com/Zencok/BakaMusicFlutter/actions/runs/47348676449",
+  "runStatus": "in_progress",
+  "validation": {
+    "mobile_ci": "31 passed",
+    "version": "0.6.2+6012",
+    "ffi": "61 production symbols checked",
+    "remote_jobs": "one iOS job; no Android workflow at build commit"
+  }
+}
