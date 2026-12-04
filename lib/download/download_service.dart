@@ -418,6 +418,7 @@ class DownloadService {
           backgroundCoordinator ?? IosBackgroundDownloadCoordinator();
 
   static const maxConcurrent = 2;
+  static const _concurrentPrefsKey = 'download.concurrentLimit';
 
   /// Submit a lifecycle event to the Rust contract. URLSession integration
   /// will use the same method once background callbacks are wired.
@@ -463,6 +464,10 @@ class DownloadService {
   final Map<String, Map<String, dynamic>> _nativeJobs = {};
   final Map<String, Track> _liveTracks = {};
   bool _pumping = false;
+  bool _pumpPending = false;
+  Future<void> _concurrencyWrites = Future<void>.value();
+  final ValueNotifier<int> concurrencyNotifier = ValueNotifier(maxConcurrent);
+  int get concurrentLimit => concurrencyNotifier.value;
   bool _hadDownloadLedger = false;
   bool _identityMigrationInProgress = false;
   late final Future<void> Function(Map<String, String>)
@@ -747,6 +752,7 @@ class DownloadService {
     await _backgroundEventsSubscription?.cancel();
     await _backgroundEventChain;
     await _dependencyRechecks;
+    await _concurrencyWrites;
     await _iosStorage?.flush();
     _retryWakeup?.cancel();
     await _ledger.flush();
@@ -754,6 +760,7 @@ class DownloadService {
     tasksNotifier.dispose();
     directoryNotifier.dispose();
     settingsNotifier.dispose();
+    concurrencyNotifier.dispose();
     storageErrorNotifier.dispose();
   }
 
@@ -987,18 +994,25 @@ class DownloadService {
         qualityLabel: quality.label,
       );
 
-  Future<void> retry(String taskId) => _retry(taskId);
+  Future<void> retry(String taskId) async {
+    await _retry(taskId);
+  }
 
-  Future<void> _retry(String taskId, {String? quality}) async {
-    if (_workspaceSuspended || (_workspaceManaged && !_workspace!.active))
-      return;
+  Future<bool> _retry(String taskId, {String? quality}) async {
+    if (_workspaceSuspended || (_workspaceManaged && !_workspace!.active)) {
+      return false;
+    }
     final task = _tasks[taskId];
-    if (task == null || !task.canRetry) return;
+    if (task == null || !task.canRetry) return false;
     _cancellations[taskId]?.cancel();
     await _runs[taskId];
     await _reloadNative();
     final current = _tasks[taskId];
-    if (current == null) return;
+    if (current == null ||
+        !current.canRetry ||
+        current.generation != task.generation) {
+      return false;
+    }
     final result = await _ledger.send('retry', {
       'taskId': taskId,
       'expectedRevision': current.revision,
@@ -1011,6 +1025,7 @@ class DownloadService {
     _acceptJob(Map<String, dynamic>.from(result['job'] as Map));
     _notify();
     _pump();
+    return true;
   }
 
   Future<void> cancel(String taskId, {bool deletePartial = false}) async {
@@ -1222,15 +1237,105 @@ class DownloadService {
   }
 
   Future<void> clearFinished() async {
-    final ids = _taskOrder.where((id) {
-      final state = _tasks[id]?.state;
-      return state == DownloadTaskState.completed ||
-          state == DownloadTaskState.cancelled;
-    }).toList();
-    for (final id in ids) {
-      await remove(id);
+    await _clearRecords({
+      DownloadTaskState.completed,
+      DownloadTaskState.cancelled,
+    });
+  }
+
+  /// Remove failed records without cancelling a task retried by another caller.
+  /// Files and partial artifacts remain owned by the native lifecycle.
+  Future<int> clearFailed() => _clearRecords({DownloadTaskState.failed});
+
+  Future<int> _clearRecords(Set<DownloadTaskState> states) async {
+    final candidates = [
+      for (final id in _taskOrder)
+        if (_tasks[id] case final task? when states.contains(task.state)) task,
+    ];
+    var removed = 0;
+    for (final task in candidates) {
+      await _runs[task.id];
+      await _reloadNative();
+      final current = _tasks[task.id];
+      if (current == null ||
+          current.state != task.state ||
+          current.generation != task.generation) {
+        continue;
+      }
+      try {
+        await _ledger.send('remove', {
+          'taskId': current.id,
+          'expectedRevision': current.revision,
+        });
+      } on DownloadCoordinatorException catch (error) {
+        // A retry/dependency recheck can win after the list command returns.
+        // Its native revision fence preserves the new owner without cancelling.
+        if (error.code != 'revision_conflict') rethrow;
+        await _reloadNative();
+        _notify();
+        continue;
+      }
+      _tasks.remove(current.id);
+      _nativeJobs.remove(current.id);
+      _taskOrder.remove(current.id);
+      removed++;
+      _notify();
     }
-    _notify();
+    return removed;
+  }
+
+  Future<int> retryFailed() async {
+    final candidates = _tasks.values
+        .where(
+          (task) => task.state == DownloadTaskState.failed && task.canRetry,
+        )
+        .toList();
+    var retried = 0;
+    for (final task in candidates) {
+      final current = _tasks[task.id];
+      if (current == null ||
+          current.state != DownloadTaskState.failed ||
+          current.generation != task.generation) {
+        continue;
+      }
+      if (await _retry(task.id)) retried++;
+    }
+    return retried;
+  }
+
+  Future<void> setConcurrentLimit(int limit) async {
+    if (limit < 1 || limit > 5) {
+      throw ArgumentError.value(limit, 'limit', 'must be between 1 and 5');
+    }
+    if (_closed) throw StateError('download_service_closed');
+    final saving = _concurrencyWrites.then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      try {
+        if (!await prefs.setInt(_concurrentPrefsKey, limit)) {
+          throw StateError('download_preferences_not_saved');
+        }
+        try {
+          await _ledger.send('configure', {'concurrency': limit});
+        } catch (_) {
+          await prefs.setInt(_concurrentPrefsKey, concurrentLimit);
+          rethrow;
+        }
+      } catch (_) {
+        // Discard SharedPreferences' optimistic value before another save or
+        // reopen can observe a rejected write.
+        try {
+          await prefs.reload();
+        } catch (_) {}
+        rethrow;
+      }
+      concurrencyNotifier.value = limit;
+      _pump();
+    });
+    _concurrencyWrites = saving.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stack) {},
+    );
+    await saving;
   }
 
   Future<void> setFileNameTemplate(String template) async {
@@ -1587,10 +1692,13 @@ class DownloadService {
   }
 
   void _pump() {
+    if (_pumping) {
+      _pumpPending = true;
+      return;
+    }
     if (_closed ||
         _identityMigrationInProgress ||
         _workspaceStopFailed ||
-        _pumping ||
         !_startQueue ||
         _workspaceSuspended ||
         (_workspaceManaged && !_workspace!.active))
@@ -1601,7 +1709,13 @@ class DownloadService {
           if (!_closed) storageErrorNotifier.value = tr('下载记录保存失败，请检查可用空间后重试');
           _workspaceStopFailed = true;
         })
-        .whenComplete(() => _pumping = false);
+        .whenComplete(() {
+          _pumping = false;
+          if (_pumpPending) {
+            _pumpPending = false;
+            _pump();
+          }
+        });
     unawaited(_dispatching!);
   }
 
@@ -1609,7 +1723,7 @@ class DownloadService {
     while (!_closed &&
         !_identityMigrationInProgress &&
         !_workspaceSuspended &&
-        _running.length < maxConcurrent) {
+        _running.length < concurrentLimit) {
       final claim = await _ledger.send('next');
       if (claim['job'] is! Map) {
         _scheduleWake();
@@ -2192,6 +2306,12 @@ class DownloadService {
 
   Future<void> _restore() async {
     final prefs = await SharedPreferences.getInstance();
+    final savedLimit = prefs.get(_concurrentPrefsKey);
+    concurrencyNotifier.value =
+        savedLimit is int && savedLimit >= 1 && savedLimit <= 5
+        ? savedLimit
+        : maxConcurrent;
+    await _ledger.send('configure', {'concurrency': concurrentLimit});
     EmbeddedLyricOptions? embeddedLyrics;
     if (prefs.containsKey(_embeddedLyricsPrefsKey)) {
       try {

@@ -1,0 +1,13 @@
+{
+  "complexity": "L",
+  "risk": "medium",
+  "nextAction": "Archived; device verification pending",
+  "status": "completed",
+  "branch": "main",
+  "title": "下载管理壁纸适配、状态浏览、批量操作和可保存的同时下载数",
+  "currentPhase": "completed",
+  "domain": "frontend",
+  "createdAt": "2026-12-04T03:32:33.3186563Z",
+  "id": "redesign-download-manager",
+  "completedAt": "2026-12-04T03:43:31.878506+00:00"
+}

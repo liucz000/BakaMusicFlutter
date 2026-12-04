@@ -583,3 +583,14 @@ operation lifetime; retain page-owned callbacks and original scroll controllers.
 Keep short/empty children always scrollable. Pass only insets still owned by the
 scroll content: physically consumed shell/header padding must not be added twice.
 Discovery browse and comments retain their Material refresh presentation.
+
+
+## Download manager settings and bulk record cleanup
+
+Keep the UI concurrency choice synchronized with the native coordinator's own
+admission limit before publishing success; updating only a Dart pump does not
+change native admission. Bulk record cleanup must verify snapshot state,
+generation and native revision after awaited operations, and must never cancel
+a task retried by another caller. Use the page-owned Miuix feedback host on
+standalone MiuixScaffold pages; a ScaffoldMessenger alone has no registered
+Material Scaffold there.

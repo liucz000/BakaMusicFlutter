@@ -11,15 +11,120 @@ import 'package:path/path.dart' as p;
 import '../../download/download_service.dart';
 import '../mv/mv_labels.dart';
 import '../../services/backup_file_service.dart';
-import '../../ui/adaptive/adaptive_layout.dart';
+import '../../ui/wallpaper/theme_wallpaper.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
 import '../../widgets/baka_menu.dart';
 
-class DownloadsPage extends StatelessWidget {
+class DownloadsPage extends StatefulWidget {
   const DownloadsPage({super.key, this.service});
 
   final DownloadService? service;
+
+  @override
+  State<DownloadsPage> createState() => _DownloadsPageState();
+}
+
+enum _DownloadFilter { all, active, completed, failed, cancelled }
+
+class _DownloadsPageState extends State<DownloadsPage> {
+  _DownloadFilter _filter = _DownloadFilter.all;
+  bool _busy = false;
+  final _snackbar = MiuixSnackbarHostState();
+
+  @override
+  void dispose() {
+    _snackbar.dispose();
+    super.dispose();
+  }
+
+  DownloadService get _service => widget.service ?? DownloadService.instance;
+
+  bool _matches(DownloadTask task, _DownloadFilter filter) => switch (filter) {
+    _DownloadFilter.all => true,
+    _DownloadFilter.active =>
+      task.state == DownloadTaskState.queued ||
+          task.state == DownloadTaskState.downloading,
+    _DownloadFilter.completed => task.state == DownloadTaskState.completed,
+    _DownloadFilter.failed => task.state == DownloadTaskState.failed,
+    _DownloadFilter.cancelled => task.state == DownloadTaskState.cancelled,
+  };
+
+  String _filterLabel(_DownloadFilter filter) => switch (filter) {
+    _DownloadFilter.all => tr('全部'),
+    _DownloadFilter.active => tr('进行中'),
+    _DownloadFilter.completed => tr('已完成'),
+    _DownloadFilter.failed => tr('失败'),
+    _DownloadFilter.cancelled => tr('已取消'),
+  };
+
+  void _feedback(String message) {
+    if (!mounted) return;
+    unawaited(_snackbar.showSnackbar(message));
+  }
+
+  Future<void> _run(Future<String> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      _feedback(await action());
+    } catch (_) {
+      _feedback(tr('操作未完成，请重试。'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _batchAction(String action) => _run(() async {
+    switch (action) {
+      case 'retry-failed':
+        final count = await _service.retryFailed();
+        return tr('已重新加入 {0} 个下载任务', [count]);
+      case 'clear-failed':
+        final count = await _service.clearFailed();
+        return tr('已清除 {0} 条失败记录，文件已保留', [count]);
+      case 'clear-finished':
+        await _service.clearFinished();
+        return tr('已清除已完成和已取消的记录，文件已保留');
+      default:
+        throw StateError(action);
+    }
+  });
+
+  Future<void> _taskAction(String action, DownloadTask task) async {
+    if (action == 'details') {
+      _showDetails(context, task);
+      return;
+    }
+    if (action == 'export') {
+      await _run(() async {
+        final location = await BackupFileService.saveFile(
+          task.filePath,
+          fileName: p.basename(task.filePath),
+        );
+        return location == null ? tr('已取消导出') : tr('文件已导出：{0}', [location]);
+      });
+      return;
+    }
+    await _run(() async {
+      switch (action) {
+        case 'cancel':
+          await _service.cancel(task.id);
+          return tr('已取消下载');
+        case 'retry':
+          await _service.retry(task.id);
+          return tr('已重新加入下载队列');
+        case 'remove':
+          await _service.remove(task.id);
+          return tr('已移除记录，文件已保留');
+        case 'delete':
+          await _service.remove(task.id, deleteFiles: true);
+          return tr('文件已删除');
+        default:
+          throw StateError(action);
+      }
+    });
+  }
 
   String _formatBytes(int value) {
     if (value < 1024) return '$value B';
@@ -37,7 +142,11 @@ class DownloadsPage extends StatelessWidget {
       case DownloadTaskState.downloading:
         final received = _formatBytes(task.receivedBytes);
         return task.totalBytes > 0
-            ? '$received / ${_formatBytes(task.totalBytes)}'
+            ? tr('下载中 · {0}% · {1} / {2}', [
+                (task.progress * 100).round(),
+                received,
+                _formatBytes(task.totalBytes),
+              ])
             : tr("{0} / 正在获取大小", [received]);
       case DownloadTaskState.completed:
         if (task.warnings.isNotEmpty) {
@@ -45,7 +154,7 @@ class DownloadsPage extends StatelessWidget {
         }
         return tr("已完成 · {0}", [p.basename(task.filePath)]);
       case DownloadTaskState.failed:
-        return task.error ?? tr("下载失败");
+        return tr('下载失败，请重试或查看详情。');
       case DownloadTaskState.cancelled:
         return task.isVideo ? tr('已取消 · 重试将重新下载') : tr("已取消 · 保留断点数据");
     }
@@ -61,11 +170,7 @@ class DownloadsPage extends StatelessWidget {
     };
   }
 
-  Widget _taskCard(
-    BuildContext context,
-    DownloadTask task,
-    DownloadService service,
-  ) {
+  Widget _taskCard(BuildContext context, DownloadTask task) {
     final theme = MiuixTheme.of(context);
     final active =
         task.state == DownloadTaskState.queued ||
@@ -132,22 +237,8 @@ class DownloadsPage extends StatelessWidget {
                 ),
                 BakaMenu<String>(
                   tooltip: tr('更多操作'),
-                  onSelected: (action) {
-                    switch (action) {
-                      case 'details':
-                        _showDetails(context, task);
-                      case 'cancel':
-                        unawaited(service.cancel(task.id));
-                      case 'retry':
-                        service.retry(task.id);
-                      case 'remove':
-                        unawaited(service.remove(task.id));
-                      case 'delete':
-                        unawaited(service.remove(task.id, deleteFiles: true));
-                      case 'export':
-                        unawaited(_exportTask(context, task));
-                    }
-                  },
+                  enabled: !_busy,
+                  onSelected: (action) => unawaited(_taskAction(action, task)),
                   items: [
                     BakaMenuItem(
                       'details',
@@ -214,28 +305,21 @@ class DownloadsPage extends StatelessWidget {
                     : theme.colors.onSurfaceVariantSummary,
               ),
             ),
+            if (task.state == DownloadTaskState.failed && retryable)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () => unawaited(_taskAction('retry', task)),
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(tr('重试下载')),
+                ),
+              ),
           ],
         ),
       ),
     );
-  }
-
-  Future<void> _exportTask(BuildContext context, DownloadTask task) async {
-    try {
-      final location = await BackupFileService.saveFile(
-        task.filePath,
-        fileName: p.basename(task.filePath),
-      );
-      if (location != null && context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(tr('文件已导出：{0}', [location]))));
-      }
-    } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(tr('导出失败：{0}', [error]))));
-      }
-    }
   }
 
   void _showDetails(BuildContext context, DownloadTask task) => unawaited(
@@ -253,6 +337,11 @@ class DownloadsPage extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               SelectableText(_status(task)),
+              if (task.state == DownloadTaskState.failed &&
+                  task.error != null) ...[
+                const SizedBox(height: 12),
+                SelectableText(task.error!),
+              ],
               if (task.filePath.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 SelectableText(task.filePath),
@@ -282,99 +371,277 @@ class DownloadsPage extends StatelessWidget {
     ),
   );
 
-  @override
-  Widget build(BuildContext context) {
-    AppLocale.watch(context);
-
-    final service = this.service ?? DownloadService.instance;
-    final compact = AdaptiveLayout.of(context).compactHeight;
-    return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
-        title: tr("下载管理"),
-        subtitle: compact
-            ? ''
-            : tr("最多 {0} 个任务同时下载", [DownloadService.maxConcurrent]),
-        navigationIcon: MiuixIconButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Icon(Icons.arrow_back_rounded),
-        ),
-        actions: [
-          MiuixIconButton(
-            onPressed: () => unawaited(service.clearFinished()),
-            child: const Icon(Icons.cleaning_services_outlined),
+  Widget _overview(BuildContext context, List<DownloadTask> tasks) {
+    final theme = MiuixTheme.of(context);
+    final active = tasks
+        .where((task) => _matches(task, _DownloadFilter.active))
+        .length;
+    final completed = tasks
+        .where((task) => _matches(task, _DownloadFilter.completed))
+        .length;
+    final failed = tasks
+        .where((task) => _matches(task, _DownloadFilter.failed))
+        .length;
+    return BakaCard(
+      key: const ValueKey('download-overview'),
+      insideMargin: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(tr('下载任务'), style: theme.textStyles.title3),
+          const SizedBox(height: 8),
+          Text(
+            tr('进行中 {0} · 已完成 {1} · 失败 {2}', [active, completed, failed]),
+            style: theme.textStyles.body2.copyWith(
+              color: theme.colors.onSurfaceVariantSummary,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final filter in _DownloadFilter.values)
+                ChoiceChip(
+                  key: ValueKey('download-filter-${filter.name}'),
+                  label: Text(
+                    tr('{0} {1}', [
+                      _filterLabel(filter),
+                      tasks.where((task) => _matches(task, filter)).length,
+                    ]),
+                  ),
+                  selected: _filter == filter,
+                  onSelected: (_) => setState(() => _filter = filter),
+                ),
+            ],
           ),
         ],
       ),
-      content: (padding) => AdaptivePageBody(
-        padding: padding,
-        builder: (context, padding) => Material(
-          type: MaterialType.transparency,
-          child: ListenableBuilder(
-            listenable: Listenable.merge([
-              service.tasksNotifier,
-              service.storageErrorNotifier,
-            ]),
-            builder: (context, _) {
-              final tasks = service.tasksNotifier.value;
-              final warning = service.storageErrorNotifier.value;
-              if (tasks.isEmpty) {
-                final theme = MiuixTheme.of(context);
-                return CustomScrollView(
-                  slivers: [
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: Padding(
+    );
+  }
+
+  Widget _configuration(BuildContext context) {
+    final theme = MiuixTheme.of(context);
+    return BakaCard(
+      key: const ValueKey('download-configuration'),
+      insideMargin: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 16,
+            children: [
+              Text(tr('同时下载数'), style: theme.textStyles.main),
+              BakaMenu<int>(
+                key: const ValueKey('download-concurrency'),
+                tooltip: tr('同时下载数'),
+                enabled: !_busy,
+                selected: _service.concurrentLimit,
+                items: [
+                  for (var limit = 1; limit <= 5; limit++)
+                    BakaMenuItem(limit, tr('{0} 个任务', [limit])),
+                ],
+                onSelected: (limit) => unawaited(
+                  _run(() async {
+                    await _service.setConcurrentLimit(limit);
+                    return tr('同时下载数已设为 {0}', [limit]);
+                  }),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        tr('{0} 个任务', [_service.concurrentLimit]),
+                        style: theme.textStyles.body2.copyWith(
+                          color: theme.colors.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.expand_more_rounded, size: 20),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            tr('调低后，正在下载的任务会继续；后续任务按新数量开始。'),
+            style: theme.textStyles.footnote1.copyWith(
+              color: theme.colors.onSurfaceVariantSummary,
+            ),
+          ),
+          if (_busy) ...[
+            const SizedBox(height: 12),
+            const MiuixLinearProgressIndicator(),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _empty(BuildContext context, {required bool allEmpty}) {
+    final theme = MiuixTheme.of(context);
+    return Padding(
+      key: const ValueKey('download-empty'),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 40),
+      child: Column(
+        children: [
+          Icon(
+            Icons.download_for_offline_outlined,
+            size: 48,
+            color: theme.colors.onSurfaceVariantSummary,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            allEmpty ? tr('下载列表为空') : tr('暂无{0}的任务', [_filterLabel(_filter)]),
+            style: theme.textStyles.title3,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            allEmpty ? tr('在歌曲菜单中选择“下载”，即可在这里查看进度。') : tr('可以切换到其他分类查看下载任务。'),
+            textAlign: TextAlign.center,
+            style: theme.textStyles.body2.copyWith(
+              color: theme.colors.onSurfaceVariantSummary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    final service = _service;
+    return ThemeWallpaper(
+      child: Builder(
+        builder: (context) => ListenableBuilder(
+          listenable: Listenable.merge([
+            service.tasksNotifier,
+            service.storageErrorNotifier,
+            service.concurrencyNotifier,
+          ]),
+          builder: (context, _) {
+            final tasks = service.tasksNotifier.value;
+            final filtered = tasks
+                .where((task) => _matches(task, _filter))
+                .toList();
+            final warning = service.storageErrorNotifier.value;
+            final failed = tasks.any(
+              (task) => task.state == DownloadTaskState.failed,
+            );
+            final retryable = tasks.any(
+              (task) => task.state == DownloadTaskState.failed && task.canRetry,
+            );
+            final finished = tasks.any(
+              (task) =>
+                  task.state == DownloadTaskState.completed ||
+                  task.state == DownloadTaskState.cancelled,
+            );
+            return MiuixScaffold(
+              snackbarHost: MiuixSnackbarHost(state: _snackbar),
+              containerColor: Colors.transparent,
+              topBar: WallpaperSmallTopAppBar(
+                title: tr('下载管理'),
+                titlePadding: 72,
+                navigationIcon: IconButton(
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                ),
+                actions: [
+                  BakaMenu<String>(
+                    key: const ValueKey('download-actions'),
+                    tooltip: tr('下载操作'),
+                    enabled: !_busy,
+                    onSelected: (action) => unawaited(_batchAction(action)),
+                    items: [
+                      BakaMenuItem(
+                        'retry-failed',
+                        tr('重试失败任务'),
+                        icon: Icons.refresh_rounded,
+                        enabled: retryable,
+                      ),
+                      BakaMenuItem(
+                        'clear-failed',
+                        tr('清除失败记录'),
+                        icon: Icons.error_outline_rounded,
+                        summary: tr('仅清除记录，保留文件'),
+                        enabled: failed,
+                      ),
+                      BakaMenuItem(
+                        'clear-finished',
+                        tr('清除已结束记录'),
+                        icon: Icons.cleaning_services_outlined,
+                        summary: tr('清除已完成和已取消的记录，保留文件'),
+                        enabled: finished,
+                      ),
+                    ],
+                    child: const SizedBox.square(
+                      dimension: 48,
+                      child: Icon(Icons.more_vert_rounded),
+                    ),
+                  ),
+                ],
+              ),
+              content: (padding) => AdaptivePageBody(
+                padding: padding,
+                maxWidth: 720,
+                builder: (context, insets) => Material(
+                  type: MaterialType.transparency,
+                  child: CustomScrollView(
+                    key: const PageStorageKey('downloads-scroll'),
+                    slivers: [
+                      SliverPadding(
                         padding:
-                            padding + const EdgeInsets.symmetric(vertical: 24),
-                        child: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (warning != null)
-                                _storageWarning(context, warning),
-                              Icon(
-                                Icons.download_for_offline_outlined,
-                                size: 48,
-                                color: theme.colors.onSurfaceVariantSummary,
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                tr("下载列表为空"),
-                                style: theme.textStyles.title3,
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                tr("在搜索结果的更多菜单中选择“下载”"),
-                                textAlign: TextAlign.center,
-                                style: theme.textStyles.body2.copyWith(
-                                  color: theme.colors.onSurfaceVariantSummary,
-                                ),
-                              ),
-                            ],
+                            insets + const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                        sliver: SliverList(
+                          delegate: SliverChildBuilderDelegate(
+                            (context, index) {
+                              if (index == 0) {
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: _configuration(context),
+                                );
+                              }
+                              if (index == 1) {
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: _overview(context, tasks),
+                                );
+                              }
+                              if (warning != null && index == 2) {
+                                return _storageWarning(context, warning);
+                              }
+                              final taskIndex =
+                                  index - 2 - (warning == null ? 0 : 1);
+                              if (filtered.isEmpty) {
+                                return _empty(context, allEmpty: tasks.isEmpty);
+                              }
+                              return _taskCard(context, filtered[taskIndex]);
+                            },
+                            childCount:
+                                2 +
+                                (warning == null ? 0 : 1) +
+                                (filtered.isEmpty ? 1 : filtered.length),
                           ),
                         ),
                       ),
-                    ),
-                  ],
-                );
-              }
-              return ListView.builder(
-                key: const PageStorageKey('downloads-scroll'),
-                padding: padding + const EdgeInsets.only(top: 12, bottom: 24),
-                itemCount: tasks.length + (warning == null ? 0 : 1),
-                itemBuilder: (context, index) {
-                  if (warning != null && index == 0) {
-                    return _storageWarning(context, warning);
-                  }
-                  return _taskCard(
-                    context,
-                    tasks[index - (warning == null ? 0 : 1)],
-                    service,
-                  );
-                },
-              );
-            },
-          ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

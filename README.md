@@ -118,6 +118,11 @@ and browse plugin-provided playlists, charts and lyrics, or download tracks wher
 supported. MusicFree-style plugins and LX-compatible adapters run through the
 Rust plugin host; JavaScript is retained for plugin compatibility contracts.
 
+In **Settings → Download management**, view tasks by status, retry failed
+downloads, or clear failed and finished records while keeping downloaded files.
+Choose 1–5 simultaneous downloads; the limit is saved and does not interrupt
+downloads already in progress. This page also follows your custom wallpaper.
+
 In download settings, choose which lyric tracks to embed, arrange original,
 translated and romanized lines, and optionally preserve word timing. These
 choices apply to newly created download tasks and future local lyric search
