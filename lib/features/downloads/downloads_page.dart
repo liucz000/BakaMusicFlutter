@@ -28,6 +28,22 @@ class DownloadsPage extends StatefulWidget {
 
 enum _DownloadFilter { all, active, completed, failed, cancelled }
 
+class _DownloadActionsScope extends InheritedWidget {
+  const _DownloadActionsScope({required this.flags, required super.child});
+
+  final ({bool failed, bool retryable, bool finished}) flags;
+
+  static ({bool failed, bool retryable, bool finished}) of(
+    BuildContext context,
+  ) => context
+      .dependOnInheritedWidgetOfExactType<_DownloadActionsScope>()!
+      .flags;
+
+  @override
+  bool updateShouldNotify(_DownloadActionsScope oldWidget) =>
+      flags != oldWidget.flags;
+}
+
 class _DownloadsPageState extends State<DownloadsPage> {
   _DownloadFilter _filter = _DownloadFilter.all;
   bool _busy = false;
@@ -40,16 +56,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
   }
 
   DownloadService get _service => widget.service ?? DownloadService.instance;
-
-  bool _matches(DownloadTask task, _DownloadFilter filter) => switch (filter) {
-    _DownloadFilter.all => true,
-    _DownloadFilter.active =>
-      task.state == DownloadTaskState.queued ||
-          task.state == DownloadTaskState.downloading,
-    _DownloadFilter.completed => task.state == DownloadTaskState.completed,
-    _DownloadFilter.failed => task.state == DownloadTaskState.failed,
-    _DownloadFilter.cancelled => task.state == DownloadTaskState.cancelled,
-  };
 
   String _filterLabel(_DownloadFilter filter) => switch (filter) {
     _DownloadFilter.all => tr('全部'),
@@ -369,7 +375,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     ),
   );
 
-  Widget _overview(BuildContext context, List<DownloadTask> tasks) =>
+  Widget _overview(BuildContext context, List<int> counts) =>
       SingleChildScrollView(
         key: const ValueKey('download-overview'),
         scrollDirection: Axis.horizontal,
@@ -379,10 +385,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
               BakaCategoryTab(
                 key: ValueKey('download-filter-${filter.name}'),
                 label: Text(
-                  tr('{0} {1}', [
-                    _filterLabel(filter),
-                    tasks.where((task) => _matches(task, filter)).length,
-                  ]),
+                  tr('{0} {1}', [_filterLabel(filter), counts[filter.index]]),
                   maxLines: 1,
                   softWrap: false,
                 ),
@@ -497,42 +500,24 @@ class _DownloadsPageState extends State<DownloadsPage> {
     final service = _service;
     return ThemeWallpaper(
       child: Builder(
-        builder: (context) => ListenableBuilder(
-          listenable: Listenable.merge([
-            service.tasksNotifier,
-            service.storageErrorNotifier,
-            service.concurrencyNotifier,
-          ]),
-          builder: (context, _) {
-            final tasks = service.tasksNotifier.value;
-            final filtered = tasks
-                .where((task) => _matches(task, _filter))
-                .toList();
-            final warning = service.storageErrorNotifier.value;
-            final failed = tasks.any(
-              (task) => task.state == DownloadTaskState.failed,
-            );
-            final retryable = tasks.any(
-              (task) => task.state == DownloadTaskState.failed && task.canRetry,
-            );
-            final finished = tasks.any(
-              (task) =>
-                  task.state == DownloadTaskState.completed ||
-                  task.state == DownloadTaskState.cancelled,
-            );
-            return MiuixScaffold(
-              snackbarHost: MiuixSnackbarHost(state: _snackbar),
-              containerColor: Colors.transparent,
-              topBar: WallpaperSmallTopAppBar(
-                title: tr('下载管理'),
-                titlePadding: 72,
-                navigationIcon: IconButton(
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  onPressed: () => Navigator.of(context).maybePop(),
-                  icon: const Icon(Icons.arrow_back_rounded),
-                ),
-                actions: [
-                  BakaMenu<String>(
+        builder: (context) {
+          final configuration = ListenableBuilder(
+            listenable: service.concurrencyNotifier,
+            builder: (context, _) => _configuration(context),
+          );
+          final topBar = WallpaperSmallTopAppBar(
+            title: tr('下载管理'),
+            titlePadding: 72,
+            navigationIcon: IconButton(
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.arrow_back_rounded),
+            ),
+            actions: [
+              Builder(
+                builder: (context) {
+                  final flags = _DownloadActionsScope.of(context);
+                  return BakaMenu<String>(
                     key: const ValueKey('download-actions'),
                     tooltip: tr('下载操作'),
                     enabled: !_busy,
@@ -542,80 +527,140 @@ class _DownloadsPageState extends State<DownloadsPage> {
                         'retry-failed',
                         tr('重试失败任务'),
                         icon: Icons.refresh_rounded,
-                        enabled: retryable,
+                        enabled: flags.retryable,
                       ),
                       BakaMenuItem(
                         'clear-failed',
                         tr('清除失败记录'),
                         icon: Icons.error_outline_rounded,
                         summary: tr('仅清除记录，保留文件'),
-                        enabled: failed,
+                        enabled: flags.failed,
                       ),
                       BakaMenuItem(
                         'clear-finished',
                         tr('清除已结束记录'),
                         icon: Icons.cleaning_services_outlined,
                         summary: tr('清除已完成和已取消的记录，保留文件'),
-                        enabled: finished,
+                        enabled: flags.finished,
                       ),
                     ],
                     child: const SizedBox.square(
                       dimension: 48,
                       child: Icon(Icons.more_vert_rounded),
                     ),
-                  ),
-                ],
+                  );
+                },
               ),
-              content: (padding) => AdaptivePageBody(
-                padding: padding,
-                maxWidth: 720,
-                builder: (context, insets) => Material(
-                  type: MaterialType.transparency,
-                  child: CustomScrollView(
-                    key: const PageStorageKey('downloads-scroll'),
-                    slivers: [
-                      SliverPadding(
-                        padding:
-                            insets + const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                        sliver: SliverList(
-                          delegate: SliverChildBuilderDelegate(
-                            (context, index) {
-                              if (index == 0) {
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 12),
-                                  child: _configuration(context),
-                                );
-                              }
-                              if (index == 1) {
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 12),
-                                  child: _overview(context, tasks),
-                                );
-                              }
-                              if (warning != null && index == 2) {
-                                return _storageWarning(context, warning);
-                              }
-                              final taskIndex =
-                                  index - 2 - (warning == null ? 0 : 1);
-                              if (filtered.isEmpty) {
-                                return _empty(context, allEmpty: tasks.isEmpty);
-                              }
-                              return _taskCard(context, filtered[taskIndex]);
-                            },
-                            childCount:
-                                2 +
-                                (warning == null ? 0 : 1) +
-                                (filtered.isEmpty ? 1 : filtered.length),
+            ],
+          );
+          return ListenableBuilder(
+            listenable: Listenable.merge([
+              service.tasksNotifier,
+              service.storageErrorNotifier,
+            ]),
+            builder: (context, _) {
+              final tasks = service.tasksNotifier.value;
+              final counts = List<int>.filled(_DownloadFilter.values.length, 0);
+              final filtered = <DownloadTask>[];
+              var failed = false;
+              var retryable = false;
+              var finished = false;
+              for (final task in tasks) {
+                final category = switch (task.state) {
+                  DownloadTaskState.queued ||
+                  DownloadTaskState.downloading => _DownloadFilter.active,
+                  DownloadTaskState.completed => _DownloadFilter.completed,
+                  DownloadTaskState.failed => _DownloadFilter.failed,
+                  DownloadTaskState.cancelled => _DownloadFilter.cancelled,
+                };
+                counts[_DownloadFilter.all.index]++;
+                counts[category.index]++;
+                if (_filter == _DownloadFilter.all || _filter == category) {
+                  filtered.add(task);
+                }
+                if (category == _DownloadFilter.failed) {
+                  failed = true;
+                  retryable = retryable || task.canRetry;
+                }
+                finished =
+                    finished ||
+                    category == _DownloadFilter.completed ||
+                    category == _DownloadFilter.cancelled;
+              }
+              final warning = service.storageErrorNotifier.value;
+              return _DownloadActionsScope(
+                flags: (
+                  failed: failed,
+                  retryable: retryable,
+                  finished: finished,
+                ),
+                child: MiuixScaffold(
+                  snackbarHost: MiuixSnackbarHost(state: _snackbar),
+                  containerColor: Colors.transparent,
+                  topBar: topBar,
+                  content: (padding) => AdaptivePageBody(
+                    padding: padding,
+                    maxWidth: 720,
+                    builder: (context, insets) => Material(
+                      type: MaterialType.transparency,
+                      child: CustomScrollView(
+                        key: const PageStorageKey('downloads-scroll'),
+                        slivers: [
+                          SliverPadding(
+                            padding:
+                                insets +
+                                const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                            sliver: SliverList(
+                              delegate: SliverChildBuilderDelegate(
+                                (context, index) {
+                                  if (index == 0) {
+                                    return Padding(
+                                      padding: const EdgeInsets.only(
+                                        bottom: 12,
+                                      ),
+                                      child: configuration,
+                                    );
+                                  }
+                                  if (index == 1) {
+                                    return Padding(
+                                      padding: const EdgeInsets.only(
+                                        bottom: 12,
+                                      ),
+                                      child: _overview(context, counts),
+                                    );
+                                  }
+                                  if (warning != null && index == 2) {
+                                    return _storageWarning(context, warning);
+                                  }
+                                  final taskIndex =
+                                      index - 2 - (warning == null ? 0 : 1);
+                                  if (filtered.isEmpty) {
+                                    return _empty(
+                                      context,
+                                      allEmpty: tasks.isEmpty,
+                                    );
+                                  }
+                                  return _taskCard(
+                                    context,
+                                    filtered[taskIndex],
+                                  );
+                                },
+                                childCount:
+                                    2 +
+                                    (warning == null ? 0 : 1) +
+                                    (filtered.isEmpty ? 1 : filtered.length),
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            );
-          },
-        ),
+              );
+            },
+          );
+        },
       ),
     );
   }

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:collection';
 import 'dart:ui' as ui;
 
 import 'package:baka_music/data/model/models.dart';
@@ -22,6 +23,25 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'wallpaper_visual_test_support.dart';
+
+class _ObservedTasks extends ListBase<DownloadTask> {
+  _ObservedTasks(this.tasks);
+  final List<DownloadTask> tasks;
+  int reads = 0;
+  @override
+  int get length => tasks.length;
+  @override
+  set length(int value) => throw UnsupportedError('read only');
+  @override
+  DownloadTask operator [](int index) {
+    reads++;
+    return tasks[index];
+  }
+
+  @override
+  void operator []=(int index, DownloadTask value) =>
+      throw UnsupportedError('read only');
+}
 
 class _RejectingPreferencesStore extends InMemorySharedPreferencesStore {
   _RejectingPreferencesStore(super.data) : super.withData();
@@ -127,6 +147,43 @@ Future<void> _mount(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadWallpaperQaFonts);
+
+  testWidgets('progress refresh scans once and retains static controls', (
+    tester,
+  ) async {
+    final fixture = await _Fixture.open(tester);
+    final task = _task('progress', DownloadTaskState.downloading);
+    fixture.service.tasksNotifier.value = [task];
+    await _mount(tester, fixture.service);
+    final configuration = tester.widget(
+      find.byKey(const ValueKey('download-configuration')),
+    );
+    final topBar = tester.widget(find.byType(WallpaperSmallTopAppBar));
+    final actions = tester.widget(
+      find.byKey(const ValueKey('download-actions')),
+    );
+    final updated = _ObservedTasks([
+      task.copyWith(receivedBytes: 768),
+      for (var i = 0; i < 999; i++)
+        _task('queued-$i', DownloadTaskState.queued),
+    ]);
+    fixture.service.tasksNotifier.value = updated;
+    await tester.pump();
+    final currentConfiguration = tester.widget(
+      find.byKey(const ValueKey('download-configuration')),
+    );
+    final currentTopBar = tester.widget(find.byType(WallpaperSmallTopAppBar));
+    final currentActions = tester.widget(
+      find.byKey(const ValueKey('download-actions')),
+    );
+    expect(updated.reads, 1000);
+    expect(identical(configuration, currentConfiguration), isTrue);
+    expect(identical(topBar, currentTopBar), isTrue);
+    expect(identical(actions, currentActions), isTrue);
+    expect(find.textContaining('75%'), findsOneWidget);
+    expect(find.byKey(const ValueKey('queued-998')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'filters select matching task states and retain an empty filter',

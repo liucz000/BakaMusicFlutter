@@ -1508,7 +1508,7 @@ class DownloadService {
     ];
   }
 
-  void _acceptJob(Map<String, dynamic> job) {
+  void _acceptJob(Map<String, dynamic> job, {List<String>? newTaskIds}) {
     final id = job['taskId'] as String;
     _nativeJobs[id] = job;
     final req = Map<String, dynamic>.from(job['request'] as Map);
@@ -1587,17 +1587,27 @@ class DownloadService {
         }),
       );
     }
-    if (!_taskOrder.contains(id)) _taskOrder.insert(0, id);
+    if (previous == null) {
+      if (newTaskIds == null) {
+        _taskOrder.insert(0, id);
+      } else {
+        newTaskIds.add(id);
+      }
+    }
   }
 
   Future<void> _reloadNative() async {
     final result = await _ledger.send('list');
     final ids = <String>{};
+    final newTaskIds = <String>[];
     for (final value in result['jobs'] as List) {
       final job = Map<String, dynamic>.from(value as Map);
       ids.add(job['taskId'] as String);
-      _acceptJob(job);
+      _acceptJob(job, newTaskIds: newTaskIds);
     }
+    // Match repeated front insertion without shifting the whole order for each
+    // restored job. Existing entries retain their positions on every reload.
+    _taskOrder.insertAll(0, newTaskIds.reversed);
     _tasks.removeWhere((id, _) => !ids.contains(id));
     _nativeJobs.removeWhere((id, _) => !ids.contains(id));
     _taskOrder.removeWhere((id) => !ids.contains(id));
