@@ -1,0 +1,12 @@
+{
+  "title": "修复 EAC3 有进度无声及播放详情缺失",
+  "createdAt": "2026-12-04T03:09:52.2616479Z",
+  "status": "completed",
+  "domain": "audio",
+  "id": "fix-eac3-silent-playback",
+  "branch": "main",
+  "currentPhase": "completed",
+  "complexity": "M",
+  "nextAction": "归档并提交推送修复",
+  "risk": "medium"
+}

@@ -279,6 +279,15 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
 
     @Override
     public void onTracksChanged(Tracks tracks) {
+        // ExoPlayer may reach READY with only the no-sample observer enabled
+        // when no renderer supports E-AC-3. Its clock then advances silently,
+        // without a decoder error to activate the application's PCM fallback.
+        if (hasUnsupportedEac3(tracks)) {
+            player.stop();
+            sendError(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                "No playable E-AC-3 audio track", mapOf("index", currentIndex));
+            return;
+        }
         for (int i = 0; i < tracks.getGroups().size(); i++) {
             TrackGroup trackGroup = tracks.getGroups().get(i).getMediaTrackGroup();
 
@@ -296,6 +305,23 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 }
             }
         }
+    }
+
+    private static boolean hasUnsupportedEac3(Tracks tracks) {
+        boolean unsupportedEac3 = false;
+        for (Tracks.Group group : tracks.getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_AUDIO) continue;
+            if (group.isSelected()) return false;
+            for (int i = 0; i < group.length; i++) {
+                String mime = group.getTrackFormat(i).sampleMimeType;
+                int support = group.getTrackSupport(i);
+                if ((MimeTypes.AUDIO_E_AC3.equals(mime) || MimeTypes.AUDIO_E_AC3_JOC.equals(mime))
+                    && (support == C.FORMAT_UNSUPPORTED_TYPE || support == C.FORMAT_UNSUPPORTED_SUBTYPE)) {
+                    unsupportedEac3 = true;
+                }
+            }
+        }
+        return unsupportedEac3;
     }
 
     private boolean updatePositionIfChanged() {
