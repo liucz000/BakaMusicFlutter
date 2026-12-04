@@ -1,0 +1,1 @@
+Investigate whether iOS uses the shared Rust decoder and whether system-first AC-4 playback can remain silent without triggering native fallback. No playback behavior change or device proof is requested. Preserve pre-existing staged changes.

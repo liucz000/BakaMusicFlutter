@@ -1,0 +1,18 @@
+{
+  "id": "investigate-ios-ac4-silence",
+  "title": "Inspect iOS Rust decoding and reported AC-4 silence",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "low",
+  "domain": "playback",
+  "currentPhase": "completed",
+  "nextAction": "Report findings; device sample comparison needed before changing playback policy",
+  "createdAt": "2026-12-04T12:56:51.4518167Z",
+  "branch": "main",
+  "validation": {
+    "flutter_compatibility": "10 passed",
+    "native_ac4_raw_mp4_pcm_seek": "1 passed",
+    "apple_device": "not run"
+  },
+  "implementationChanged": false
+}
