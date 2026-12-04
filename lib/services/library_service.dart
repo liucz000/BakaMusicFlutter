@@ -460,29 +460,54 @@ class LibraryService {
   /// Cumulative local counts, independent of the bounded recent-history list.
   Future<Map<String, int>> localPlayCounts({List<String>? trackIds}) async {
     final counts = <String, int>{};
-    // Platform SQLite need not provide JSON functions. Bound parameter batches
-    // stay below Android SQLite's variable limit and use canonical track keys.
-    for (
-      var offset = 0;
-      trackIds == null ? offset == 0 : offset < trackIds.length;
-      offset += 400
-    ) {
-      final keys = trackIds
-          ?.skip(offset)
-          .take(400)
-          .map((id) => jsonEncode(['music', id]))
-          .toList();
-      final rows = await _database.query(
-        'listening_stats',
-        columns: ['track_key', 'play_count'],
-        where:
-            'provider_id = ? AND play_count > 0'
-            '${keys == null ? '' : " AND track_key IN (${List.filled(keys.length, '?').join(',')})"}',
-        whereArgs: [Track.localProviderId, ...?keys],
-      );
+    void acceptRows(Iterable<Map> rows) {
       for (final row in rows) {
         counts[(jsonDecode(row['track_key'] as String) as List)[1] as String] =
             (row['play_count'] as num).toInt();
+      }
+    }
+
+    const where = 'provider_id = ? AND play_count > 0';
+    const columns = ['track_key', 'play_count'];
+    if (trackIds == null) {
+      acceptRows(
+        await _database.query(
+          'listening_stats',
+          columns: columns,
+          where: where,
+          whereArgs: [Track.localProviderId],
+        ),
+      );
+      return counts;
+    }
+    // Platform SQLite need not provide JSON functions. Bound parameter batches
+    // stay below Android SQLite's variable limit and use canonical track keys.
+    // Send bounded groups together to avoid a platform round trip per query,
+    // without holding an unbounded request/result or starting a write transaction.
+    const querySize = 400;
+    const queriesPerBatch = 16;
+    for (var offset = 0; offset < trackIds.length;) {
+      final batch = _database.batch();
+      for (
+        var query = 0;
+        query < queriesPerBatch && offset < trackIds.length;
+        query++, offset += querySize
+      ) {
+        final keys = trackIds
+            .skip(offset)
+            .take(querySize)
+            .map((id) => jsonEncode(['music', id]))
+            .toList();
+        batch.query(
+          'listening_stats',
+          columns: columns,
+          where:
+              '$where AND track_key IN (${List.filled(keys.length, '?').join(',')})',
+          whereArgs: [Track.localProviderId, ...keys],
+        );
+      }
+      for (final rows in await batch.apply()) {
+        acceptRows((rows as List).cast<Map>());
       }
     }
     return counts;
