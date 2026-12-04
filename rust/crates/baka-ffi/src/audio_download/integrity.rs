@@ -2,6 +2,9 @@
 use reqwest::header::HeaderMap;
 use std::path::{Path, PathBuf};
 
+static CONTENT_RANGE: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^bytes\s+(\d+)-(\d+)/(\d+)$").unwrap());
+
 pub struct Plan {
     pub start: u64,
     pub body: Option<u64>,
@@ -86,8 +89,7 @@ pub fn plan(status: u16, headers: &HeaderMap, existing: u64) -> Result<Plan, Str
     }
     let range =
         header(headers, "content-range")?.ok_or_else(|| invalid("missing content range"))?;
-    let pattern = regex::Regex::new(r"(?i)^bytes\s+(\d+)-(\d+)/(\d+)$").unwrap();
-    let capture = pattern
+    let capture = CONTENT_RANGE
         .captures(range.trim())
         .ok_or_else(|| invalid("invalid content range"))?;
     let number = |i: usize| {
@@ -220,3 +222,7 @@ pub fn corrected_path(path: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
         PathBuf::from(name)
     })
 }
+
+#[cfg(test)]
+#[path = "integrity_tests.rs"]
+mod tests;
