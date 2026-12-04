@@ -1,0 +1,14 @@
+{
+  "id": "reuse-download-range-regex",
+  "title": "复用断点续传响应头正则编译结果",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "native",
+  "currentPhase": "completed",
+  "nextAction": "已归档",
+  "createdAt": "2026-12-04T09:25:06.953288+00:00",
+  "branch": "main",
+  "implementationCommit": "9aa66f846dfb28332bcda4c4dac2233bfd553999",
+  "completedAt": "2026-12-04T09:34:32.557399+00:00"
+}
