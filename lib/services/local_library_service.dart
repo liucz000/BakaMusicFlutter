@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../rust/bridge.dart';
@@ -254,6 +256,12 @@ abstract interface class LocalAssetAccess {
   Future<T> read<T>(String assetId, Future<T> Function() operation);
 }
 
+/// Platform-owned original deletion. False means the user declined system consent.
+/// The library record is removed only after this confirms the original is gone.
+abstract interface class LocalDeletableAssetAccess implements LocalAssetAccess {
+  Future<bool> deleteOriginal(String assetId);
+}
+
 /// Optional platform cleanup after native source deletion has committed.
 /// Adapters defer OS cleanup failures; deletion must not be reported as failed
 /// simply because an opaque grant could not yet be forgotten.
@@ -422,11 +430,18 @@ class LocalLibraryService {
   /// Shared invalidation only; persisted state is owned by Rust, never Dart.
   static final favoritesRevision = ValueNotifier<int>(0);
   static final playlistsRevision = ValueNotifier<int>(0);
+  static final assetsRevision = ValueNotifier<int>(0);
   LocalLibraryService._(this._bridge, this._handle);
   final RustBridge _bridge;
   final String _handle;
+  final Zone _ownerZone = Zone.current;
   Future<void> _tail = Future<void>.value();
   Future<void>? _closing;
+  static final _assetMutationZone = Object();
+  final _assetMutations = <Future<bool>>{};
+  final _assetMutationTokens = <Object>{};
+  bool get _ownsAssetMutation =>
+      _assetMutationTokens.contains(Zone.current[_assetMutationZone]);
 
   static Future<LocalLibraryService> open({
     required RustBridge bridge,
@@ -445,14 +460,24 @@ class LocalLibraryService {
   }
 
   Future<T> _enqueue<T>(Future<T> Function() task) {
-    final next = _tail.then((_) => task());
-    // A failed command must not poison later inspection, retry or close.
-    _tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-    return next;
+    final result = Completer<T>();
+    _ownerZone.run(() {
+      final next = _tail.then((_) => task());
+      // Keep native transport in its owner's zone, while delivering outcomes
+      // through the caller's future (including callers in a different error zone).
+      _tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+      next.then(
+        result.complete,
+        onError: (Object error, StackTrace stack) {
+          result.completeError(error, stack);
+        },
+      );
+    });
+    return result.future;
   }
 
   Future<Object?> _action(Map<String, Object?> action) {
-    if (_closing != null) {
+    if (_closing != null && !_ownsAssetMutation) {
       return Future.error(StateError('local_library_service_closed'));
     }
     return _enqueue(
@@ -466,7 +491,7 @@ class LocalLibraryService {
   }
 
   Future<Object?> _directoryCommand(Map<String, Object?> command) {
-    if (_closing != null) {
+    if (_closing != null && !_ownsAssetMutation) {
       return Future.error(StateError('local_library_service_closed'));
     }
     return _enqueue(
@@ -629,6 +654,79 @@ class LocalLibraryService {
     favoritesRevision.value++;
     playlistsRevision.value++;
     return removed;
+  }
+
+  void _notifyAssetRemoval() {
+    assetsRevision.value++;
+    favoritesRevision.value++;
+    playlistsRevision.value++;
+  }
+
+  /// Remove an indexed song without touching its original file. Native scan
+  /// exclusions keep subsequent refreshes from silently adding it back.
+  Future<void> removeAsset({
+    required String assetId,
+    required String trackId,
+  }) async {
+    await _action({
+      'op': 'removeAsset',
+      'assetId': assetId,
+      'trackId': trackId,
+    });
+    _notifyAssetRemoval();
+  }
+
+  /// Delete the authorized original first, then remove its library entry.
+  /// A declined platform consent leaves the record and file unchanged.
+  Future<bool> deleteAsset({required String assetId, required String trackId}) {
+    if (_closing != null) {
+      return Future.error(StateError('local_library_service_closed'));
+    }
+    final token = Object();
+    _assetMutationTokens.add(token);
+    final operation = runZoned(
+      () => _deleteAsset(assetId: assetId, trackId: trackId),
+      zoneValues: {_assetMutationZone: token},
+    );
+    _assetMutations.add(operation);
+    return operation.whenComplete(() {
+      _assetMutations.remove(operation);
+      _assetMutationTokens.remove(token);
+    });
+  }
+
+  Future<bool> _deleteAsset({
+    required String assetId,
+    required String trackId,
+  }) async {
+    final original = await asset(assetId);
+    if (original.trackId != trackId) {
+      throw StateError('local_media_invalid_identity');
+    }
+    final descriptor = await source(original.sourceId);
+    final access = assetAccess;
+    if (descriptor.kind != LocalSourceKind.directory) {
+      if (access is! LocalDeletableAssetAccess) {
+        throw UnsupportedError('local_original_deletion_unavailable');
+      }
+      if (!await access.deleteOriginal(assetId)) return false;
+      await _action({
+        'op': 'completeExternalDeletion',
+        'assetId': assetId,
+        'trackId': trackId,
+      });
+    } else {
+      await _withAsset(
+        assetId,
+        () => _directoryCommand({
+          'op': 'deleteAsset',
+          'assetId': assetId,
+          'trackId': trackId,
+        }),
+      );
+    }
+    _notifyAssetRemoval();
+    return true;
   }
 
   Future<int> removeSource(String source) async {
@@ -1302,14 +1400,22 @@ class LocalLibraryService {
 
   /// Reject new work immediately, drain already accepted calls, then close the
   /// native connection. Always await before removing files or reopening.
-  Future<void> close() => _closing ??= _enqueue(() async {
-    await _bridge.callEntry('', '__localLibrary', [
-      {
-        'version': 1,
-        'command': {'op': 'close', 'handle': _handle},
-      },
+  Future<void> close() => _closing ??= (() async {
+    // Consent may outlive a page. Drain accepted deletions and their native
+    // completion before closing, while rejecting unrelated new operations.
+    await Future.wait([
+      for (final operation in _assetMutations)
+        operation.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
     ]);
-  });
+    await _enqueue(() async {
+      await _bridge.callEntry('', '__localLibrary', [
+        {
+          'version': 1,
+          'command': {'op': 'close', 'handle': _handle},
+        },
+      ]);
+    });
+  })();
 }
 
 /// Immutable native snapshot unaffected by later playlist edits.

@@ -1,6 +1,6 @@
 # baka-original-io
 
-Internal read-only original-file access for BakaMusic.
+Scoped original-file access for BakaMusic.
 
 `with_read(path, operation)` runs the complete operation inside a synchronous
 Foundation `NSFileCoordinator` read accessor on iOS. Other targets preserve the
@@ -22,9 +22,14 @@ coordinated accessor. Same-path nested reads reuse the existing accessor.
 Provider failures remain I/O failures; redirected paths are rejected until an
 explicit source migration has reconciled identity.
 
-Validation: host tests verify the transparent operation/error contract. The iOS
-implementation type-checks for ARM64; Foundation/provider behavior still requires
-Apple application builds and real device tests.
+`with_delete(path, operation)` uses the iOS coordinator's `ForDeleting` write
+accessor. The caller must validate the authorized root and recheck the expected
+file identity and observation inside that accessor before deleting. Other
+targets retain the same scoped filesystem operation. Do not start a nested read
+coordinator inside the deletion accessor.
+
+Host tests verify the transparent operation/error contract. The deletion
+accessor still requires Apple compilation and real provider/device verification.
 
 Directory grants are registered by the native Files bridge with a borrowed NSURL,
 never bookmark bytes in Dart. `scope::Ticket` retains a capability without opening

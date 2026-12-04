@@ -976,7 +976,7 @@ fn v1_migration_preserves_assets_and_does_not_invent_platform_grants() {
             .db
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        15
+        16
     );
     drop(library);
     assert_eq!(
@@ -1292,7 +1292,7 @@ fn v2_metadata_migration_and_failure_preserve_existing_database() {
                 lib.db
                     .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                     .unwrap(),
-                15
+                16
             );
         }
     }
@@ -1513,7 +1513,7 @@ fn artist_index_migration_backfills_and_rolls_back_on_failure() {
             lib.db
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            15
+            16
         );
         drop(lib);
         assert_eq!(

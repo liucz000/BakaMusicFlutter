@@ -440,7 +440,7 @@ Future<void> tapText(WidgetTester tester, String text) async {
       find.text(text).evaluate().isEmpty) {
     await showPlaylistEditor(tester);
   }
-  if (['上移', '下移', '移出歌单'].contains(text) &&
+  if (['上移', '下移', '从列表移除'].contains(text) &&
       find.text(text).evaluate().isEmpty) {
     await tester.ensureVisible(find.byTooltip('歌曲选项').last);
     await tester.tap(find.byTooltip('歌曲选项').last);
@@ -1847,7 +1847,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(played?.id, 'track-a');
       expect(played?.raw['assetId'], 'a');
-      await tapText(tester, '移出歌单');
+      await tapText(tester, '从列表移除');
       expect(library.changes.last, ('p', 'track-b', false));
       await tapText(tester, '删除歌单');
       await tapText(tester, '取消');

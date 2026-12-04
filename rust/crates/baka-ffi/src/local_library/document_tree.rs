@@ -296,6 +296,12 @@ impl Owner {
         // Metadata publication uses the existing generation and observation CAS.
         let mut stored = 0;
         for (uri, metadata) in &parsed {
+            if library
+                .is_asset_excluded(source, uri)
+                .map_err(|e| e.to_string())?
+            {
+                continue;
+            }
             if metadata["status"] != "parsed" {
                 continue;
             }

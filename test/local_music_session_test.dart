@@ -8,6 +8,8 @@ import 'package:baka_music/services/local_music_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _RealHttp extends HttpOverrides {}
+
 Future<void> complete(LocalMusicSession session) async {
   for (var i = 0; i < 500; i++) {
     if (session.importer.phase == LocalImportPhase.complete) return;
@@ -176,7 +178,28 @@ void main() {
       final source = await session.resolver.resolve(
         LocalMediaResolver.track(asset, title: 'One'),
       );
-      expect(Uri.parse(source.url).scheme, 'file');
+      final uri = Uri.parse(source.url);
+      if (uri.scheme == 'file') {
+        expect(await File.fromUri(uri).readAsBytes(), audio);
+      } else {
+        final client = _RealHttp().createHttpClient(null)
+          ..findProxy = (_) => 'DIRECT';
+        try {
+          final request = await client.getUrl(uri);
+          request.headers.set('Range', 'bytes=0-43');
+          final response = await request.close();
+          expect(response.statusCode, HttpStatus.partialContent);
+          final header = await response.fold<List<int>>(
+            [],
+            (bytes, chunk) => bytes..addAll(chunk),
+          );
+          expect(header.length, 44);
+          expect(header, audio.take(44));
+        } finally {
+          client.close(force: true);
+        }
+      }
+      await LocalMediaResolver.releasePlaybackLease(source.playbackLease);
       expect(session.importer.hasSession, isFalse);
       expect(session.busy, isFalse);
       await expectLater(

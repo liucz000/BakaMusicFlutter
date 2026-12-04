@@ -1266,8 +1266,9 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                   ),
                   BakaMenuItem(
                     'remove',
-                    tr('移出歌单'),
+                    tr('从列表移除'),
                     icon: Icons.playlist_remove_rounded,
+                    summary: tr('仅从当前歌单移除，保留原文件'),
                   ),
                 ],
                 onExtraAction: (action) => _run(() async {

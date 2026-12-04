@@ -631,7 +631,7 @@ void main() {
           await tap(tester, '歌曲选项');
           await waitFor(tester, find.text('从列表移除'));
           await tap(tester, '从列表移除');
-          await waitFor(tester, find.text('已完成'));
+          await waitFor(tester, find.text('已从列表移除，原文件已保留。'));
           expect(player.queueNotifier.value.tracks, isEmpty);
           expect(player.currentTrack.value, isNull);
           expect(find.byType(PlayerQueuePage), findsOneWidget);

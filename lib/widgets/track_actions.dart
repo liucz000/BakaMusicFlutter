@@ -184,14 +184,26 @@ Future<void> showTrackActions(
         ),
       ],
       for (final e in {
-        if (onRemove != null)
+        if ((onRemove != null || track.isLocal) &&
+            !extraItems.any((item) => item.value == 'remove'))
           'remove': (tr("从列表移除"), Icons.remove_circle_outline),
       }.entries)
         BakaMenuItem(
           e.key,
           e.value.$1,
           icon: e.value.$2,
+          summary: track.isLocal && onRemove == null
+              ? tr('从本地音乐移除，保留原文件')
+              : null,
           destructive: e.key == 'remove',
+        ),
+      if (track.isLocal)
+        BakaMenuItem(
+          'deleteLocalFile',
+          tr('删除本地文件'),
+          icon: Icons.delete_forever_outlined,
+          summary: tr('删除原文件，同时移除本地歌曲记录'),
+          destructive: true,
         ),
     ],
   );
@@ -365,6 +377,7 @@ Future<void> showTrackActions(
           choice.$1,
           quality: choice.$2,
         );
+        if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -376,7 +389,61 @@ Future<void> showTrackActions(
         );
         return;
       case 'remove':
-        await onRemove!();
+        if (onRemove != null) {
+          await onRemove();
+        } else if (track.isLocal) {
+          final library =
+              localLibrary ??
+              await LibraryService.instance.localLibraryFor(track);
+          await library.removeAsset(
+            assetId: track.raw['assetId'] as String,
+            trackId: track.id as String,
+          );
+        }
+        feedback(track.isLocal ? tr('已从列表移除，原文件已保留。') : tr('已完成'));
+        return;
+      case 'deleteLocalFile':
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(tr('删除本地文件')),
+            content: Text(
+              tr('将删除“{0}”的原文件，并从本地音乐和歌单中移除。此操作无法撤销。', [track.title]),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: Text(tr('取消')),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                style: TextButton.styleFrom(
+                  foregroundColor: Theme.of(dialogContext).colorScheme.error,
+                ),
+                child: Text(tr('删除文件')),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true ||
+            !context.mounted ||
+            ownerRoute?.isActive == false) {
+          return;
+        }
+        // Let the confirmation route finish its history update, then require
+        // the original page to still own this destructive action.
+        await Future<void>.delayed(Duration.zero);
+        if (!ownerActive()) return;
+        final library =
+            localLibrary ??
+            await LibraryService.instance.localLibraryFor(track);
+        if (!ownerActive()) return;
+        final deleted = await library.deleteAsset(
+          assetId: track.raw['assetId'] as String,
+          trackId: track.id as String,
+        );
+        feedback(deleted ? tr('本地文件已删除。') : tr('已取消删除，原文件和歌曲记录已保留。'));
+        return;
       case 'playlist':
         if (track.isLocal) {
           final library =
@@ -455,6 +522,8 @@ Future<void> showTrackActions(
                   ? '歌单操作失败，请重试。'
                   : action == 'favorite'
                   ? '收藏更新失败，请重试。'
+                  : action == 'deleteLocalFile'
+                  ? '删除未完成，歌曲记录已保留。请重试或刷新列表。'
                   : '操作失败，请重试。',
             )
           : tr("操作失败：{0}", [e]),

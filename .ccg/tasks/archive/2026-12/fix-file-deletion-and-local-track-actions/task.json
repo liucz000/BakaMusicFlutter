@@ -1,0 +1,13 @@
+{
+  "complexity": "L",
+  "branch": "main",
+  "createdAt": "2026-12-04T03:46:39.0560241Z",
+  "domain": "local-music",
+  "status": "completed",
+  "risk": "high",
+  "id": "fix-file-deletion-and-local-track-actions",
+  "title": "修复下载文件真实删除并添加本地歌曲移除与删除",
+  "currentPhase": "completed",
+  "nextAction": "Archived; physical-device verification pending",
+  "completedAt": "2026-12-04T04:19:57.214444+00:00"
+}

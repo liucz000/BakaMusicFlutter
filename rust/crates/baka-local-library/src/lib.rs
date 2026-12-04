@@ -19,6 +19,7 @@ mod metadata;
 mod originals;
 mod playlists;
 mod relocation;
+mod removal;
 #[cfg(test)]
 mod rescan_tests;
 mod sources;
@@ -123,7 +124,7 @@ impl Library {
             tx.execute_batch(include_str!("schema.sql"))?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
             tx.pragma_update(None, "user_version", 1)?;
-        } else if !(1..=15).contains(&version) || app != APPLICATION_ID {
+        } else if !(1..=16).contains(&version) || app != APPLICATION_ID {
             return Err(Error::IncompatibleDatabase);
         }
         if version < 2 {
@@ -181,6 +182,10 @@ impl Library {
         if version < 15 {
             metadata::migrate_quality_tiers(&tx)?;
             tx.pragma_update(None, "user_version", 15)?;
+        }
+        if version < 16 {
+            tx.execute_batch("CREATE TABLE IF NOT EXISTS excluded_assets(source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE, locator TEXT NOT NULL, PRIMARY KEY(source_id,locator));")?;
+            tx.pragma_update(None, "user_version", 16)?;
         }
         tx.commit()?;
         Ok(Self { db })
@@ -395,6 +400,9 @@ impl Library {
         };
         scan.validate(&batch)?;
         for observed in batch.observations() {
+            if removal::is_excluded(&tx, source, &observed.locator)? {
+                continue;
+            }
             let existing = tx.query_row(
                 "SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision
                  FROM assets a JOIN tracks t ON t.asset_id=a.id WHERE a.source_id=?1 AND a.locator=?2",
@@ -475,6 +483,9 @@ impl Library {
         }
         if let Some(locations) = locations {
             for location in locations {
+                if removal::is_excluded(&tx, source, &location.locator)? {
+                    continue;
+                }
                 tx.execute("INSERT INTO asset_directories(asset_id,source_id,directory_id,relative_directory)
                     SELECT id,source_id,?3,?4 FROM assets WHERE source_id=?1 AND locator=?2
                     ON CONFLICT(asset_id) DO UPDATE SET directory_id=excluded.directory_id,relative_directory=excluded.relative_directory",

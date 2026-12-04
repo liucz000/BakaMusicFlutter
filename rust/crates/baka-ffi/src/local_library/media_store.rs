@@ -165,6 +165,12 @@ impl Owner {
             )
             .map_err(|e| e.to_string())?;
         for entry in &entries {
+            if library
+                .is_asset_excluded(source, &entry.uri)
+                .map_err(|e| e.to_string())?
+            {
+                continue;
+            }
             let asset = library
                 .asset_by_locator(source, &entry.uri)
                 .map_err(|e| e.to_string())?;

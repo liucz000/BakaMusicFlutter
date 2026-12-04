@@ -1770,6 +1770,16 @@ const english = <String, String>{
   "重试失败任务": "Retry failed downloads",
   "操作未完成，请重试。": "The action could not be completed. Please try again.",
   "下载失败，请重试或查看详情。": "Download failed. Retry or view details.",
+  "删除本地文件": "Delete local file",
+  "删除原文件，同时移除本地歌曲记录": "Delete the original and remove its local library entry",
+  "从本地音乐移除，保留原文件": "Remove from the local library; keep the original",
+  "仅从当前歌单移除，保留原文件": "Remove from this playlist only; keep the original",
+  "已从列表移除，原文件已保留。": "Removed from the list. The original file was kept.",
+  "将删除“{0}”的原文件，并从本地音乐和歌单中移除。此操作无法撤销。": "Delete the original file for “{0}” and remove it from local music and playlists? This cannot be undone.",
+  "本地文件已删除。": "Local file deleted.",
+  "已取消删除，原文件和歌曲记录已保留。":
+      "Deletion cancelled. The original file and library entry were kept.",
+  "删除未完成，歌曲记录已保留。请重试或刷新列表。": "Deletion could not be completed. The library entry was kept. Retry or refresh the list.",
 };
 const traditionalChinese = <String, String>{
   "显示布局": "顯示佈局",
@@ -3469,4 +3479,13 @@ const traditionalChinese = <String, String>{
   "重试失败任务": "重試失敗任務",
   "操作未完成，请重试。": "操作未完成，請重試。",
   "下载失败，请重试或查看详情。": "下載失敗，請重試或查看詳情。",
+  "删除本地文件": "刪除本機檔案",
+  "删除原文件，同时移除本地歌曲记录": "刪除原檔案，同時移除本機歌曲記錄",
+  "从本地音乐移除，保留原文件": "從本機音樂移除，保留原檔案",
+  "仅从当前歌单移除，保留原文件": "僅從目前歌單移除，保留原檔案",
+  "已从列表移除，原文件已保留。": "已從清單移除，原檔案已保留。",
+  "将删除“{0}”的原文件，并从本地音乐和歌单中移除。此操作无法撤销。": "將刪除「{0}」的原檔案，並從本機音樂和歌單中移除。此操作無法復原。",
+  "本地文件已删除。": "本機檔案已刪除。",
+  "已取消删除，原文件和歌曲记录已保留。": "已取消刪除，原檔案和歌曲記錄已保留。",
+  "删除未完成，歌曲记录已保留。请重试或刷新列表。": "刪除未完成，歌曲記錄已保留。請重試或重新整理清單。",
 };

@@ -8,10 +8,10 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-mod embed;
 mod document_lyrics;
 mod document_tree;
 mod documents;
+mod embed;
 mod lyrics;
 mod media_store;
 mod metadata;
@@ -66,6 +66,13 @@ struct Request {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Command {
+    DeleteAsset {
+        handle: String,
+        #[serde(rename = "assetId")]
+        asset_id: String,
+        #[serde(rename = "trackId")]
+        track_id: String,
+    },
     Open {
         directory: String,
     },
@@ -207,6 +214,14 @@ enum Command {
     deny_unknown_fields
 )]
 enum Action {
+    RemoveAsset {
+        asset_id: String,
+        track_id: String,
+    },
+    CompleteExternalDeletion {
+        asset_id: String,
+        track_id: String,
+    },
     BrowsePlayback {
         source: Option<String>,
         query: Option<String>,
@@ -515,6 +530,43 @@ impl Owner {
         let metadata_only = matches!(&request.command, Command::ResolveMetadata { .. });
         let lyrics_only = matches!(&request.command, Command::ResolveLyrics { .. });
         match request.command {
+            Command::DeleteAsset {
+                handle,
+                asset_id,
+                track_id,
+            } => {
+                let _writer = crate::download_tags::WRITER
+                    .lock()
+                    .map_err(|_| "local_library_original_writer_poisoned")?;
+                let asset = self
+                    .library(&handle)?
+                    .asset(&asset_id)
+                    .map_err(|e| e.to_string())?;
+                let source = self
+                    .library(&handle)?
+                    .source(&asset.source_id)
+                    .map_err(|e| e.to_string())?;
+                let binding = self
+                    .roots
+                    .get(&asset.source_id)
+                    .ok_or("local_library_directory_unbound")?;
+                if source.kind != "directory"
+                    || source.availability != "available"
+                    || source.generation != binding.generation.to_string()
+                    || source.grant_ref.as_deref() != Some(binding.grant_ref.as_str())
+                {
+                    return Err("local_library_directory_binding_mismatch".into());
+                }
+                let root = binding.directory.clone();
+                let _scope = directory_scope(&binding.grant_ref, &root)
+                    .map_err(|_| "local_library_source_unavailable")?;
+                let removed = self
+                    .library(&handle)?
+                    .delete_directory_asset(&asset_id, &track_id, &root)
+                    .map_err(|e| e.to_string())?;
+                self.documents.remove(&asset_id);
+                Ok(json!(removed))
+            }
             Command::Open { directory } => {
                 if self.opened.is_some() {
                     return Err("local_library_already_open".into());
@@ -648,9 +700,13 @@ impl Owner {
                 self.documents.remove(&asset_id);
                 Ok(Value::Null)
             }
-            Command::EmbedMedia { handle, asset_id, track_id, lyrics, cover_base64 } => {
-                self.embed_media(&handle, &asset_id, &track_id, lyrics, cover_base64)
-            }
+            Command::EmbedMedia {
+                handle,
+                asset_id,
+                track_id,
+                lyrics,
+                cover_base64,
+            } => self.embed_media(&handle, &asset_id, &track_id, lyrics, cover_base64),
             Command::ResolveAsset { handle, asset_id }
             | Command::ResolveMetadata { handle, asset_id }
             | Command::ResolveLyrics { handle, asset_id }
@@ -722,9 +778,15 @@ impl Owner {
                 }
                 if lyrics_only {
                     let root_directory = root.directory.clone();
-                    let preferred = self.library(&handle)?.prefer_embedded_lyrics(&asset.id, false).map_err(|e| e.to_string())?;
-                    let embedded = preferred.then(|| lyrics::read_document(std::fs::File::open(&canonical)));
-                    let value = embedded.filter(|value| value["source"] != "none").unwrap_or_else(|| lyrics::read(&canonical, &root_directory));
+                    let preferred = self
+                        .library(&handle)?
+                        .prefer_embedded_lyrics(&asset.id, false)
+                        .map_err(|e| e.to_string())?;
+                    let embedded =
+                        preferred.then(|| lyrics::read_document(std::fs::File::open(&canonical)));
+                    let value = embedded
+                        .filter(|value| value["source"] != "none")
+                        .unwrap_or_else(|| lyrics::read(&canonical, &root_directory));
                     return Ok(json!({"assetId":asset.id,"trackId":asset.track_id,"lyrics":value}));
                 }
                 if artwork_only {
@@ -1043,6 +1105,11 @@ impl Owner {
                 Ok(Value::Null)
             }
             Command::Execute { handle, action } => {
+                let removed_asset = match &action {
+                    Action::RemoveAsset { asset_id, .. }
+                    | Action::CompleteExternalDeletion { asset_id, .. } => Some(asset_id.clone()),
+                    _ => None,
+                };
                 let removed_source = match &action {
                     Action::RemoveSource { source } => Some(source.clone()),
                     _ => None,
@@ -1057,6 +1124,9 @@ impl Owner {
                 };
                 let library = self.library(&handle)?;
                 let result = execute(library, action).map_err(|e| e.to_string())?;
+                if let Some(asset) = removed_asset {
+                    self.documents.remove(&asset);
+                }
                 if let Some(source) = removed_source {
                     self.roots.remove(&source);
                     self.documents
@@ -1092,6 +1162,12 @@ fn counter(value: &str) -> baka_local_library::Result<u64> {
 }
 fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<Value> {
     Ok(match action {
+        Action::RemoveAsset { asset_id, track_id } => {
+            json!(library.remove_asset(&asset_id, &track_id)?)
+        }
+        Action::CompleteExternalDeletion { asset_id, track_id } => {
+            json!(library.complete_external_deletion(&asset_id, &track_id)?)
+        }
         Action::BrowsePlayback {
             source,
             query,

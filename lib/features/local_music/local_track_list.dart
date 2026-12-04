@@ -1596,6 +1596,13 @@ class _LocalTrackListState extends State<LocalTrackList> {
         context,
         _collectionTrack(entry),
         localLibrary: library,
+        onRemove: _favoritesOnly
+            ? () => library.setFavorite(
+                trackId: entry.asset.trackId,
+                assetId: entry.asset.id,
+                favorite: false,
+              )
+            : null,
         onFeedback: (message) {
           if (mounted &&
               owner == _ownerRevision &&

@@ -66,6 +66,11 @@ Third-party components retain their own licenses; see [License](#license).
 - Use the management icon beside My playlists to reorder or batch-delete playlists. Long-press a song to enter selection mode with that song selected, or long-press the Songs heading to start without a selection. Tap cards to toggle selection, or swipe left on both ends of a range: an unselected start selects the range, and a selected start clears it; removing entries keeps the original music files.
 - Play original local files directly on Android, without importing audio copies
   into app storage. Source files and access permissions must remain available.
+- In a local song's menu, **Remove from list** keeps the original file. In a
+  playlist or favorites, it removes only that membership; in the song browser,
+  it removes the song from the local library and subsequent scans. Remove and
+  add its source again to include it. **Delete local file** asks for
+  confirmation before deleting the original, with system approval when required.
 - Use the same collection views and player across local and online workspaces,
   with separate saved queue drafts.
 

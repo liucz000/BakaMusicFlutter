@@ -15,6 +15,7 @@ class LocalMusicSession extends ChangeNotifier {
     importer = LocalImportController(library);
     resolver = LocalMediaResolver(library);
     importer.addListener(_onImport);
+    LocalLibraryService.assetsRevision.addListener(_onAssetsChanged);
   }
   final LocalLibraryService library;
   late final LocalImportController importer;
@@ -45,6 +46,12 @@ class LocalMusicSession extends ChangeNotifier {
 
   void _notify() {
     if (!_disposed) notifyListeners();
+  }
+
+  void _onAssetsChanged() {
+    if (_closing || _disposed) return;
+    _revision++;
+    _notify();
   }
 
   void _onImport() {
@@ -275,6 +282,7 @@ class LocalMusicSession extends ChangeNotifier {
           await importer.shutdown();
           await library.close();
           _closed = true;
+          LocalLibraryService.assetsRevision.removeListener(_onAssetsChanged);
           importer.removeListener(_onImport);
           importer.dispose();
         }).catchError((Object failure) {

@@ -23,7 +23,7 @@ mod flac;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const BUFFER: usize = 1024 * 1024;
 // Also bounds aggregate peak memory when several download workers finish together.
-static WRITER: Mutex<()> = Mutex::new(());
+pub(super) static WRITER: Mutex<()> = Mutex::new(());
 
 #[derive(Deserialize, Default)]
 pub(super) struct Request {

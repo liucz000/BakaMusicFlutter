@@ -81,7 +81,10 @@ class AndroidOriginalMusicInbox extends ChangeNotifier {
 /// Platform access is scoped around serialized native reads and writes. No URI-to-path
 /// conversion, file copies, or descriptor persistence in Flutter.
 class AndroidOriginalMusicAccess
-    implements LocalLyricAssetAccess, LocalWritableAssetAccess {
+    implements
+        LocalLyricAssetAccess,
+        LocalWritableAssetAccess,
+        LocalDeletableAssetAccess {
   AndroidOriginalMusicAccess(
     this.library, {
     MethodChannel? channel,
@@ -265,6 +268,49 @@ class AndroidOriginalMusicAccess
   @override
   Future<T> write<T>(String assetId, Future<T> Function() operation) =>
       _access(assetId, operation, writable: true);
+
+  @override
+  Future<bool> deleteOriginal(String assetId) {
+    final next = _tail.then((_) async {
+      final asset = await library.asset(assetId);
+      final source = await library.source(asset.sourceId);
+      final reference = source.grantRef;
+      final raw = asset.observation.locator;
+      final uri = Uri.tryParse(raw);
+      final root =
+          reference?.startsWith(LocalLibraryService.documentTreePrefix) == true
+          ? Uri.tryParse(
+              reference!.substring(
+                LocalLibraryService.documentTreePrefix.length,
+              ),
+            )
+          : null;
+      final treeAuthorized =
+          root?.scheme == 'content' &&
+          uri?.authority == root?.authority &&
+          root!.pathSegments.length == 2 &&
+          root.pathSegments.first == 'tree' &&
+          uri!.pathSegments.length == 4 &&
+          uri.pathSegments[0] == 'tree' &&
+          uri.pathSegments[1] == root.pathSegments[1] &&
+          uri.pathSegments[2] == 'document';
+      final authorized =
+          (reference == LocalLibraryService.mediaStoreGrant &&
+              uri?.authority == 'media') ||
+          treeAuthorized ||
+          reference == '$prefix$raw';
+      if (!authorized || uri?.scheme != 'content' || uri!.host.isEmpty) {
+        throw PlatformException(code: 'original_music_permission_required');
+      }
+      final deleted = await _channel.invokeMethod<bool>('delete', {'uri': raw});
+      if (deleted == null) {
+        throw const FormatException('original_music_invalid_delete_result');
+      }
+      return deleted;
+    });
+    _tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return next;
+  }
 
   Future<T> _access<T>(
     String assetId,

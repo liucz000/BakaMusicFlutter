@@ -1661,5 +1661,14 @@
   "重试下载": "Retry download",
   "重试失败任务": "Retry failed downloads",
   "操作未完成，请重试。": "The action could not be completed. Please try again.",
-  "下载失败，请重试或查看详情。": "Download failed. Retry or view details."
+  "下载失败，请重试或查看详情。": "Download failed. Retry or view details.",
+  "删除本地文件": "Delete local file",
+  "删除原文件，同时移除本地歌曲记录": "Delete the original and remove its local library entry",
+  "从本地音乐移除，保留原文件": "Remove from the local library; keep the original",
+  "仅从当前歌单移除，保留原文件": "Remove from this playlist only; keep the original",
+  "已从列表移除，原文件已保留。": "Removed from the list. The original file was kept.",
+  "将删除“{0}”的原文件，并从本地音乐和歌单中移除。此操作无法撤销。": "Delete the original file for “{0}” and remove it from local music and playlists? This cannot be undone.",
+  "本地文件已删除。": "Local file deleted.",
+  "已取消删除，原文件和歌曲记录已保留。": "Deletion cancelled. The original file and library entry were kept.",
+  "删除未完成，歌曲记录已保留。请重试或刷新列表。": "Deletion could not be completed. The library entry was kept. Retry or refresh the list."
 }

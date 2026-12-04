@@ -17,6 +17,117 @@ fn open(owner: &mut Owner, path: &Path) -> String {
 }
 
 #[test]
+fn explicit_removal_json_checks_identity_and_content_completion_kind() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut owner = Owner::default();
+    let handle = open(&mut owner, directory.path());
+    for kind in ["directory", "mediaStore", "documentTree"] {
+        let library = owner.library(&handle).unwrap();
+        let source = library.register_source("Music", kind, kind).unwrap();
+        library
+            .set_source_availability(&source.id, 0, "available")
+            .unwrap();
+        let generation = library.start_scan(&source.id).unwrap();
+        library
+            .commit_batch(
+                &source.id,
+                generation,
+                0,
+                vec![Observation {
+                    locator: "content://media/song".into(),
+                    size: 10,
+                    modified_ms: Some(1000),
+                }],
+                true,
+            )
+            .unwrap();
+        let asset = library.page(&source.id, None, 1).unwrap().remove(0);
+        assert!(
+            owner
+                .command(action(
+                    &handle,
+                    json!({"op":"removeAsset","assetId":asset.id,"trackId":"wrong"})
+                ))
+                .is_err()
+        );
+        let completion = owner.command(action(
+            &handle,
+            json!({"op":"completeExternalDeletion","assetId":asset.id,"trackId":asset.track_id}),
+        ));
+        if kind == "directory" {
+            assert!(completion.is_err());
+            assert_eq!(
+                owner
+                    .command(action(
+                        &handle,
+                        json!({"op":"removeAsset","assetId":asset.id,"trackId":asset.track_id})
+                    ))
+                    .unwrap(),
+                true
+            );
+        } else {
+            assert_eq!(completion.unwrap(), true);
+        }
+        assert!(owner.library(&handle).unwrap().asset(&asset.id).is_err());
+        assert!(
+            owner
+                .library(&handle)
+                .unwrap()
+                .is_asset_excluded(&source.id, "content://media/song")
+                .unwrap()
+        );
+    }
+}
+
+#[test]
+fn directory_deletion_json_requires_live_binding_and_removes_exact_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let file = root.join("song.flac");
+    std::fs::write(&file, b"audio").unwrap();
+    let mut owner = Owner::default();
+    let handle = open(&mut owner, directory.path());
+    let library = owner.library(&handle).unwrap();
+    let source = library
+        .register_source("Music", "directory", "grant")
+        .unwrap();
+    library
+        .set_source_availability(&source.id, 0, "available")
+        .unwrap();
+    let generation = library.start_scan(&source.id).unwrap();
+    let observation =
+        documents::observation(&std::fs::File::open(&file).unwrap(), file.to_str().unwrap())
+            .unwrap();
+    library
+        .commit_batch(&source.id, generation, 0, vec![observation], true)
+        .unwrap();
+    let asset = library.page(&source.id, None, 1).unwrap().remove(0);
+    let deletion = request(
+        json!({"op":"deleteAsset","handle":handle,"assetId":asset.id,"trackId":asset.track_id}),
+    );
+    assert!(owner.command(deletion.clone()).is_err());
+    assert!(file.is_file());
+    owner.roots.insert(
+        source.id.clone(),
+        RootBinding {
+            directory: root,
+            grant_ref: "grant".into(),
+            generation,
+        },
+    );
+    assert_eq!(owner.command(deletion).unwrap(), true);
+    assert!(!file.exists());
+    assert!(
+        owner
+            .library(&handle)
+            .unwrap()
+            .page(&source.id, None, 1)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
 fn metadata_batch_json_preserves_requested_occurrences_and_bounds() {
     let directory = tempfile::tempdir().unwrap();
     let mut owner = Owner::default();

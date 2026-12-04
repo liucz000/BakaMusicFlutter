@@ -4,6 +4,18 @@ Rust owns original-file recognition, metadata, identity and scan commits. Androi
 adapters supply authorized descriptors and bounded directory batches; Flutter owns
 UI orchestration. Music is read from its original source without copying it.
 
+## Explicit song removal
+
+`removeAsset` removes an exact asset/track pair from the index while preserving
+the original. Source-scoped exclusions prevent refreshes from restoring removed
+entries; removing and adding the source again clears those exclusions.
+`deleteAsset` deletes a directory original only through its live authorized root
+and security scope, with identity and observation checks before file I/O.
+For content providers, the OS adapter must verify deletion before calling
+`completeExternalDeletion`. Cancellation and refused deletion preserve the index.
+Successful removal updates favorites and playlist memberships; independently
+indexed representations of the same file are reconciled by their own scans.
+
 ## Android MediaStore default scan
 
 `mediaStoreStart` / `mediaStoreBatch` accept bounded system audio cursor rows

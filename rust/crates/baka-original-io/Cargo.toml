@@ -1,6 +1,6 @@
 [package]
 name = "baka-original-io"
-description = "Coordinated read-only access to original local media."
+description = "Coordinated scoped access to original local media."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

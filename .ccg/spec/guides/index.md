@@ -615,3 +615,15 @@ Re-selecting an active artist tab must preserve batch selection; switching to
 another tab retires it. Preserve local browse TabController/TabBarView ownership,
 retained state, callbacks and typed category IDs. These browsing rules do not
 automatically redesign settings cards, dialogs or the desktop lyric window.
+
+
+## Explicit original deletion
+
+Download deletion drains the writer and rereads its finalized path before deleting;
+an admission-time filename can differ after format detection or conversion. Remove
+the ledger record only after successful deletion; retain ownership on I/O failure.
+Local list removal and original deletion are separate commands. Provider consent
+must complete before native index removal, and accepted deletion/completion work
+must drain before service close. Recheck route ownership before starting deletion.
+Keep serialized native calls in their owner's zone, but deliver results/errors via
+caller-owned futures so separate error zones cannot swallow command failures.
