@@ -11,6 +11,7 @@ import 'package:baka_music/services/quality_resolver.dart';
 import 'package:baka_music/ui/wallpaper/theme_wallpaper.dart';
 import 'package:baka_music/ui/wallpaper/wallpaper_settings.dart';
 import 'package:baka_music/widgets/baka_menu.dart';
+import 'package:baka_music/widgets/baka_category_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -143,6 +144,9 @@ void main() {
         'failed',
         'cancelled',
       ]) {
+        await tester.ensureVisible(
+          find.byKey(ValueKey('download-filter-$filter')),
+        );
         await tester.tap(find.byKey(ValueKey('download-filter-$filter')));
         await tester.pumpAndSettle();
         for (final task in tasks) {
@@ -165,11 +169,14 @@ void main() {
       expect(find.byKey(const ValueKey('download-empty')), findsOneWidget);
       expect(
         tester
-            .widget<ChoiceChip>(
+            .widget<BakaCategoryTab>(
               find.byKey(const ValueKey('download-filter-cancelled')),
             )
             .selected,
         isTrue,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('download-filter-all')),
       );
       await tester.tap(find.byKey(const ValueKey('download-filter-all')));
       await tester.pumpAndSettle();
@@ -177,6 +184,60 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final dark in [false, true]) {
+    for (final textScale in [1.0, 2.0]) {
+      testWidgets(
+        'categories scroll on one stable line dark=$dark scale=$textScale',
+        (tester) async {
+          final fixture = await _Fixture.open(tester);
+          fixture.service.tasksNotifier.value = [
+            _task('failed', DownloadTaskState.failed),
+          ];
+          await _mount(
+            tester,
+            fixture.service,
+            dark: dark,
+            size: const Size(320, 840),
+            textScale: textScale,
+          );
+          final categories = find.byKey(const ValueKey('download-overview'));
+          final initialHeight = tester.getSize(categories).height;
+          final initialTop = tester.getTopLeft(categories).dy;
+          expect(initialHeight, greaterThanOrEqualTo(48));
+          expect(initialHeight, lessThan(100));
+          expect(find.byType(ChoiceChip), findsNothing);
+          expect(find.byType(BakaCategoryTab), findsNWidgets(5));
+
+          final cancelled = find.byKey(
+            const ValueKey('download-filter-cancelled'),
+          );
+          await tester.drag(categories, const Offset(-1000, 0));
+          await tester.pumpAndSettle();
+          expect(cancelled.hitTestable(), findsOneWidget);
+          await tester.tap(cancelled);
+          await tester.pumpAndSettle();
+          expect(tester.widget<BakaCategoryTab>(cancelled).selected, isTrue);
+          expect(tester.getSize(categories).height, initialHeight);
+          expect(tester.getTopLeft(categories).dy, initialTop);
+          expect(find.byKey(const ValueKey('download-empty')), findsOneWidget);
+
+          await tester.drag(categories, const Offset(1000, 0));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('download-filter-all')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('failed')), findsOneWidget);
+          if (textScale == 1) {
+            expect(
+              tester.getSize(find.byKey(const ValueKey('failed'))).height,
+              lessThan(120),
+            );
+          }
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
 
   testWidgets('batch actions enable only for their corresponding task states', (
     tester,

@@ -180,9 +180,9 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
     return Padding(
       key: ValueKey(task.id),
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 8),
       child: BakaCard(
-        insideMargin: const EdgeInsets.fromLTRB(16, 14, 10, 12),
+        insideMargin: const EdgeInsets.fromLTRB(12, 8, 4, 10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -236,6 +236,14 @@ class _DownloadsPageState extends State<DownloadsPage> {
                     ],
                   ),
                 ),
+                if (task.state == DownloadTaskState.failed && retryable)
+                  IconButton(
+                    tooltip: tr('重试下载'),
+                    onPressed: _busy
+                        ? null
+                        : () => unawaited(_taskAction('retry', task)),
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
                 BakaMenu<String>(
                   tooltip: tr('更多操作'),
                   enabled: !_busy,
@@ -290,15 +298,15 @@ class _DownloadsPageState extends State<DownloadsPage> {
               ],
             ),
             if (task.state == DownloadTaskState.downloading) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               MiuixLinearProgressIndicator(
                 progress: task.totalBytes > 0 ? task.progress : null,
               ),
             ],
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             Text(
               _status(task),
-              maxLines: 2,
+              maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textStyles.footnote1.copyWith(
                 color: task.state == DownloadTaskState.failed
@@ -306,17 +314,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
                     : theme.colors.onSurfaceVariantSummary,
               ),
             ),
-            if (task.state == DownloadTaskState.failed && retryable)
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: TextButton.icon(
-                  onPressed: _busy
-                      ? null
-                      : () => unawaited(_taskAction('retry', task)),
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: Text(tr('重试下载')),
-                ),
-              ),
           ],
         ),
       ),
@@ -372,62 +369,35 @@ class _DownloadsPageState extends State<DownloadsPage> {
     ),
   );
 
-  Widget _overview(BuildContext context, List<DownloadTask> tasks) {
-    final theme = MiuixTheme.of(context);
-    final active = tasks
-        .where((task) => _matches(task, _DownloadFilter.active))
-        .length;
-    final completed = tasks
-        .where((task) => _matches(task, _DownloadFilter.completed))
-        .length;
-    final failed = tasks
-        .where((task) => _matches(task, _DownloadFilter.failed))
-        .length;
-    return BakaCard(
-      key: const ValueKey('download-overview'),
-      insideMargin: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(tr('下载任务'), style: theme.textStyles.title3),
-          const SizedBox(height: 8),
-          Text(
-            tr('进行中 {0} · 已完成 {1} · 失败 {2}', [active, completed, failed]),
-            style: theme.textStyles.body2.copyWith(
-              color: theme.colors.onSurfaceVariantSummary,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final filter in _DownloadFilter.values)
-                BakaFilterChipTheme(
-                  child: ChoiceChip(
-                    key: ValueKey('download-filter-${filter.name}'),
-                    label: Text(
-                      tr('{0} {1}', [
-                        _filterLabel(filter),
-                        tasks.where((task) => _matches(task, filter)).length,
-                      ]),
-                    ),
-                    selected: _filter == filter,
-                    onSelected: (_) => setState(() => _filter = filter),
-                  ),
+  Widget _overview(BuildContext context, List<DownloadTask> tasks) =>
+      SingleChildScrollView(
+        key: const ValueKey('download-overview'),
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final filter in _DownloadFilter.values)
+              BakaCategoryTab(
+                key: ValueKey('download-filter-${filter.name}'),
+                label: Text(
+                  tr('{0} {1}', [
+                    _filterLabel(filter),
+                    tasks.where((task) => _matches(task, filter)).length,
+                  ]),
+                  maxLines: 1,
+                  softWrap: false,
                 ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+                selected: _filter == filter,
+                onSelected: (_) => setState(() => _filter = filter),
+              ),
+          ],
+        ),
+      );
 
   Widget _configuration(BuildContext context) {
     final theme = MiuixTheme.of(context);
     return BakaCard(
       key: const ValueKey('download-configuration'),
-      insideMargin: const EdgeInsets.all(16),
+      insideMargin: const EdgeInsets.fromLTRB(16, 4, 4, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

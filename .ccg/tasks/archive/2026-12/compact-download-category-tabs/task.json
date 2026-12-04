@@ -1,0 +1,12 @@
+{
+  "id": "compact-download-category-tabs",
+  "title": "Compact download manager with shared horizontally scrolling category tabs",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived with implementation; device visual verification remains separate",
+  "createdAt": "2026-12-04T00:00:00Z",
+  "branch": "main"
+}
