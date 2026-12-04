@@ -1,0 +1,12 @@
+{
+  "id": "compare-header-blur-pre-seam",
+  "title": "Compare continuous header blur against the original pre-seam implementation",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived with the measured comparison report; no production code changes required",
+  "createdAt": "2026-12-04T06:12:27Z",
+  "branch": "main"
+}
