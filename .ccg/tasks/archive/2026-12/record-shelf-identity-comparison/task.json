@@ -1,0 +1,14 @@
+{
+  "id": "record-shelf-identity-comparison",
+  "title": "唱片架身份比较取消临时数组",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "已归档；恢复播放测试基线失败另行处理",
+  "createdAt": "2026-12-04T09:16:00.924835+00:00",
+  "branch": "main",
+  "implementationCommit": "da6fd43d0dad296ed3490919cb3fc3946b861fee",
+  "completedAt": "2026-12-04T09:20:10.895022+00:00"
+}
