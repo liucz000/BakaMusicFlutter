@@ -9,6 +9,7 @@ import '../../rust/bridge.dart';
 import '../../services/workspace_application.dart';
 import '../../services/workspace_page_requests.dart';
 import '../../widgets/track_artwork.dart';
+import '../../widgets/baka_category_tab.dart';
 import 'comment_images.dart';
 
 typedef CommentLoader = Future<MusicCommentPage> Function(
@@ -332,7 +333,7 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
                                       children: [
                                         for (final sort
                                             in MusicCommentSort.values)
-                                          ChoiceChip(
+                                          BakaCategoryTab(
                                             label: Text(
                                               tr(
                                                 sort == MusicCommentSort.hot
@@ -341,7 +342,6 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
                                               ),
                                             ),
                                             selected: _sort == sort,
-                                            showCheckmark: false,
                                             onSelected: _supported
                                                 ? (_) => _changeSort(sort)
                                                 : null,

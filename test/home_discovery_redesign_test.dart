@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:baka_music/features/home/discovery_browse_page.dart';
 import 'package:baka_music/features/home/discovery_widgets.dart';
 import 'package:baka_music/features/home/home_page.dart';
+import 'package:baka_music/widgets/baka_category_tab.dart';
 import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/services/library_service.dart';
 import 'package:baka_music/l10n/strings.dart';
@@ -394,11 +395,11 @@ playlists:async({tag,cursor},sdk)=>{
         'Discovery redesign',
       );
       expect(find.text(platform), findsNothing);
-      await tester.tap(find.widgetWithText(ChoiceChip, '特色榜'));
+      await tester.tap(find.widgetWithText(BakaCategoryTab, '特色榜'));
       await tester.pumpAndSettle();
       expect(find.text('独立音乐榜'), findsOneWidget);
       expect(find.text('官方榜 0'), findsNothing);
-      await tester.tap(find.widgetWithText(ChoiceChip, '官方榜'));
+      await tester.tap(find.widgetWithText(BakaCategoryTab, '官方榜'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text('官方榜 7'),
@@ -580,8 +581,8 @@ playlists:async({tag,cursor},sdk)=>{
         'limit': 100,
       }, cachePolicy: CachePolicy.refresh),
     );
-    await tester.ensureVisible(find.widgetWithText(ChoiceChip, '流行'));
-    await tester.tap(find.widgetWithText(ChoiceChip, '流行'));
+    await tester.ensureVisible(find.widgetWithText(BakaCategoryTab, '流行'));
+    await tester.tap(find.widgetWithText(BakaCategoryTab, '流行'));
     await tester.pump();
     await tester.scrollUntilVisible(
       find.text('全部分类'),

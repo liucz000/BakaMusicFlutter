@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:baka_music/features/collections/collection_page.dart';
+import 'package:baka_music/widgets/baka_category_tab.dart';
 import 'package:baka_music/features/search/search_page.dart';
 import 'package:baka_music/player/player_page.dart';
 import 'package:baka_music/rust/bridge.dart';
@@ -196,17 +197,21 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'$provider',sourceId:'
         release.complete();
         await waitFor(tester, () => view().title == 'Hydrated singer');
         expect(view().artwork, 'https://example.test/detail.png');
-        tester
-            .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
-            .onSelectionChanged!({true});
+        await tester.tap(find.byKey(const ValueKey('artist-tab-albums')));
         await waitFor(
           tester,
           () => view().artwork == 'https://example.test/album.png',
         );
-        tester
-            .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
-            .onSelectionChanged!({false});
+        await tester.tap(find.byKey(const ValueKey('artist-tab-songs')));
         await tester.pump();
+        expect(
+          tester
+              .widget<BakaCategoryTab>(
+                find.byKey(const ValueKey('artist-tab-songs')),
+              )
+              .selected,
+          isTrue,
+        );
         final loadMore = tester.widget<TextButton>(
           find.widgetWithText(TextButton, '加载更多'),
         );

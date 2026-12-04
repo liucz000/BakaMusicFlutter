@@ -144,49 +144,44 @@ class _LocalMusicViewState extends State<LocalMusicView>
       child: Row(
         children: [
           Expanded(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.colors.surfaceContainer.withValues(alpha: .65),
-                borderRadius: BorderRadius.circular(16),
+            child: TabBar(
+              controller: _tabs,
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              dividerColor: Colors.transparent,
+              overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+              labelColor: theme.colors.primary,
+              unselectedLabelColor: theme.colors.onSurfaceVariantSummary,
+              labelStyle: theme.textStyles.main.copyWith(
+                fontWeight: FontWeight.w600,
               ),
-              child: TabBar(
-                controller: _tabs,
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                dividerColor: Colors.transparent,
-                overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-                labelColor: theme.colors.primary,
-                unselectedLabelColor: theme.colors.onSurfaceVariantSummary,
-                labelStyle: theme.textStyles.main.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-                unselectedLabelStyle: theme.textStyles.main.copyWith(
-                  fontWeight: FontWeight.w400,
-                ),
-                labelPadding: const EdgeInsets.symmetric(horizontal: 14),
-                indicatorSize: TabBarIndicatorSize.tab,
-                indicatorPadding: const EdgeInsets.all(4),
-                indicator: BoxDecoration(
-                  color: theme.colors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                onTap: (index) {
-                  FocusManager.instance.primaryFocus?.unfocus();
-                  _selectBrowse(
-                    index == 0 ? null : LocalBrowseKind.values[index - 1],
-                  );
-                },
-                tabs: [
-                  for (final kind in <LocalBrowseKind?>[
-                    null,
-                    ...LocalBrowseKind.values,
-                  ])
-                    Tab(
-                      key: ValueKey('local-browse-${kind?.value ?? 'songs'}'),
-                      text: tr(kind?.label ?? '歌曲'),
-                    ),
-                ],
+              unselectedLabelStyle: theme.textStyles.main.copyWith(
+                fontWeight: FontWeight.w400,
               ),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+              indicatorSize: TabBarIndicatorSize.label,
+              indicatorPadding: const EdgeInsets.only(bottom: 5),
+              indicator: UnderlineTabIndicator(
+                borderSide: BorderSide(width: 3, color: theme.colors.primary),
+                borderRadius: BorderRadius.circular(2),
+              ),
+              onTap: (index) {
+                FocusManager.instance.primaryFocus?.unfocus();
+                _selectBrowse(
+                  index == 0 ? null : LocalBrowseKind.values[index - 1],
+                );
+              },
+              tabs: [
+                for (final kind in <LocalBrowseKind?>[
+                  null,
+                  ...LocalBrowseKind.values,
+                ])
+                  Tab(
+                    height: 48,
+                    key: ValueKey('local-browse-${kind?.value ?? 'songs'}'),
+                    text: tr(kind?.label ?? '歌曲'),
+                  ),
+              ],
             ),
           ),
           const SizedBox(width: 4),

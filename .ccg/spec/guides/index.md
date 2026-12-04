@@ -594,3 +594,13 @@ generation and native revision after awaited operations, and must never cancel
 a task retried by another caller. Use the page-owned Miuix feedback host on
 standalone MiuixScaffold pages; a ScaffoldMessenger alone has no registered
 Material Scaffold there.
+
+## Browsing categories over wallpaper
+
+Use shared transparent category tabs for page-level browsing and scoped filter
+chip themes for compact filters. Material RawChip can paint an opaque canvas
+under its fill: clear both within the filter scope and verify actual composited
+pixels in light/dark themes. Retain selection semantics and 48px tap targets.
+Re-selecting an active artist tab must preserve batch selection; switching to
+another tab retires it. Preserve local browse TabController/TabBarView ownership
+when changing the indicator presentation.

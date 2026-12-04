@@ -12,6 +12,7 @@ import '../../services/workspace_page_requests.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
 import '../../ui/wallpaper/theme_wallpaper.dart';
 import '../../widgets/floating_player.dart';
+import '../../widgets/baka_category_tab.dart';
 import '../collections/collection_page.dart';
 import 'discovery_widgets.dart';
 
@@ -301,7 +302,7 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
                                         padding: const EdgeInsets.only(
                                           right: 8,
                                         ),
-                                        child: ChoiceChip(
+                                        child: BakaCategoryTab(
                                           label: Text(
                                             index == null
                                                 ? tr('全部榜单')

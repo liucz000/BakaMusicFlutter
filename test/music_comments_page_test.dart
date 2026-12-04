@@ -4,6 +4,7 @@ import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/data/model/music_comment.dart';
 import 'package:baka_music/features/comments/music_comments_page.dart';
 import 'package:baka_music/widgets/track_artwork.dart';
+import 'package:baka_music/widgets/baka_category_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -273,8 +274,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       final heading = tester.getRect(find.text('评论'));
-      final hot = tester.getRect(find.widgetWithText(ChoiceChip, '最热'));
-      final latest = tester.getRect(find.widgetWithText(ChoiceChip, '最新'));
+      final hot = tester.getRect(find.widgetWithText(BakaCategoryTab, '最热'));
+      final latest = tester.getRect(find.widgetWithText(BakaCategoryTab, '最新'));
       final viewport = tester.getRect(find.byType(ListView));
       expect(heading.left, closeTo(viewport.left + 24, .1));
       expect(hot.left, greaterThanOrEqualTo(heading.right + 12));
@@ -282,7 +283,7 @@ void main() {
       expect(latest.right, closeTo(viewport.right - 24, .1));
       expect(
         tester
-            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '最热'))
+            .widget<BakaCategoryTab>(find.widgetWithText(BakaCategoryTab, '最热'))
             .selected,
         isTrue,
       );
@@ -313,7 +314,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, [(MusicCommentSort.hot, null)]);
     expect(
-      tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '最热')).selected,
+      tester
+          .widget<BakaCategoryTab>(find.widgetWithText(BakaCategoryTab, '最热'))
+          .selected,
       isTrue,
     );
     await tester.tap(find.text('加载更多'));

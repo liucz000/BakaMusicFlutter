@@ -7,6 +7,7 @@ import '../../services/plugin_discovery.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
 import '../../ui/wallpaper/theme_wallpaper.dart';
 import '../../widgets/track_artwork.dart';
+import '../../widgets/baka_category_tab.dart';
 
 String discoveryTagTitle(Map<String, dynamic>? tag) =>
     tag == null || tag['id'] == '' ? tr('默认推荐') : tag['title'].toString();
@@ -82,7 +83,7 @@ Future<Map<String, dynamic>?> chooseDiscoveryTag(
                 runSpacing: 8,
                 children: [
                   for (final tag in group.items)
-                    ChoiceChip(
+                    BakaFilterChip(
                       label: Text(discoveryTagTitle(tag)),
                       selected: session.selected['id'] == tag['id'],
                       onSelected: (_) => Navigator.pop(context, tag),
@@ -116,10 +117,11 @@ class DiscoveryTags extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: ActionChip(
-              avatar: const Icon(Icons.tune_rounded, size: 17),
+            child: BakaCategoryTab(
+              icon: const Icon(Icons.tune_rounded, size: 17),
               label: Text(tr('全部分类')),
-              onPressed: onChoose,
+              selected: false,
+              onSelected: (_) => onChoose(),
             ),
           ),
           for (final tag in [
@@ -130,7 +132,7 @@ class DiscoveryTags extends StatelessWidget {
           ])
             Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
+              child: BakaCategoryTab(
                 label: Text(discoveryTagTitle(tag)),
                 selected: tag['id'] == session.selected['id'],
                 onSelected: (_) => onSelected(tag),

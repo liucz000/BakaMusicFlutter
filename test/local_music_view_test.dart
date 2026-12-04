@@ -9,6 +9,7 @@ import 'package:baka_music/features/local_music/local_track_list.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/services/local_import_controller.dart';
 import 'package:baka_music/services/local_music_session.dart';
+import 'package:baka_music/ui/wallpaper/theme_wallpaper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -191,6 +192,92 @@ Future<void> _openSongSearch(WidgetTester tester) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'category tabs stay transparent over wallpaper in $brightness',
+      (tester) async {
+        final session = _Session()..selected = await _Library().source('saved');
+        addTearDown(session.dispose);
+        addTearDown(session.importer.dispose);
+        final theme = MiuixThemeData.of(brightness);
+        await tester.pumpWidget(
+          MiuixTheme(
+            data: theme,
+            child: MaterialApp(
+              theme: ThemeData(brightness: brightness),
+              home: WallpaperScope(
+                active: true,
+                child: ColoredBox(
+                  color: brightness == Brightness.dark
+                      ? const Color(0xff18212c)
+                      : const Color(0xffe8edf2),
+                  child: Scaffold(
+                    backgroundColor: Colors.transparent,
+                    body: LocalMusicView(
+                      session: session,
+                      onChooseDirectory: () async {},
+                      onChooseSource: () async {},
+                      onPlay: (_) async {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await _settleCatalog(tester);
+        final tabs = find.byType(TabBar);
+        final bar = tester.widget<TabBar>(tabs);
+        expect(bar.indicatorSize, TabBarIndicatorSize.label);
+        final indicator = bar.indicator! as UnderlineTabIndicator;
+        expect(
+          indicator.borderSide,
+          BorderSide(width: 3, color: theme.colors.primary),
+        );
+        expect(indicator.borderRadius, BorderRadius.circular(2));
+        expect(bar.labelColor, theme.colors.primary);
+        expect(bar.unselectedLabelColor, theme.colors.onSurfaceVariantSummary);
+        expect(bar.labelStyle!.fontWeight, FontWeight.w600);
+        expect(bar.unselectedLabelStyle!.fontWeight, FontWeight.w400);
+        for (final element
+            in find
+                .ancestor(of: tabs, matching: find.byType(DecoratedBox))
+                .evaluate()) {
+          final decoration = (element.widget as DecoratedBox).decoration;
+          if (decoration is BoxDecoration) {
+            expect(decoration.color?.a ?? 0, 0);
+          }
+        }
+        for (final tab in bar.tabs) {
+          expect(
+            tester.getSize(find.byWidget(tab)).height,
+            greaterThanOrEqualTo(48),
+          );
+        }
+        final controller = bar.controller!;
+        await tester.tap(find.byKey(const ValueKey('local-browse-albums')));
+        await _settleCatalog(tester);
+        expect(controller.index, LocalBrowseKind.albums.index + 1);
+        expect(session.library.catalogs.last, ('albums', null));
+        session.update();
+        await _settleCatalog(tester);
+        expect(tester.widget<TabBar>(tabs).controller, same(controller));
+        expect(controller.index, LocalBrowseKind.albums.index + 1);
+        await tester.drag(find.byType(TabBarView), const Offset(-650, 0));
+        await _settleCatalog(tester);
+        expect(controller.index, LocalBrowseKind.artists.index + 1);
+        expect(session.library.catalogs.last, ('artists', null));
+        expect(
+          tester
+              .widget<LocalTrackList>(find.byType(LocalTrackList))
+              .browseIndex,
+          controller.index,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
   testWidgets(
     'pull synchronizes originals, waits, and does not invoke search or picker',
     (tester) async {

@@ -1,4 +1,5 @@
 import '../../widgets/batch_selection.dart';
+import '../../widgets/baka_category_tab.dart';
 import '../../widgets/collection_list_rail.dart';
 
 import 'package:flutter_miuix/miuix.dart'
@@ -1077,16 +1078,29 @@ class _CollectionPageState extends State<CollectionPage> {
                   horizontal: 20,
                   vertical: 8,
                 ),
-                child: SegmentedButton<bool>(
-                  segments: [
-                    ButtonSegment(value: false, label: Text(tr("歌曲"))),
-                    ButtonSegment(value: true, label: Text(tr("专辑"))),
+                child: Wrap(
+                  children: [
+                    BakaCategoryTab(
+                      key: const ValueKey('artist-tab-songs'),
+                      label: Text(tr("歌曲")),
+                      selected: !_showAlbums,
+                      onSelected: (_) {
+                        if (!_showAlbums) return;
+                        if (_selecting) _doneSelection();
+                        _selectAlbums(false);
+                      },
+                    ),
+                    BakaCategoryTab(
+                      key: const ValueKey('artist-tab-albums'),
+                      label: Text(tr("专辑")),
+                      selected: _showAlbums,
+                      onSelected: (_) {
+                        if (_showAlbums) return;
+                        if (_selecting) _doneSelection();
+                        _selectAlbums(true);
+                      },
+                    ),
                   ],
-                  selected: {_showAlbums},
-                  onSelectionChanged: (value) {
-                    if (_selecting) _doneSelection();
-                    _selectAlbums(value.single);
-                  },
                 ),
               )
             : null,

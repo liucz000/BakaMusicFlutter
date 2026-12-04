@@ -15,6 +15,7 @@ import '../../ui/wallpaper/theme_wallpaper.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
 import '../../widgets/baka_menu.dart';
+import '../../widgets/baka_category_tab.dart';
 
 class DownloadsPage extends StatefulWidget {
   const DownloadsPage({super.key, this.service});
@@ -402,16 +403,18 @@ class _DownloadsPageState extends State<DownloadsPage> {
             runSpacing: 8,
             children: [
               for (final filter in _DownloadFilter.values)
-                ChoiceChip(
-                  key: ValueKey('download-filter-${filter.name}'),
-                  label: Text(
-                    tr('{0} {1}', [
-                      _filterLabel(filter),
-                      tasks.where((task) => _matches(task, filter)).length,
-                    ]),
+                BakaFilterChipTheme(
+                  child: ChoiceChip(
+                    key: ValueKey('download-filter-${filter.name}'),
+                    label: Text(
+                      tr('{0} {1}', [
+                        _filterLabel(filter),
+                        tasks.where((task) => _matches(task, filter)).length,
+                      ]),
+                    ),
+                    selected: _filter == filter,
+                    onSelected: (_) => setState(() => _filter = filter),
                   ),
-                  selected: _filter == filter,
-                  onSelected: (_) => setState(() => _filter = filter),
                 ),
             ],
           ),

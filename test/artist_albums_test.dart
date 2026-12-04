@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/features/collections/collection_page.dart';
+import 'package:baka_music/widgets/baka_category_tab.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/plugin_discovery.dart';
 import 'package:baka_music/services/library_service.dart';
@@ -118,12 +119,29 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.artist.fixture',
       expect(view().count, 603);
       expect(view().countKnown, isTrue);
       expect(view().itemCount, 1);
-      tester
-          .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
-          .onSelectionChanged!({true});
+      view().onSelectionStart!();
+      await tester.pump();
+      expect(view().selecting, isTrue);
+      view().onSelectAll!();
+      await tester.pump();
+      expect(view().selectedCount, 1);
+      await tester.tap(find.byKey(const ValueKey('artist-tab-songs')));
+      await tester.pump();
+      expect(view().selecting, isTrue);
+      expect(view().selectedCount, 1);
+      await tester.tap(find.byKey(const ValueKey('artist-tab-albums')));
       await settle();
+      expect(
+        tester
+            .widget<BakaCategoryTab>(
+              find.byKey(const ValueKey('artist-tab-albums')),
+            )
+            .selected,
+        isTrue,
+      );
       expect(view().count, 125);
       expect(view().itemCount, 1);
+      expect(view().selecting, isFalse);
       expect(
         tester
             .widget<ListTile>(find.widgetWithText(ListTile, 'Album 1'))
@@ -138,12 +156,26 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.artist.fixture',
       });
       await settle();
       expect(view().itemCount, 2);
+      expect(
+        tester
+            .widget<BakaCategoryTab>(
+              find.byKey(const ValueKey('artist-tab-albums')),
+            )
+            .selected,
+        isTrue,
+      );
       expect(view().count, 125);
       expect(find.text('已加载 2 张专辑'), findsOneWidget);
-      tester
-          .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
-          .onSelectionChanged!({false});
+      await tester.tap(find.byKey(const ValueKey('artist-tab-songs')));
       await settle();
+      expect(
+        tester
+            .widget<BakaCategoryTab>(
+              find.byKey(const ValueKey('artist-tab-songs')),
+            )
+            .selected,
+        isTrue,
+      );
       expect(view().count, 603);
       expect(view().itemCount, 1);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -160,13 +192,9 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.artist.fixture',
       );
       await settle();
       expect(view().countKnown, isFalse);
-      tester
-          .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
-          .onSelectionChanged!({true});
+      await tester.tap(find.byKey(const ValueKey('artist-tab-albums')));
       await settle();
-      tester
-          .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
-          .onSelectionChanged!({false});
+      await tester.tap(find.byKey(const ValueKey('artist-tab-songs')));
       await settle();
       expect(
         view().count,
