@@ -681,6 +681,9 @@ through that content instead of assuming its last pixels are blank.
 Build title text and its width constraints outside the header animation consumer.
 Scroll/title clocks update position, opacity and feather only; parent updates
 still refresh text, theme, accessibility metrics and accessory widths.
+Reuse the latest backdrop widget subtree while its feather extent is unchanged;
+reset it on parent updates. Cache neither backdrop pixels nor a separate paint
+layer: moving content behind a retained header must still update the blur.
 
 Preserve no-wallpaper tint, high-contrast fallback and zero-blur bypass. Test
 both blur axes, tint, adjacent dark content, patterned edge gradients and fixed

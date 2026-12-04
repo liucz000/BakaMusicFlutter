@@ -1,0 +1,12 @@
+{
+  "branch": "main",
+  "createdAt": "2026-12-04T08:50:30.3561050Z",
+  "risk": "medium",
+  "status": "completed",
+  "nextAction": "已验证并归档",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "complexity": "M",
+  "id": "reuse-header-backdrop-subtree",
+  "title": "复用顶栏动画中参数不变的模糊组件树"
+}

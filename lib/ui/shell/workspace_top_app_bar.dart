@@ -320,6 +320,10 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
       );
     }
 
+    // Only the feather can change with the animation. Keep one subtree for its
+    // latest extent; parent updates naturally refresh all other blur inputs.
+    // This caches widgets, never backdrop pixels or a separate paint layer.
+    HeaderBackdrop? backdrop;
     Widget decorate(Widget body, double featherExtent) {
       final foreground = SafeArea(
         top: widget.defaultWindowInsetsPadding,
@@ -341,20 +345,21 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
         return Material(color: bgColor, child: foreground);
       }
       final sigma = widget.blurRadius.clamp(0.0, 150.0) * 0.45;
+      if (backdrop == null || backdrop!.featherExtent != featherExtent) {
+        backdrop = HeaderBackdrop(
+          sigma: sigma,
+          tint: bgColor.withValues(alpha: widget.blurTintAlpha),
+          feather:
+              WallpaperScope.activeOf(context) &&
+              !MediaQuery.highContrastOf(context),
+          featherExtent: featherExtent,
+        );
+      }
       return Material(
         type: MaterialType.transparency,
         child: Stack(
           children: [
-            Positioned.fill(
-              child: HeaderBackdrop(
-                sigma: sigma,
-                tint: bgColor.withValues(alpha: widget.blurTintAlpha),
-                feather:
-                    WallpaperScope.activeOf(context) &&
-                    !MediaQuery.highContrastOf(context),
-                featherExtent: featherExtent,
-              ),
-            ),
+            Positioned.fill(child: backdrop!),
             foreground,
           ],
         ),
