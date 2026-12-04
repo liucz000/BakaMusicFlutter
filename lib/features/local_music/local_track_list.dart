@@ -10,6 +10,7 @@ import '../../ui/shell/workspace_content_body.dart';
 import 'package:scroll_to_index/scroll_to_index.dart';
 
 import '../../widgets/music_track_tile.dart';
+import '../../widgets/batch_selection.dart';
 
 import 'dart:async';
 
@@ -97,6 +98,7 @@ class LocalTrackList extends StatefulWidget {
 
 class _LocalTrackListState extends State<LocalTrackList> {
   List<Track>? _selectionTracks;
+  BatchSelectionIndex<String>? _selectionIndex;
   final _selectedTrackIds = <String>{};
   String? _selectionAnchor;
   bool _rangeSelects = true;
@@ -109,10 +111,15 @@ class _LocalTrackListState extends State<LocalTrackList> {
     if (_loading || widget.onSelectTrack != null) return;
     _searchTimer?.cancel();
     _searchFocus.unfocus();
+    final snapshot = List<Track>.unmodifiable(tracks);
+    final index = BatchSelectionIndex<String>(
+      snapshot.map((track) => track.id as String),
+    );
     setState(() {
       _selectionEpoch++;
       _selectionIntentCurrent = LocalPlaybackIntent.capture(context);
-      _selectionTracks = List.unmodifiable(tracks);
+      _selectionTracks = snapshot;
+      _selectionIndex = index;
       _selectedTrackIds.clear();
       if (initialTrack != null) {
         _selectedTrackIds.add(initialTrack.id as String);
@@ -124,6 +131,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   void _retireSelection() {
     _selectionEpoch++;
     _selectionTracks = null;
+    _selectionIndex = null;
     _selectedTrackIds.clear();
     _selectionAnchor = null;
     _selectionBusy = false;
@@ -144,6 +152,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
     setState(() {
       _selectionEpoch++;
       _selectionTracks = null;
+      _selectionIndex = null;
       _selectedTrackIds.clear();
       _selectionAnchor = null;
     });
@@ -161,9 +170,12 @@ class _LocalTrackListState extends State<LocalTrackList> {
   void _selectRange(Track track) {
     if (_selectionBusy || !_selecting) return;
     final tracks = _selectionTracks!;
-    final target = tracks.indexWhere((item) => item.id == track.id);
+    final index = _selectionIndex;
+    if (index == null) return;
+    final target = index.indexOf(track.id as String);
     if (target < 0) return;
-    final anchor = tracks.indexWhere((item) => item.id == _selectionAnchor);
+    final anchorId = _selectionAnchor;
+    final anchor = anchorId == null ? -1 : index.indexOf(anchorId);
     final start = anchor < 0 ? target : anchor;
     setState(() {
       if (anchor < 0) {
@@ -239,6 +251,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
         _selectionTracks = _selectionTracks!
             .where((track) => !removedIds.contains(track.id))
             .toList();
+        _selectionIndex = BatchSelectionIndex<String>(
+          _selectionTracks!.map((track) => track.id as String),
+        );
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -628,6 +643,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
     if (sourceChanged) {
       _selectionEpoch++;
       _selectionTracks = null;
+      _selectionIndex = null;
       _selectedTrackIds.clear();
       _selectionAnchor = null;
       _selectionBusy = false;

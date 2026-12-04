@@ -1,0 +1,12 @@
+{
+  "id": "optimize-local-range-selection",
+  "title": "Optimize local music range selection lookup",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "No remaining action; implementation, validation and review are complete.",
+  "createdAt": "2026-12-04T07:40:25Z",
+  "branch": "main"
+}

@@ -186,4 +186,53 @@ void main() {
       );
     }
   }, skip: !const bool.fromEnvironment('BAKA_BATCH_SELECTION_BENCHMARK'));
+
+  test('local range endpoint lookup host measurement', () {
+    for (final count in [1000, 10000]) {
+      final tracks = List.generate(
+        count,
+        (i) => Track(providerId: 'fixture', id: 'song-$i', title: 'Song $i'),
+      );
+      final index = BatchSelectionIndex<String>(
+        tracks.map((track) => track.id as String),
+      );
+      final targetKey = tracks.last.id as String;
+      final anchorKey = tracks[count ~/ 2].id as String;
+      int reference() =>
+          tracks.indexWhere((track) => track.id == targetKey) +
+          tracks.indexWhere((track) => track.id == anchorKey);
+      int indexed() => index.indexOf(targetKey) + index.indexOf(anchorKey);
+      final before = <int>[];
+      final after = <int>[];
+      void measure(int Function() operation, List<int> samples) {
+        final watch = Stopwatch()..start();
+        var result = 0;
+        for (var i = 0; i < 50; i++) {
+          result += operation();
+        }
+        watch.stop();
+        expect(result, ((count - 1) + (count ~/ 2)) * 50);
+        samples.add(watch.elapsedMicroseconds);
+      }
+
+      reference();
+      indexed();
+      for (var sample = 0; sample < 7; sample++) {
+        if (sample.isEven) {
+          measure(reference, before);
+          measure(indexed, after);
+        } else {
+          measure(indexed, after);
+          measure(reference, before);
+        }
+      }
+      before.sort();
+      after.sort();
+      debugPrint(
+        'local range $count songs, 50 endpoint pairs: '
+        '${before[3]} -> ${after[3]} us '
+        '(median of 7, index setup excluded)',
+      );
+    }
+  }, skip: !const bool.fromEnvironment('BAKA_BATCH_SELECTION_BENCHMARK'));
 }
