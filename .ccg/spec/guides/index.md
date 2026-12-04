@@ -618,6 +618,12 @@ automatically redesign settings cards, dialogs or the desktop lyric window.
 
 ## Wallpaper header boundaries
 
+With custom wallpaper enabled, the top bar/content boundary must have no visible
+black seam, thick dark band, solid bottom strip or decorative separator. Apply
+this consistently to shared small and collapsing headers across pages, including
+local music. Do not conceal the boundary with another opaque surface or remove
+the actual blur to make the seam disappear.
+
 Use HeaderBackdrop for shared wallpaper top bars. Taper only the backdrop blur
 radius at its lower edge; keep text and controls outside the backdrop. A tightly
 clipped full-radius blur can sample dark controls immediately below the header
