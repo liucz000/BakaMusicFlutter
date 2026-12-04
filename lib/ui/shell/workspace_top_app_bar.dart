@@ -361,6 +361,65 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
       );
     }
 
+    // Keep text subtrees and width constraints outside the animation consumer.
+    final largeLeft = widget.titlePadding;
+    final largeTitleMaxWidth = math.max(
+      0.0,
+      contentWidth - largeLeft - widget.titlePadding,
+    );
+
+    final smallAvailWidth = math.max(
+      0.0,
+      contentWidth - navWidth - actionsWidth,
+    );
+    final smallTitleWidth = math.min(smallTitleTextWidth, smallAvailWidth);
+    var smallLeft = (contentWidth - smallTitleWidth) / 2;
+    if (smallLeft < navWidth) {
+      smallLeft = navWidth;
+    } else if (smallLeft + smallTitleWidth > contentWidth - actionsWidth) {
+      smallLeft = contentWidth - actionsWidth - smallTitleWidth;
+    }
+    smallLeft = smallLeft.clamp(
+      0.0,
+      math.max(0.0, contentWidth - smallTitleWidth),
+    );
+    final smallTitleTop = verticalCenter - smallTitleTextHeight / 2;
+    final smallTitleMaxWidth = math.max(
+      0.0,
+      contentWidth - smallLeft - actionsWidth,
+    );
+
+    final subtitleWidth = subtitleSize.width;
+    final smallSubtitleLeft =
+        (contentWidth - math.min(subtitleWidth, smallAvailWidth)) / 2;
+
+    Widget titleContent(String text, TextStyle style, double width) =>
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: width),
+          child: Text(
+            text,
+            style: style,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        );
+    final largeTitleContent = titleContent(
+      largeTitleText,
+      largeTitleStyle,
+      largeTitleMaxWidth,
+    );
+    final largeSubtitleContent = hasSubtitle
+        ? titleContent(widget.subtitle, subtitleStyle, largeTitleMaxWidth)
+        : null;
+    final smallTitleContent = titleContent(
+      widget.title,
+      smallTitleStyle,
+      smallTitleMaxWidth,
+    );
+    final smallSubtitleContent = hasSubtitle
+        ? titleContent(widget.subtitle, subtitleStyle, smallAvailWidth)
+        : null;
+
     final body = AnimatedBuilder(
       animation: Listenable.merge([
         if (behavior != null) behavior.state,
@@ -395,37 +454,6 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
             MiuixTopAppBarDefaults.smallTitleRisePx *
             (1.0 - _smallTitleAnim.value);
 
-        final largeLeft = widget.titlePadding;
-        final largeTitleMaxWidth = math.max(
-          0.0,
-          contentWidth - largeLeft - widget.titlePadding,
-        );
-
-        final smallAvailWidth = math.max(
-          0.0,
-          contentWidth - navWidth - actionsWidth,
-        );
-        final smallTitleWidth = math.min(smallTitleTextWidth, smallAvailWidth);
-        var smallLeft = (contentWidth - smallTitleWidth) / 2;
-        if (smallLeft < navWidth) {
-          smallLeft = navWidth;
-        } else if (smallLeft + smallTitleWidth > contentWidth - actionsWidth) {
-          smallLeft = contentWidth - actionsWidth - smallTitleWidth;
-        }
-        smallLeft = smallLeft.clamp(
-          0.0,
-          math.max(0.0, contentWidth - smallTitleWidth),
-        );
-        final smallTitleTop = verticalCenter - smallTitleTextHeight / 2;
-        final smallTitleMaxWidth = math.max(
-          0.0,
-          contentWidth - smallLeft - actionsWidth,
-        );
-
-        final subtitleWidth = subtitleSize.width;
-        final smallSubtitleLeft =
-            (contentWidth - math.min(subtitleWidth, smallAvailWidth)) / 2;
-
         final curContentTop = layout.contentTop;
         final curLayoutHeight = curContentTop + bottomContentHeight;
 
@@ -453,17 +481,7 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
                         child: _titleOpacity(
                           large: true,
                           opacity: largeOpacity,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: largeTitleMaxWidth,
-                            ),
-                            child: Text(
-                              largeTitleText,
-                              style: largeTitleStyle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
+                          child: largeTitleContent,
                         ),
                       ),
                       if (hasSubtitle)
@@ -476,17 +494,7 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
                           child: _titleOpacity(
                             large: true,
                             opacity: largeOpacity,
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: largeTitleMaxWidth,
-                              ),
-                              child: Text(
-                                widget.subtitle,
-                                style: subtitleStyle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
+                            child: largeSubtitleContent!,
                           ),
                         ),
                     ],
@@ -500,15 +508,7 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
                   top: smallTitleTop + smallTitleRise,
                   child: _titleOpacity(
                     opacity: smallOpacity,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: smallTitleMaxWidth),
-                      child: Text(
-                        widget.title,
-                        style: smallTitleStyle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    child: smallTitleContent,
                   ),
                 ),
 
@@ -521,15 +521,7 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
                       smallTitleRise,
                   child: _titleOpacity(
                     opacity: smallOpacity,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: smallAvailWidth),
-                      child: Text(
-                        widget.subtitle,
-                        style: subtitleStyle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    child: smallSubtitleContent!,
                   ),
                 ),
 
@@ -577,7 +569,11 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
             curLayoutHeight - smallTextBottomForLayout - smallTitleRise;
         // The rising title can occupy the settled bottom padding. Keep the
         // backdrop and text in one animation consumer so each frame agrees.
-        final featherExtent = smallOpacity > 0.001
+        // Arbitrary bottom content may paint all the way to the edge. Only
+        // the built-in title padding promises a blank feather region.
+        final featherExtent = widget.bottomContent != null
+            ? 0.0
+            : smallOpacity > 0.001
             ? spaceBelowSmallText.clamp(0.0, expandedBottomPadding)
             : expandedBottomPadding;
         return decorate(content, featherExtent);

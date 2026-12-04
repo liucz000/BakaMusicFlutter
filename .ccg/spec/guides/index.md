@@ -675,6 +675,12 @@ without), reducing that extent while the small title rises into the padding.
 Drive foreground and mask from one animation consumer. Do not change title
 geometry or navigation/scroll ownership to conceal an edge. Caller-supplied
 bottom content does not itself guarantee trailing blank padding.
+Disable the feather when arbitrary bottom content is present; keep full blur
+through that content instead of assuming its last pixels are blank.
+
+Build title text and its width constraints outside the header animation consumer.
+Scroll/title clocks update position, opacity and feather only; parent updates
+still refresh text, theme, accessibility metrics and accessory widths.
 
 Preserve no-wallpaper tint, high-contrast fallback and zero-blur bypass. Test
 both blur axes, tint, adjacent dark content, patterned edge gradients and fixed

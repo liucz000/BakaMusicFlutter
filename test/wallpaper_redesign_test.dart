@@ -167,10 +167,15 @@ void main() {
             );
             expect(header!.a, closeTo(active && !contrast ? 0 : 1, .005));
             expect(colors.contentColor, theme.colors.onSurfaceContainer);
-            final blur = tester.widget<BackdropFilter>(
+            final blurs = tester.widgetList<BackdropFilter>(
               find.byType(BackdropFilter),
             );
-            expect(blur.enabled, active && !contrast);
+            final hasBlur = active && !contrast;
+            expect(blurs, hasLength(hasBlur ? 2 : 0));
+            for (final blur in blurs) {
+              expect(blur.enabled, isTrue);
+              expect(blur.backdropGroupKey, isNull);
+            }
             final material = tester.widget<Material>(
               find
                   .descendant(
@@ -185,7 +190,7 @@ void main() {
                 of: find.byType(BackdropFilter),
                 matching: find.byType(ClipRect),
               ),
-              findsWidgets,
+              hasBlur ? findsWidgets : findsNothing,
             );
           },
         );
