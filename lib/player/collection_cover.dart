@@ -35,6 +35,32 @@ Future<Color> collectionAccent(String url, Uint8List bytes) {
   });
 }
 
+/// Shared with the header so prewarming populates its exact decoded image key.
+ImageProvider collectionCoverImage(Uint8List bytes) =>
+    ResizeImage(MemoryImage(bytes), width: 900);
+
+Future<void> decodeCollectionCover(
+  BuildContext context,
+  Uint8List bytes,
+) async {
+  Object? failure;
+  await precacheImage(
+    collectionCoverImage(bytes),
+    context,
+    onError: (error, _) => failure = error,
+  );
+  if (failure != null) throw failure!;
+}
+
+/// Navigation only warms bytes already shown in a row; never wait on HTTP.
+Future<void> warmCachedCollectionCover(
+  BuildContext context,
+  String? url,
+) async {
+  if (url == null || peekArtworkBytes(url) == null) return;
+  await warmCollectionCover(context, url);
+}
+
 /// Prepare the exact hero decode size, not just the entry thumbnail.
 Future<void> warmCollectionCover(BuildContext context, String url) async {
   try {
@@ -42,7 +68,7 @@ Future<void> warmCollectionCover(BuildContext context, String url) async {
     final bytes = await fetchArtworkBytesCached(url);
     if (!context.mounted || scope != artworkCacheKey(url)) return;
     await Future.wait<void>([
-      precacheImage(ResizeImage(MemoryImage(bytes), width: 900), context),
+      decodeCollectionCover(context, bytes),
       collectionAccent(url, bytes).then<void>((_) {}),
     ]);
   } catch (_) {

@@ -1,0 +1,10 @@
+{
+  "id": "improve-collection-artwork-warming",
+  "title": "Preserve collection previews while warming original artwork",
+  "complexity": "M",
+  "risk": "medium",
+  "status": "completed",
+  "currentPhase": "completed",
+  "nextAction": "Committed client fix; device validation pending",
+  "createdAt": "2026-12-04T14:56:58.957933+00:00"
+}

@@ -1059,6 +1059,7 @@ class _CollectionPageState extends State<CollectionPage> {
             : '${_entity.subtitle} · ${_entity.kind.label}',
         description: _entity.description,
         artwork: _collectionArtwork,
+        previewArtwork: _requestEntity.artwork,
         count: _showAlbums
             ? _albumCount ?? _entity.albumCount ?? _albums.length
             : (_entity.kind == SearchKind.artist
@@ -1341,6 +1342,7 @@ class CollectionView extends StatefulWidget {
     required this.subtitle,
     this.description = '',
     this.artwork,
+    this.previewArtwork,
     required this.count,
     this.countKnown = true,
     required this.loadedCount,
@@ -1388,6 +1390,9 @@ class CollectionView extends StatefulWidget {
   final ValueListenable<Track?>? currentTrack;
   final String title, subtitle, description, sort;
   final String? artwork;
+
+  /// Stable entry thumbnail, independent of asynchronously hydrated originals.
+  final String? previewArtwork;
   final int count, loadedCount, itemCount;
   final bool countKnown;
   final IndexedWidgetBuilder itemBuilder;
@@ -1445,6 +1450,7 @@ class _CollectionViewState extends State<CollectionView> {
 
   @override
   void dispose() {
+    artworkEpoch.removeListener(_artworkScopeChanged);
     _removeSelectionHistory();
     PaintingBinding.instance.systemFonts.removeListener(_headerMetrics.clear);
     _ownedScroll.dispose();
@@ -1452,21 +1458,30 @@ class _CollectionViewState extends State<CollectionView> {
   }
 
   Uint8List? _bytes;
+  String? _bytesUrl, _bytesScope;
   Color? _accent;
   int _generation = 0;
   @override
   void initState() {
     super.initState();
     PaintingBinding.instance.systemFonts.addListener(_headerMetrics.clear);
-    _bytes = peekArtworkBytes(widget.artwork);
-    _accent = peekCollectionAccent(widget.artwork);
-    if (_bytes == null || _accent == null) unawaited(_cover());
+    artworkEpoch.addListener(_artworkScopeChanged);
+    _seedCover();
+    unawaited(_cover());
   }
 
   @override
   void didUpdateWidget(covariant CollectionView old) {
     super.didUpdateWidget(old);
-    if (old.artwork != widget.artwork) unawaited(_cover());
+    if (old.previewArtwork != widget.previewArtwork) {
+      _bytes = null;
+      _accent = null;
+      _seedCover();
+    }
+    if (old.artwork != widget.artwork ||
+        old.previewArtwork != widget.previewArtwork) {
+      unawaited(_cover());
+    }
     if (old.selecting != widget.selecting) {
       _selectionEpoch++;
       if (widget.selecting) {
@@ -1590,43 +1605,90 @@ class _CollectionViewState extends State<CollectionView> {
     }
   }
 
+  void _seedCover() {
+    final preview = widget.previewArtwork;
+    final url = preview != null && peekArtworkBytes(preview) != null
+        ? preview
+        : widget.artwork;
+    _bytes = peekArtworkBytes(url);
+    _bytesUrl = _bytes == null ? null : url;
+    _bytesScope = _bytesUrl == null ? null : artworkCacheKey(_bytesUrl!);
+    _accent = peekCollectionAccent(_bytesUrl);
+  }
+
+  void _artworkScopeChanged() {
+    if (_bytesUrl != null && _bytesScope != artworkCacheKey(_bytesUrl!)) {
+      setState(() {
+        _bytes = null;
+        _bytesUrl = null;
+        _bytesScope = null;
+        _accent = null;
+      });
+    }
+    unawaited(_cover());
+  }
+
   Future<void> _cover() async {
     final gen = ++_generation;
-    if (widget.artwork?.isNotEmpty != true) {
+    final url = widget.artwork;
+    if (url?.isNotEmpty != true) {
       _bytes = null;
+      _bytesUrl = null;
+      _bytesScope = null;
       _accent = null;
       return;
     }
-    final cachedBytes = peekArtworkBytes(widget.artwork);
-    final cachedAccent = peekCollectionAccent(widget.artwork);
-    if (cachedBytes != null && cachedAccent != null) {
-      _bytes = cachedBytes;
-      _accent = cachedAccent;
-      return;
+    final preview = widget.previewArtwork;
+    if (_bytes == null && preview?.isNotEmpty == true && preview != url) {
+      unawaited(_loadCover(preview!, gen, preview: true));
     }
-    // Keep the Image mounted so gaplessPlayback retains the previous frame
-    // while the detail artwork is fetched and decoded.
-    try {
-      final url = widget.artwork!;
-      final scope = artworkCacheKey(url);
-      final bytes = await fetchArtworkBytesCached(url);
-      if (!mounted || gen != _generation || scope != artworkCacheKey(url)) {
-        return;
+    await _loadCover(url!, gen);
+  }
+
+  Future<void> _loadCover(String url, int gen, {bool preview = false}) async {
+    final scope = artworkCacheKey(url);
+    var displayed = false;
+    bool current() {
+      if (!mounted || scope != artworkCacheKey(url)) return false;
+      if (preview || gen != _generation) {
+        return widget.previewArtwork == url && _bytes == null;
       }
+      return widget.artwork == url;
+    }
+
+    try {
+      final bytes = await fetchArtworkBytesCached(url);
+      if (!mounted || !current()) return;
+      await decodeCollectionCover(context, bytes);
+      if (!current()) return;
+      setState(() {
+        _bytes = bytes;
+        _bytesUrl = url;
+        _bytesScope = scope;
+        _accent = peekCollectionAccent(url) ?? _accent;
+      });
+      displayed = true;
+      // Palette extraction never blocks the first usable image.
       final accent = await collectionAccent(url, bytes);
       if (mounted &&
-          gen == _generation &&
           scope == artworkCacheKey(url) &&
-          (!identical(_bytes, bytes) || _accent != accent)) {
-        setState(() {
-          _bytes = bytes;
-          _accent = accent;
-        });
+          _bytesUrl == url &&
+          identical(_bytes, bytes) &&
+          _accent != accent) {
+        setState(() => _accent = accent);
       }
     } catch (_) {
-      if (mounted && gen == _generation) {
+      // A failed original (including invalid image bytes) retains its preview.
+      // Workspace revocation clears retained frames through artworkEpoch.
+      if (mounted &&
+          !displayed &&
+          !preview &&
+          gen == _generation &&
+          widget.previewArtwork == null) {
         setState(() {
           _bytes = null;
+          _bytesUrl = null;
+          _bytesScope = null;
           _accent = null;
         });
       }
@@ -1884,11 +1946,10 @@ class _CollectionViewState extends State<CollectionView> {
                         fit: StackFit.expand,
                         children: [
                           if (_bytes != null)
-                            Image.memory(
-                              _bytes!,
+                            Image(
+                              image: collectionCoverImage(_bytes!),
                               fit: BoxFit.cover,
                               alignment: Alignment.topCenter,
-                              cacheWidth: 900,
                               gaplessPlayback: true,
                             ),
                           DecoratedBox(

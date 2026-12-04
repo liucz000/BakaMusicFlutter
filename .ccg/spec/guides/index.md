@@ -710,3 +710,7 @@ must complete before native index removal, and accepted deletion/completion work
 must drain before service close. Recheck route ownership before starting deletion.
 Keep serialized native calls in their owner's zone, but deliver results/errors via
 caller-owned futures so separate error zones cannot swallow command failures.
+
+## Collection artwork handoff
+
+Search-to-detail navigation warms already-cached entry bytes at the exact header decode size and palette without awaiting another HTTP request. Retain the entry artwork URL independently of hydrated originals. Let a pending preview fill an empty header even after the original URL changes; publish an original only after successful decoding, and never let late previews/responses or palettes overwrite a newer image. Preserve the preview on original fetch/decode failure, clear invalid replacements without a preview, and discard remote frames/completions when the artwork workspace epoch changes. Keep network bytes in the existing bounded shared cache. Widget regressions must await real codec work as well as route frames.

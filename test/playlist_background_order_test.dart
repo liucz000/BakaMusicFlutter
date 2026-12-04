@@ -64,6 +64,18 @@ void main() {
       await tester.pump(const Duration(milliseconds: 20));
     }
     expect(ready(), isTrue);
+    // Header replacement now waits for a successful decode. A fake-clock
+    // settle cannot complete that real codec work on its own.
+    for (
+      var i = 0;
+      i < 200 && PaintingBinding.instance.imageCache.pendingImageCount != 0;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
     await tester.pumpAndSettle();
   }
 
@@ -80,7 +92,13 @@ void main() {
     matching: find.byType(Image),
   );
 
-  void expectHero(WidgetTester tester, String cover) {
+  Future<void> expectHero(WidgetTester tester, String cover) async {
+    await waitFor(tester, () {
+      if (heroImages().evaluate().isEmpty) return false;
+      final image = tester.widget<Image>(heroImages().first);
+      final memory = (image.image as ResizeImage).imageProvider as MemoryImage;
+      return identical(memory.bytes, peekArtworkBytes(cover));
+    });
     final image = tester.widget<Image>(heroImages().first);
     final memory = (image.image as ResizeImage).imageProvider as MemoryImage;
     expect(memory.bytes, orderedEquals(peekArtworkBytes(cover)!));
@@ -286,7 +304,7 @@ void main() {
         peekCollectionAccent(covers[3]),
         isNot(peekCollectionAccent(covers[0])),
       );
-      expectHero(tester, covers[3]);
+      await expectHero(tester, covers[3]);
       await waitFor(
         tester,
         () =>
@@ -299,7 +317,7 @@ void main() {
       view(tester).onReorder!(1, 0);
       await tester.pumpAndSettle();
       expect(view(tester).artwork, covers[0]);
-      expectHero(tester, covers[0]);
+      await expectHero(tester, covers[0]);
       view(tester).onBack();
       await tester.pumpAndSettle();
       await tester.ensureVisible(card);
@@ -326,7 +344,7 @@ void main() {
     final revision = ValueNotifier(0);
     addTearDown(revision.dispose);
     await open(tester, tracks, revision: revision);
-    expectHero(tester, covers[0]);
+    await expectHero(tester, covers[0]);
     tracks[0] = Track(
       providerId: 'baka',
       id: 1,

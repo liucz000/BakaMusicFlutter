@@ -24,6 +24,7 @@ import '../../services/provider_selection_preferences.dart';
 import '../../services/workspace_application.dart';
 import '../../services/workspace_page_requests.dart';
 import '../../services/player_service.dart';
+import '../../player/collection_cover.dart';
 import '../../widgets/music_track_tile.dart';
 import '../../widgets/track_artwork.dart';
 import '../../widgets/track_actions.dart';
@@ -82,6 +83,7 @@ class _SearchPageState extends State<SearchPage> {
   String? _requestedPlatform, _platformError;
   bool _searchActive = false;
   bool _selectingCover = false;
+  bool _openingCollection = false;
   int _selectionRevision = 0;
   late final WorkspacePageRequests _requests;
   bool _resumeSearch = false, _pendingMore = false;
@@ -448,6 +450,22 @@ class _SearchPageState extends State<SearchPage> {
     }
   }
 
+  Future<void> _openCollection(MusicEntity entity) async {
+    if (_openingCollection) return;
+    _openingCollection = true;
+    final route = ModalRoute.of(context);
+    final navigator = Navigator.of(context);
+    try {
+      await warmCachedCollectionCover(context, entity.artwork);
+      if (!mounted || route?.isCurrent == false) return;
+      await navigator.push<void>(
+        AdaptivePageRoute<void>(builder: (_) => CollectionPage(entity: entity)),
+      );
+    } finally {
+      _openingCollection = false;
+    }
+  }
+
   Future<void> _play(int index) async {
     try {
       await PlayerService.instance.playFromList(_tracks, startIndex: index);
@@ -755,12 +773,7 @@ class _SearchPageState extends State<SearchPage> {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: () => Navigator.push(
-          context,
-          AdaptivePageRoute<void>(
-            builder: (_) => CollectionPage(entity: entity),
-          ),
-        ),
+        onTap: () => _openCollection(entity),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
           child: Row(
