@@ -262,6 +262,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
 
   static const _pageSize = 50;
   List<Map<String, dynamic>>? _index;
+  Map<String, dynamic>? _indexPlayCounts;
   Map<String, int> _sections = {};
   final Map<String, LocalMetadataEntry> _cache = {};
   int _detailMetadataRevision = 0;
@@ -426,6 +427,8 @@ class _LocalTrackListState extends State<LocalTrackList> {
       if (!mounted || request != _request) return true;
       setState(() {
         _index = items;
+        _indexPlayCounts = (result['playCounts'] as Map?)
+            ?.cast<String, dynamic>();
         _sections = (result['sections'] as Map).cast<String, int>();
         _cache.clear();
         _pendingPages.clear();
@@ -892,6 +895,8 @@ class _LocalTrackListState extends State<LocalTrackList> {
                 'source': sourceId,
                 'query': _query.isEmpty ? null : _query,
                 'sort': _catalogSort,
+                if (_catalogSort == 'playCountDesc' && _indexPlayCounts != null)
+                  'playCounts': _indexPlayCounts,
               },
             )
           : sourceId != null && folder != null
@@ -1048,6 +1053,8 @@ class _LocalTrackListState extends State<LocalTrackList> {
             'folder': widget.folder?.directoryId,
             'query': _query.isEmpty ? null : _query,
             if (widget.pinnedSearch) 'sort': _catalogSort,
+            if (_catalogSort == 'playCountDesc' && _indexPlayCounts != null)
+              'playCounts': _indexPlayCounts,
           },
         );
         if (!mounted || !isCurrentIntent() || request != _request) return;

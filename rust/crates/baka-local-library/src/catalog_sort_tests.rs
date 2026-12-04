@@ -54,7 +54,7 @@ fn numeric_missing_values_are_last_and_ties_are_stable() {
         browse_order(&rows, &keys, "duration")["indices"],
         json!([2, 0, 3, 1])
     );
-    for sort in ["durationDesc", "modifiedDesc", "sizeDesc"] {
+    for sort in ["durationDesc", "modifiedDesc", "sizeDesc", "playCountDesc"] {
         let result = browse_order(&rows, &keys, sort);
         assert_eq!(result["indices"], json!([0, 3, 2, 1]));
         assert_eq!(result["sections"], json!({}));
@@ -98,6 +98,7 @@ fn whole_index_and_playback_share_all_sort_modes() {
         "durationDesc",
         "modifiedDesc",
         "sizeDesc",
+        "playCountDesc",
     ] {
         let scope = json!({"source":source,"sort":sort});
         let index = library.browse_index(&scope).unwrap();
@@ -130,6 +131,127 @@ fn whole_index_and_playback_share_all_sort_modes() {
             .browse_scope_playback(&json!({"sort":"unknown"}))
             .is_err()
     );
+}
+
+#[test]
+fn play_count_sort_uses_track_identity_stable_ties_and_fresh_scope_counts() {
+    let mut library = Library::open(":memory:").unwrap();
+    let mut sources = Vec::new();
+    let mut source_assets = Vec::new();
+    for count in [5, 1] {
+        let source = library.create_source().unwrap();
+        let generation = library.start_scan(&source).unwrap();
+        library
+            .commit_batch(
+                &source,
+                generation,
+                0,
+                (0..count)
+                    .map(|i| Observation {
+                        locator: format!("{i}.flac"),
+                        size: 42,
+                        modified_ms: Some(100),
+                    })
+                    .collect(),
+                true,
+            )
+            .unwrap();
+        let assets = library.page(&source, None, 10).unwrap();
+        // Input order deliberately disagrees with alphabetical order at ties.
+        for (i, asset) in assets.iter().enumerate() {
+            library
+                .store_metadata(
+                    asset,
+                    generation,
+                    &json!({"status":"parsed", "title":(["Match Z", "Match Y", "Match A", "Other", "Match B"][i]),
+                        "artists":[], "album":"Album", "fileName":format!("{i}.flac"),
+                        "durationMs":1000, "sampleRate":8000, "channels":1}),
+                )
+                .unwrap();
+        }
+        sources.push(source);
+        source_assets.push(assets);
+    }
+    let assets = &source_assets[0];
+    let mut counts = serde_json::Map::new();
+    counts.insert(assets[0].track_id.clone(), json!(7));
+    counts.insert(assets[2].track_id.clone(), json!(7));
+    counts.insert(assets[3].track_id.clone(), json!(0));
+    counts.insert(assets[4].track_id.clone(), json!(i64::MAX));
+    counts.insert(source_assets[1][0].track_id.clone(), json!(i64::MAX));
+    counts.insert("unknown-track".into(), json!(i64::MAX));
+
+    let assert_order = |scope: &Value, expected: Vec<String>| {
+        let index = library.browse_index(scope).unwrap();
+        assert_eq!(index["sections"], json!({}));
+        let indexed: Vec<_> = index["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["trackId"].as_str().unwrap().to_owned())
+            .collect();
+        let playback = library.browse_scope_playback(scope).unwrap();
+        let played: Vec<_> = playback["tracks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["asset"]["trackId"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(indexed, expected);
+        assert_eq!(played, expected);
+        assert_eq!(playback["skipped"], 0);
+    };
+    let ids = |positions: &[usize]| {
+        positions
+            .iter()
+            .map(|&i| assets[i].track_id.clone())
+            .collect()
+    };
+    let mut scope = json!({"source":sources[0], "sort":"playCountDesc", "playCounts":counts});
+    assert_order(&scope, ids(&[4, 0, 2, 1, 3]));
+    scope["query"] = json!("Match");
+    assert_order(&scope, ids(&[4, 0, 2, 1]));
+    scope["playCounts"][&assets[1].track_id] = json!(8);
+    assert_order(&scope, ids(&[4, 1, 0, 2]));
+    scope["source"] = json!(sources[1]);
+    assert_order(&scope, vec![source_assets[1][0].track_id.clone()]);
+    assert_order(
+        &json!({"source":sources[0], "sort":"playCountDesc"}),
+        ids(&[0, 1, 2, 3, 4]),
+    );
+    assert_order(
+        &json!({"source":sources[0], "sort":"playCountDesc", "playCounts":{}}),
+        ids(&[0, 1, 2, 3, 4]),
+    );
+}
+
+#[test]
+fn play_count_sort_rejects_non_object_and_non_nonnegative_i64_counts() {
+    let library = Library::open(":memory:").unwrap();
+    for counts in [
+        Value::Null,
+        json!([]),
+        json!(0),
+        json!({"track":-1}),
+        json!({"track":1.5}),
+        json!({"track":"1"}),
+        json!({"track":true}),
+        json!({"track":null}),
+        json!({"track":u64::MAX}),
+    ] {
+        let scope = json!({"sort":"playCountDesc", "playCounts":counts});
+        assert!(
+            matches!(library.browse_index(&scope), Err(Error::InvalidInput)),
+            "scope={scope}"
+        );
+        assert!(
+            matches!(
+                library.browse_scope_playback(&scope),
+                Err(Error::InvalidInput)
+            ),
+            "scope={scope}"
+        );
+    }
 }
 
 #[test]
@@ -178,6 +300,7 @@ fn selected_text_keys_share_index_budget_without_charging_unrelated_tags() {
         "durationDesc",
         "modifiedDesc",
         "sizeDesc",
+        "playCountDesc",
     ] {
         assert_eq!(
             library

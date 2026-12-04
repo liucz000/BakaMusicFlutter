@@ -457,6 +457,37 @@ class LibraryService {
     listeningRevision.value++;
   }
 
+  /// Cumulative local counts, independent of the bounded recent-history list.
+  Future<Map<String, int>> localPlayCounts({List<String>? trackIds}) async {
+    final counts = <String, int>{};
+    // Platform SQLite need not provide JSON functions. Bound parameter batches
+    // stay below Android SQLite's variable limit and use canonical track keys.
+    for (
+      var offset = 0;
+      trackIds == null ? offset == 0 : offset < trackIds.length;
+      offset += 400
+    ) {
+      final keys = trackIds
+          ?.skip(offset)
+          .take(400)
+          .map((id) => jsonEncode(['music', id]))
+          .toList();
+      final rows = await _database.query(
+        'listening_stats',
+        columns: ['track_key', 'play_count'],
+        where:
+            'provider_id = ? AND play_count > 0'
+            '${keys == null ? '' : " AND track_key IN (${List.filled(keys.length, '?').join(',')})"}',
+        whereArgs: [Track.localProviderId, ...?keys],
+      );
+      for (final row in rows) {
+        counts[(jsonDecode(row['track_key'] as String) as List)[1] as String] =
+            (row['play_count'] as num).toInt();
+      }
+    }
+    return counts;
+  }
+
   Future<ListeningStatsSummary> listeningStatsSummary({
     bool localOnly = false,
   }) async {

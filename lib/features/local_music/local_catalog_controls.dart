@@ -70,6 +70,7 @@ class LocalCatalogSortMenu extends StatelessWidget {
       'fileName': '文件名',
       'duration': '时长 · 从短到长',
       'durationDesc': '时长 · 从长到短',
+      'playCountDesc': '播放次数 · 从多到少',
       'modifiedDesc': '最近修改',
       'sizeDesc': '文件大小 · 从大到小',
     } else ...{

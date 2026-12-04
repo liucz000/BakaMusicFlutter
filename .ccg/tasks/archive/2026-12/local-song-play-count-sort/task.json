@@ -1,0 +1,11 @@
+{
+  "id": "local-song-play-count-sort",
+  "title": "本地歌曲按播放次数排序",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "local-music",
+  "currentPhase": "completed",
+  "nextAction": "已验证并归档，提交本次功能",
+  "createdAt": "2026-12-04T00:00:00Z"
+}

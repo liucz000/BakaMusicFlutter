@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../rust/bridge.dart';
 import 'local_writable_asset_access.dart';
+import 'library_service.dart';
 
 /// Best-effort native tags/properties; status is parsed, limited or unavailable.
 class LocalAudioMetadata {
@@ -888,10 +889,40 @@ class LocalLibraryService {
     }
   }
 
-  Future<Map<String, dynamic>> browseIndex(Map<String, Object?> scope) async =>
-      Map<String, dynamic>.from(
-        await _action({'op': 'browseIndex', 'scope': scope}) as Map,
-      );
+  Future<Map<String, Object?>> _countedBrowseScope(
+    Map<String, Object?> scope,
+  ) async {
+    if (scope['sort'] != 'playCountDesc' || scope.containsKey('playCounts')) {
+      return scope;
+    }
+    // Scope the statistics read to current identities, including source/search
+    // filters, so unrelated historical counts cannot exhaust the browse budget.
+    final index = await _action({
+      'op': 'browseIndex',
+      'scope': {...scope, 'sort': 'sizeDesc'},
+    }) as Map;
+    final ids = [
+      for (final entry in index['entries'] as List) entry['trackId'] as String,
+    ];
+    return {
+      ...scope,
+      'playCounts': await (await LibraryService.open()).localPlayCounts(
+        trackIds: ids,
+      ),
+    };
+  }
+
+  Future<Map<String, dynamic>> browseIndex(Map<String, Object?> scope) async {
+    final countedScope = await _countedBrowseScope(scope);
+    final result = Map<String, dynamic>.from(
+      await _action({'op': 'browseIndex', 'scope': countedScope}) as Map,
+    );
+    if (countedScope['sort'] == 'playCountDesc') {
+      // Playback from this displayed index keeps its exact count snapshot.
+      result['playCounts'] = countedScope['playCounts'];
+    }
+    return result;
+  }
 
   Future<List<LocalMetadataEntry>> metadataByIds(List<String> ids) async => [
     for (final entry
@@ -1163,7 +1194,7 @@ class LocalLibraryService {
       'op': 'browsePlayback',
       'source': source,
       'query': query,
-      'scope': ?scope,
+      if (scope != null) 'scope': await _countedBrowseScope(scope),
     }) as Map<String, dynamic>,
   );
 

@@ -17,7 +17,7 @@ pub(crate) fn browse_sort(scope: &Value) -> Result<&str> {
     };
     match sort {
         "title" | "titleDesc" | "artist" | "album" | "fileName" | "duration" | "durationDesc"
-        | "modifiedDesc" | "sizeDesc" => Ok(sort),
+        | "modifiedDesc" | "sizeDesc" | "playCountDesc" => Ok(sort),
         _ => Err(Error::InvalidInput),
     }
 }

@@ -56,6 +56,21 @@ pub(crate) fn order_text<'a>(labels: impl Iterator<Item = &'a str>) -> Value {
 impl Library {
     pub fn browse_index(&self, scope: &Value) -> Result<Value> {
         let sort = crate::catalog_sort::browse_sort(scope)?;
+        let counts = if sort == "playCountDesc" {
+            match scope.get("playCounts") {
+                None => None,
+                Some(Value::Object(counts))
+                    if counts.len() <= 50_000
+                        && encoded_size(counts)? <= 8 * 1024 * 1024
+                        && counts.values().all(|v| v.as_i64().is_some_and(|n| n >= 0)) =>
+                {
+                    Some(counts)
+                }
+                _ => return Err(Error::InvalidInput),
+            }
+        } else {
+            None
+        };
         let field = |key: &str| scope[key].as_str();
         let pattern = field("query")
             .filter(|s| !s.trim().is_empty())
@@ -94,6 +109,15 @@ impl Library {
         ])?;
         while let Some(row) = cursor.next()? {
             let key = match sort {
+                "playCountDesc" => {
+                    let track_id: String = row.get(1)?;
+                    Some(crate::catalog_sort::BrowseKey::Number(Some(
+                        counts
+                            .and_then(|c| c.get(&track_id))
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0),
+                    )))
+                }
                 "title" | "titleDesc" => None,
                 "artist" | "album" | "fileName" => Some(crate::catalog_sort::BrowseKey::Text(
                     row.get::<_, Option<String>>(4)?.unwrap_or_default(),
