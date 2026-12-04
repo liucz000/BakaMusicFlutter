@@ -61,7 +61,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('local-song-search-toggle')),
-        findsNothing,
+        findsOneWidget,
       );
       await tester.pumpWidget(host(1));
       await tester.pumpAndSettle();
@@ -81,6 +81,104 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'tab lists collapse the root header and pin song search $brightness',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final library = IndexedArtworkLibrary();
+        await tester.pumpWidget(
+          MiuixTheme(
+            data: brightness == Brightness.dark
+                ? MiuixThemeData.dark()
+                : MiuixThemeData.light(),
+            child: MaterialApp(
+              home: DefaultTabController(
+                length: 2,
+                child: Builder(
+                  builder: (context) => WorkspacePageScaffold(
+                    title: 'Music',
+                    subtitle: 'Browse music',
+                    content: (padding) => Padding(
+                      padding: padding,
+                      child: LocalTrackList(
+                        library: library,
+                        source: 's',
+                        pinnedSearch: true,
+                        collapsibleSearch: true,
+                        onPlay: (_) async {},
+                        browseController: DefaultTabController.of(context),
+                        searchFooter: const TabBar(
+                          tabs: [
+                            Tab(text: 'Songs'),
+                            Tab(text: 'Albums'),
+                          ],
+                        ),
+                        browsePages: [
+                          ListView.builder(
+                            key: const ValueKey('album-list'),
+                            itemCount: 100,
+                            itemBuilder: (_, i) =>
+                                SizedBox(height: 80, child: Text('Album $i')),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final bar = find.byType(WorkspaceTopAppBar);
+        final expanded = tester.getSize(bar).height;
+        final behavior = tester.widget<WorkspaceTopAppBar>(bar).scrollBehavior!;
+        await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+        await tester.pumpAndSettle();
+        expect(behavior.state.collapsedFraction, 1);
+        expect(tester.getSize(bar).height, lessThan(expanded));
+        final toolbar = find.byKey(const ValueKey('local-song-search-toggle'));
+        expect(toolbar, findsOneWidget);
+        await tester.tap(toolbar);
+        await tester.pumpAndSettle();
+        final search = find.byKey(const ValueKey('local-library-search'));
+        final searchTop = tester.getTopLeft(search).dy;
+        await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(search).dy, searchTop);
+        expect(
+          tester.getRect(toolbar).top,
+          greaterThanOrEqualTo(tester.getRect(bar).bottom),
+        );
+        await tester.drag(find.byType(ListView).first, const Offset(0, 3000));
+        await tester.pumpAndSettle();
+        expect(behavior.state.collapsedFraction, 0);
+        await tester.tap(find.text('Albums'));
+        await tester.pumpAndSettle();
+        // Horizontal page movement must not collapse the large header.
+        expect(behavior.state.collapsedFraction, 0);
+        await tester.drag(
+          find.byKey(const ValueKey('album-list')),
+          const Offset(0, -500),
+        );
+        await tester.pumpAndSettle();
+        expect(behavior.state.collapsedFraction, 1);
+        await tester.drag(
+          find.byKey(const ValueKey('album-list')),
+          const Offset(0, 3000),
+        );
+        await tester.pumpAndSettle();
+        expect(behavior.state.collapsedFraction, 0);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 
   // LocalMusicRuntime.open uses dart:io Platform and rejects desktop hosts
   // synchronously. Check the real mobile entry's wiring with the parser, then

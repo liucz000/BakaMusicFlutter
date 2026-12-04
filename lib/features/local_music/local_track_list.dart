@@ -653,9 +653,6 @@ class _LocalTrackListState extends State<LocalTrackList> {
 
   void _focusSearch() {
     if (widget.pinnedSearch) _catalogSearch = true;
-    if (widget.collapsibleSearch && _scroll.hasClients) {
-      _scroll.jumpTo(0);
-    }
     final request = widget.searchRequest;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
@@ -1220,46 +1217,6 @@ class _LocalTrackListState extends State<LocalTrackList> {
                               minHeight: 48,
                               onPressed: _loading ? null : _playSnapshot,
                             ),
-                          if (widget.pinnedSearch)
-                            LocalCatalogToolbar(
-                              count: Text(
-                                tr('{0} 首歌曲', [_itemCount]),
-                                key: const ValueKey('local-song-count'),
-                                style: theme.textStyles.footnote1,
-                              ),
-                              search: IconButton(
-                                key: const ValueKey('local-song-search-toggle'),
-                                tooltip: tr(_catalogSearch ? '关闭搜索' : '搜索'),
-                                icon: Icon(
-                                  _catalogSearch
-                                      ? Icons.close_rounded
-                                      : Icons.search_rounded,
-                                ),
-                                onPressed: _catalogSearch
-                                    ? _closeCatalogSearch
-                                    : () {
-                                        setState(() => _catalogSearch = true);
-                                        _focusSearch();
-                                      },
-                              ),
-                              layout: LocalCatalogLayoutMenu(
-                                category: 'songs',
-                                value: _catalogLayout,
-                                onChanged: _changeCatalogLayout,
-                              ),
-                              sort: LocalCatalogSortMenu(
-                                category: 'songs',
-                                value: _catalogSort,
-                                onChanged: _changeCatalogSort,
-                              ),
-                            ),
-                          if (widget.pinnedSearch &&
-                              widget.collapsibleSearch &&
-                              _catalogSearch)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: _searchField(context),
-                            ),
                           if (widget.artist == null &&
                               widget.album == null &&
                               widget.folder == null &&
@@ -1294,29 +1251,79 @@ class _LocalTrackListState extends State<LocalTrackList> {
       ),
     );
     if (!widget.pinnedSearch) return browser;
+    final songs = Material(
+      type: MaterialType.transparency,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: LocalCatalogToolbar(
+              count: Text(
+                tr('{0} 首歌曲', [_itemCount]),
+                key: const ValueKey('local-song-count'),
+                style: theme.textStyles.footnote1,
+              ),
+              search: IconButton(
+                key: const ValueKey('local-song-search-toggle'),
+                tooltip: tr(_catalogSearch ? '关闭搜索' : '搜索'),
+                icon: Icon(
+                  _catalogSearch ? Icons.close_rounded : Icons.search_rounded,
+                ),
+                onPressed: _catalogSearch
+                    ? _closeCatalogSearch
+                    : () {
+                        setState(() => _catalogSearch = true);
+                        _focusSearch();
+                      },
+              ),
+              layout: LocalCatalogLayoutMenu(
+                category: 'songs',
+                value: _catalogLayout,
+                onChanged: _changeCatalogLayout,
+              ),
+              sort: LocalCatalogSortMenu(
+                category: 'songs',
+                value: _catalogSort,
+                onChanged: _changeCatalogSort,
+              ),
+            ),
+          ),
+          if (_catalogSearch)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: _searchField(context),
+            ),
+          Expanded(child: browser),
+        ],
+      ),
+    );
+    Widget guardSearchReset(Widget child) =>
+        NotificationListener<ScrollNotification>(
+          onNotification: (_) => _resettingSearchScroll,
+          child: child,
+        );
+    // TabBarView adds a viewport depth. Listen inside each page so only its
+    // primary vertical list reaches the same home-style collapse behavior.
+    // The outer listener continues to ignore horizontal swipes and nested lists.
+    final behavior = context
+        .findAncestorWidgetOfExactType<MiuixScrollBehaviorListener>()
+        ?.behavior;
+    Widget tabPage(Widget child) => behavior == null
+        ? child
+        : MiuixScrollBehaviorListener(behavior: behavior, child: child);
     return Column(
       children: [
         if (widget.searchFooter != null) widget.searchFooter!,
-        if (!widget.collapsibleSearch &&
-            _catalogSearch &&
-            widget.browseIndex == 0)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-            child: _searchField(context),
-          ),
         Expanded(
-          child: NotificationListener<ScrollNotification>(
-            onNotification: (_) => _resettingSearchScroll,
-            child: widget.browsePages.isEmpty
-                ? browser
-                : TabBarView(
-                    controller: widget.browseController,
-                    children: [
-                      _RetainedMusicPage(child: browser),
-                      ...widget.browsePages,
-                    ],
-                  ),
-          ),
+          child: widget.browsePages.isEmpty
+              ? guardSearchReset(songs)
+              : TabBarView(
+                  controller: widget.browseController,
+                  children: [
+                    _RetainedMusicPage(child: tabPage(guardSearchReset(songs))),
+                    for (final page in widget.browsePages) tabPage(page),
+                  ],
+                ),
         ),
       ],
     );
