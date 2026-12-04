@@ -201,8 +201,8 @@ void main() {
           highContrast ? surface : Colors.transparent,
         );
         expect(
-          tester.widget<BackdropFilter>(find.byType(BackdropFilter)).enabled,
-          !highContrast,
+          find.byType(BackdropFilter),
+          highContrast ? findsNothing : findsWidgets,
         );
         settings.value = const WallpaperState();
         await tester.pumpAndSettle();
@@ -213,10 +213,7 @@ void main() {
               .color,
           surface,
         );
-        expect(
-          tester.widget<BackdropFilter>(find.byType(BackdropFilter)).enabled,
-          isFalse,
-        );
+        expect(find.byType(BackdropFilter), findsNothing);
       }
     }
   });

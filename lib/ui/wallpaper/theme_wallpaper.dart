@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import 'wallpaper_settings.dart';
+import 'header_backdrop.dart';
 
 /// AppShell and wallpaper settings opt in. Other routes, player/lyrics, MV
 /// and popup colors stay independent. Scoped surfaces retain contrast.
@@ -72,22 +73,21 @@ class WallpaperScope extends InheritedWidget {
       active != oldWidget.active;
 }
 
-/// Small top bars have no built-in blur. Clip the backdrop to the header,
-/// leaving its text and controls sharp and preserving ancestry on toggles.
+/// Small top bars have no built-in blur. Feather the background at the header
+/// boundary, keeping foreground controls sharp and mounted across toggles.
 class WallpaperHeaderBlur extends StatelessWidget {
   const WallpaperHeaderBlur({super.key, required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => ClipRect(
-    child: BackdropFilter(
-      enabled:
-          WallpaperScope.activeOf(context) &&
-          !MediaQuery.highContrastOf(context),
-      filter: ui.ImageFilter.blur(sigmaX: 10.8, sigmaY: 10.8),
-      child: child,
-    ),
+  Widget build(BuildContext context) => Stack(
+    children: [
+      if (WallpaperScope.activeOf(context) &&
+          !MediaQuery.highContrastOf(context))
+        const Positioned.fill(child: HeaderBackdrop(sigma: 10.8)),
+      child,
+    ],
   );
 }
 

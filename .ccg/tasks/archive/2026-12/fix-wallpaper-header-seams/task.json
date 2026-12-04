@@ -1,0 +1,12 @@
+{
+  "id": "fix-wallpaper-header-seams",
+  "title": "Remove dark seams below transparent wallpaper headers",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archive validated shared header boundary repair",
+  "createdAt": "2026-12-04T04:00:00Z",
+  "branch": "main"
+}

@@ -616,6 +616,20 @@ another tab retires it. Preserve local browse TabController/TabBarView ownership
 retained state, callbacks and typed category IDs. These browsing rules do not
 automatically redesign settings cards, dialogs or the desktop lyric window.
 
+## Wallpaper header boundaries
+
+Use HeaderBackdrop for shared wallpaper top bars. Taper only the backdrop blur
+radius at its lower edge; keep text and controls outside the backdrop. A tightly
+clipped full-radius blur can sample dark controls immediately below the header
+and turn the boundary into a dark band. Group disjoint blur strips so they read
+the same original scene. Do not wrap a live backdrop in ShaderMask/Opacity:
+the intermediate saveLayer can lose its source, silently disabling the blur.
+Preserve opaque high-contrast surfaces and ordinary no-wallpaper tint. Zero blur
+must bypass the blur strips.
+Regress actual edge pixels over a bright wallpaper with dark content just below,
+including fractional DPR, expanded/intermediate/collapsed heights and route
+opacity. Widget border/shadow assertions alone cannot establish a seamless edge.
+
 
 ## Explicit original deletion
 

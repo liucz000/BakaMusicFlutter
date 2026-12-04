@@ -8,6 +8,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
+import '../wallpaper/header_backdrop.dart';
+import '../wallpaper/theme_wallpaper.dart';
+
 /// Shared workspace header with explicit spacing and scaled text measurement.
 class WorkspaceTopAppBar extends StatefulWidget {
   const WorkspaceTopAppBar({
@@ -560,13 +563,12 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
       child: Stack(
         children: [
           Positioned.fill(
-            child: ClipRect(
-              child: BackdropFilter(
-                filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-                child: ColoredBox(
-                  color: bgColor.withValues(alpha: widget.blurTintAlpha),
-                ),
-              ),
+            child: HeaderBackdrop(
+              sigma: sigma,
+              tint: bgColor.withValues(alpha: widget.blurTintAlpha),
+              feather:
+                  WallpaperScope.activeOf(context) &&
+                  !MediaQuery.highContrastOf(context),
             ),
           ),
           foreground,
