@@ -1,0 +1,12 @@
+{
+  "id": "audit-wallpaper-filled-tabs",
+  "title": "Locate filled category tabs and wallpaper styling gaps",
+  "status": "completed",
+  "complexity": "S",
+  "risk": "low",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Audit delivered; implementation is outside this inventory task",
+  "createdAt": "2026-12-04T03:35:23Z",
+  "branch": "main"
+}
