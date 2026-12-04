@@ -651,33 +651,37 @@ automatically redesign settings cards, dialogs or the desktop lyric window.
 
 ## Wallpaper header boundaries
 
-With custom wallpaper enabled, the top bar/content boundary must have no visible
-black seam, thick dark band, solid bottom strip or decorative separator. Apply
-this consistently to shared small and collapsing headers across pages, including
-local music. Do not conceal the boundary with another opaque surface or remove
-the actual blur to make the seam disappear.
+With custom wallpaper enabled, shared small and collapsing top bars must meet
+content without black seams, dark bands, solid bottom strips or decorative
+separators. Preserve genuine blur behind every title row, including scaled text
+and intermediate animation frames; foreground controls remain sharp.
 
-Use HeaderBackdrop for shared wallpaper top bars. Apply one bounded Gaussian
-backdrop blur, then continuously feather its result inside the existing private
-backdrop layer before painting normal tint. Keep text and controls outside the
-filter. Do not restore segmented variable-radius filters or scale expensive
-filter passes with screen density/header height.
+Use HeaderBackdrop with two private bounded stages: horizontal capture, then
+two-axis blur of that intermediate. Split horizontal sigma by sqrt(2) across
+both stages, preserving the nominal combined variance, and keep the full
+vertical sigma in the second stage. That stage needs a real horizontal pass to
+normalize bounded vertical sampling on Impeller. The outer capture also isolates
+dark content below the header on raster backends that ignore Gaussian bounds.
+Keep both stages ungrouped under BackdropGroup: two layers, three nonzero axis
+passes. Do not restore segmented variable-radius filters or scale filter passes
+with density/height. Do not reduce the configured sigma for short headers.
 
-Keep the feathered filter ungrouped, including under an enclosing BackdropGroup:
-shared-filter optimizations can skip the private layer required by the dstIn
-mask. Cover the complete clip with drawPaint; an antialiased mask rectangle can
-leave unmasked fractional-pixel fringes. Use eased continuous fading to suppress
-dark lower-content bleed on raster backends that ignore Gaussian bounds.
-Cap the feathered radius at one third of the header height so short headers
-do not retain an oversized kernel on those backends.
-Do not wrap a live backdrop in ShaderMask/Opacity: an extra saveLayer before
-capture can lose its source. Preserve opaque high-contrast surfaces and ordinary
-no-wallpaper tint. Zero blur must bypass filtering and feathering.
-Test patterned wallpaper for adjacent-row jumps as well as a flat edge color.
-Regress actual edge pixels over a bright wallpaper with dark content just below,
-including fractional DPR, expanded/intermediate/collapsed heights and route
-opacity. Widget border/shadow assertions alone cannot establish a seamless edge.
+Apply dstIn with drawPaint after both stages, inside the outer private layer,
+then paint normal tint across the full header. Masking only the inner stage
+reveals horizontal-only blur underneath; an extra ancestor saveLayer can lose
+the live source. Cover fractional edge pixels without an antialiased mask fringe.
+Feather only the known blank padding below titles (8dp with subtitle, 4dp
+without), reducing that extent while the small title rises into the padding.
+Drive foreground and mask from one animation consumer. Do not change title
+geometry or navigation/scroll ownership to conceal an edge. Caller-supplied
+bottom content does not itself guarantee trailing blank padding.
 
+Preserve no-wallpaper tint, high-contrast fallback and zero-blur bypass. Test
+both blur axes, tint, adjacent dark content, patterned edge gradients and fixed
+layer count. Mount the actual shared title layout, expose its background pixels
+without glyph contamination, and cover title/subtitle rectangles in settled and
+animated expanded/collapsed states, large text, light/dark and fractional DPR.
+Keep host results separate from repaired-build device pixels and frame timings.
 
 ## Explicit original deletion
 

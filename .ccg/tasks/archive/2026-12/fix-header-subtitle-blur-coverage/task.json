@@ -1,0 +1,13 @@
+{
+  "id": "fix-header-subtitle-blur-coverage",
+  "title": "Restore full wallpaper blur behind both header title rows",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "frontend",
+  "currentPhase": "completed",
+  "nextAction": "Archived; no pending code changes for title coverage. Full production-app device journeys remain separately unverified.",
+  "createdAt": "2026-12-04T07:26:41Z",
+  "branch": "main",
+  "completedAt": "2026-12-04T08:26:13Z"
+}

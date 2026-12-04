@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:baka_music/ui/shell/workspace_page_scaffold.dart';
@@ -10,7 +11,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('header blur has a constant single-filter rendering budget', (
+  testWidgets('header blur has a constant two-layer rendering budget', (
     tester,
   ) async {
     addTearDown(tester.view.reset);
@@ -30,23 +31,39 @@ void main() {
               ),
             ),
           );
+          final filters = tester.layers
+              .whereType<BackdropFilterLayer>()
+              .toList();
           expect(
-            tester.layers.whereType<BackdropFilterLayer>(),
-            hasLength(1),
+            filters,
+            hasLength(2),
             reason: 'DPR=$density height=$height sigma=$sigma',
           );
           expect(tester.layers.whereType<ShaderMaskLayer>(), isEmpty);
           expect(tester.layers.whereType<OpacityLayer>(), isEmpty);
+          for (final filter in filters) {
+            expect(
+              filter.backdropKey,
+              isNull,
+              reason: 'each stage must own its layer inside a backdrop group',
+            );
+          }
+          final horizontalSigma = sigma / math.sqrt2;
           expect(
-            tester.layers.whereType<BackdropFilterLayer>().single.backdropKey,
-            isNull,
-            reason: 'feather must own its layer even inside a backdrop group',
+            filters.first.filter.toString(),
+            contains('($horizontalSigma, 0.0,'),
+          );
+          expect(
+            filters.last.filter.toString(),
+            contains('($horizontalSigma, $sigma,'),
           );
         }
       }
     }
     await tester.pumpWidget(const HeaderBackdrop(sigma: 0));
     expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
+    await tester.pumpWidget(const HeaderBackdrop(sigma: 10.8, feather: false));
+    expect(tester.layers.whereType<BackdropFilterLayer>(), hasLength(1));
   });
   for (final density in [1.0, 1.25, 2.75, 3.0]) {
     testWidgets(
@@ -152,6 +169,13 @@ void main() {
                         width: 20,
                         child: ColoredBox(color: Colors.black),
                       ),
+                      const Positioned(
+                        left: 0,
+                        top: 50,
+                        width: 80,
+                        height: 20,
+                        child: ColoredBox(color: Colors.black),
+                      ),
                       Positioned(
                         left: 0,
                         right: 0,
@@ -191,13 +215,19 @@ void main() {
               reason: 'upper backdrop must still blur',
             );
             expect(channel(98, 30, 0), greaterThan(100));
+            expect(
+              channel(50, 48, 0),
+              allOf(greaterThan(100), lessThan(220)),
+              reason: 'the vertical axis must also retain real blur',
+            );
           } else {
             expect(channel(98, 30, 0), 255);
+            expect(channel(50, 48, 0), 255);
           }
           expect(
-            channel(98, 99, 0),
-            closeTo(255, 3),
-            reason: 'feather reaches the unblurred wallpaper',
+            255 - channel(98, 99, 0),
+            closeTo((255 - channel(98, 30, 0)) / 16, 2),
+            reason: 'last pixel center is half a pixel from the 8dp fade end',
           );
           expect(channel(98, 105, 0), 255);
           expect(channel(10, 90, 0), 244);

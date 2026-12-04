@@ -297,22 +297,79 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
     final contentWidth =
         MediaQuery.sizeOf(context).width - horizontalPadding * 2;
 
-    Widget body = AnimatedBuilder(
+    final smallTitleBottomForLayout = verticalCenter + smallTitleTextHeight / 2;
+    final smallTextBottomForLayout =
+        smallTitleBottomForLayout + titleSubtitleSpacing + smallSubtitleHeight;
+
+    ({double offset, double contentTop}) currentLayout() {
+      final curOffset = behavior?.state.heightOffset ?? 0.0;
+      final effectiveOffset = curOffset.isFinite ? curOffset : 0.0;
+      final curExpansion = largeTitleHeight.clamp(0.0, double.infinity);
+      final curCollapseFraction = curExpansion > 0
+          ? (effectiveOffset.abs() / curExpansion).clamp(0.0, 1.0)
+          : 0.0;
+      final curBarHeight = curExpansion > 0
+          ? collapsedHeight + curExpansion * (1 - curCollapseFraction)
+          : collapsedHeight;
+      return (
+        offset: effectiveOffset,
+        contentTop: math.max(
+          curBarHeight + expandedBottomPadding,
+          smallTextBottomForLayout + expandedBottomPadding,
+        ),
+      );
+    }
+
+    Widget decorate(Widget body, double featherExtent) {
+      final foreground = SafeArea(
+        top: widget.defaultWindowInsetsPadding,
+        bottom: false,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          child: Stack(
+            clipBehavior: widget.clipBehavior,
+            children: [
+              if (widget.clipBehavior == Clip.none)
+                body
+              else
+                ClipRect(clipBehavior: widget.clipBehavior, child: body),
+            ],
+          ),
+        ),
+      );
+      if (!widget.blurred) {
+        return Material(color: bgColor, child: foreground);
+      }
+      final sigma = widget.blurRadius.clamp(0.0, 150.0) * 0.45;
+      return Material(
+        type: MaterialType.transparency,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: HeaderBackdrop(
+                sigma: sigma,
+                tint: bgColor.withValues(alpha: widget.blurTintAlpha),
+                feather:
+                    WallpaperScope.activeOf(context) &&
+                    !MediaQuery.highContrastOf(context),
+                featherExtent: featherExtent,
+              ),
+            ),
+            foreground,
+          ],
+        ),
+      );
+    }
+
+    final body = AnimatedBuilder(
       animation: Listenable.merge([
         if (behavior != null) behavior.state,
         _smallTitleController,
       ]),
       builder: (context, _) {
         final curFraction = behavior?.state.collapsedFraction ?? 0.0;
-        final curOffset = behavior?.state.heightOffset ?? 0.0;
-        final effectiveOffset = curOffset.isFinite ? curOffset : 0.0;
-        final curExpansion = largeTitleHeight.clamp(0.0, double.infinity);
-        final curCollapseFraction = curExpansion > 0
-            ? (effectiveOffset.abs() / curExpansion).clamp(0.0, 1.0)
-            : 0.0;
-        final curBarHeight = curExpansion > 0
-            ? collapsedHeight + curExpansion * (1 - curCollapseFraction)
-            : collapsedHeight;
+        final layout = currentLayout();
+        final effectiveOffset = layout.offset;
 
         // Preserve the upstream handoff from the clipped large title to the
         // rising small title, including its animation timing.
@@ -369,18 +426,10 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
         final smallSubtitleLeft =
             (contentWidth - math.min(subtitleWidth, smallAvailWidth)) / 2;
 
-        final smallTitleBottomForLayout =
-            verticalCenter + smallTitleTextHeight / 2;
-        final curContentTop = math.max(
-          curBarHeight + expandedBottomPadding,
-          smallTitleBottomForLayout +
-              titleSubtitleSpacing +
-              (hasSubtitle ? smallSubtitleHeight : 0.0) +
-              expandedBottomPadding,
-        );
+        final curContentTop = layout.contentTop;
         final curLayoutHeight = curContentTop + bottomContentHeight;
 
-        return SizedBox(
+        final content = SizedBox(
           width: contentWidth,
           height: curLayoutHeight,
           child: Stack(
@@ -524,6 +573,14 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
             ],
           ),
         );
+        final spaceBelowSmallText =
+            curLayoutHeight - smallTextBottomForLayout - smallTitleRise;
+        // The rising title can occupy the settled bottom padding. Keep the
+        // backdrop and text in one animation consumer so each frame agrees.
+        final featherExtent = smallOpacity > 0.001
+            ? spaceBelowSmallText.clamp(0.0, expandedBottomPadding)
+            : expandedBottomPadding;
+        return decorate(content, featherExtent);
       },
     );
 
@@ -536,44 +593,6 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
       }
     }
 
-    final Widget foreground = SafeArea(
-      top: widget.defaultWindowInsetsPadding,
-      bottom: false,
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-        child: Stack(
-          clipBehavior: widget.clipBehavior,
-          children: [
-            if (widget.clipBehavior == Clip.none)
-              body
-            else
-              ClipRect(clipBehavior: widget.clipBehavior, child: body),
-          ],
-        ),
-      ),
-    );
-
-    if (!widget.blurred) {
-      return Material(color: bgColor, child: foreground);
-    }
-
-    final sigma = widget.blurRadius.clamp(0.0, 150.0) * 0.45;
-    return Material(
-      type: MaterialType.transparency,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: HeaderBackdrop(
-              sigma: sigma,
-              tint: bgColor.withValues(alpha: widget.blurTintAlpha),
-              feather:
-                  WallpaperScope.activeOf(context) &&
-                  !MediaQuery.highContrastOf(context),
-            ),
-          ),
-          foreground,
-        ],
-      ),
-    );
+    return body;
   }
 }
