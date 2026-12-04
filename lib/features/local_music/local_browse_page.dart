@@ -130,6 +130,8 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
   @override
   bool get wantKeepAlive => widget.embedded;
   List<LocalCollectionSummary> _items = const [];
+  // Retain source order so stable sorts keep the same tie-breaking order.
+  List<LocalCollectionSummary>? _catalogItems;
   final _catalogView = LocalCatalogView();
   bool _loading = true, _failed = false, _opening = false;
   int _request = 0;
@@ -172,6 +174,7 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
         oldWidget.kind != widget.kind ||
         oldWidget.revision != widget.revision) {
       _items = const [];
+      _catalogItems = null;
       if (oldWidget.library != widget.library ||
           oldWidget.source != widget.source ||
           oldWidget.kind != widget.kind) {
@@ -195,6 +198,7 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
     final library = widget.library;
     final kind = widget.kind;
     final source = widget.source;
+    final cachedItems = sort != null && !_failed ? _catalogItems : null;
     setState(() {
       _loading = true;
       _failed = false;
@@ -204,7 +208,9 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
           sort ?? await LocalCatalogPreferences.read(kind.value);
       final layout = await LocalCatalogPreferences.readLayout(kind.value);
       if (!mounted || request != _request) return;
-      final items = await library.collectionIndex(kind.value, source: source);
+      final items =
+          cachedItems ??
+          await library.collectionIndex(kind.value, source: source);
       if (!mounted || request != _request) return;
       final indices = items.isEmpty
           ? <int>[]
@@ -221,6 +227,9 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
         await LocalCatalogPreferences.write(kind.value, selectedSort);
       }
       if (!mounted || request != _request) return;
+      if (cachedItems == null) {
+        _catalogItems = items;
+      }
       setState(() {
         _sort = selectedSort;
         if (!_savingLayout && layoutRequest == _layoutRequest) {

@@ -1,0 +1,12 @@
+{
+  "id": "reuse-local-catalog-on-sort",
+  "title": "Reuse local category snapshot when changing sort",
+  "status": "completed",
+  "complexity": "M",
+  "risk": "medium",
+  "domain": "performance",
+  "currentPhase": "completed",
+  "nextAction": "Archived with validation and review",
+  "createdAt": "2026-12-04T09:30:00Z",
+  "branch": "main"
+}

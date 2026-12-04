@@ -3,15 +3,18 @@ import 'dart:async';
 import 'package:baka_music/features/local_music/local_browse_page.dart';
 import 'package:baka_music/features/local_music/local_catalog_controls.dart';
 import 'package:baka_music/services/local_library_service.dart';
+import 'package:baka_music/widgets/baka_pull_to_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Catalog extends Fake implements LocalLibraryService {
+  int indexReads = 0;
   int metadataReads = 0;
   bool empty = false;
   bool failing = false;
+  bool tiedCounts = false;
   Completer<List<LocalCollectionSummary>>? pending;
 
   @override
@@ -20,6 +23,7 @@ class _Catalog extends Fake implements LocalLibraryService {
     String? source,
     int limit = 50000,
   }) async {
+    indexReads++;
     if (pending != null) return pending!.future;
     if (failing) throw StateError('catalog unavailable');
     if (empty) return [];
@@ -30,7 +34,7 @@ class _Catalog extends Fake implements LocalLibraryService {
           'sourceId': 'source',
           'sourceLabel': 'Music',
           'title': name,
-          'trackCount': count,
+          'trackCount': tiedCounts ? 5 : count,
           'firstAssetId': name,
           'relativeDirectory': 'Music/$name',
         }),
@@ -119,6 +123,64 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'category sort reuses the index while refresh and revision read fresh data',
+    (tester) async {
+      final library = _Catalog();
+      await tester.pumpWidget(_host(library, LocalBrowseKind.albums));
+      await _settle(tester);
+
+      expect(library.indexReads, 1);
+      final sort = tester.widget<LocalCatalogSortMenu>(
+        find.byType(LocalCatalogSortMenu),
+      );
+      sort.onChanged('countDesc');
+      await _settle(tester);
+
+      expect(_titles(tester), ['Zulu', 'Middle', 'Alpha']);
+      expect(library.indexReads, 1);
+
+      library.empty = true;
+      final refresh = tester
+          .widget<BakaPullToRefresh>(find.byType(BakaPullToRefresh))
+          .onRefresh();
+      await tester.pump(const Duration(milliseconds: 1100));
+      await _settle(tester);
+      await refresh;
+      expect(library.indexReads, 2);
+      expect(_titles(tester), isEmpty);
+
+      library.empty = false;
+      await tester.pumpWidget(
+        _host(library, LocalBrowseKind.albums, revision: 1),
+      );
+      await _settle(tester);
+      expect(library.indexReads, 3);
+      expect(_titles(tester), ['Zulu', 'Middle', 'Alpha']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('cached category sorts retain native order for tied keys', (
+    tester,
+  ) async {
+    final library = _Catalog()..tiedCounts = true;
+    await tester.pumpWidget(_host(library, LocalBrowseKind.albums));
+    await _settle(tester);
+    expect(_titles(tester), ['Alpha', 'Middle', 'Zulu']);
+    tester
+        .widget<LocalCatalogSortMenu>(find.byType(LocalCatalogSortMenu))
+        .onChanged('titleDesc');
+    await _settle(tester);
+    expect(_titles(tester), ['Zulu', 'Middle', 'Alpha']);
+    tester
+        .widget<LocalCatalogSortMenu>(find.byType(LocalCatalogSortMenu))
+        .onChanged('countDesc');
+    await _settle(tester);
+    expect(_titles(tester), ['Zulu', 'Alpha', 'Middle']);
+    expect(library.indexReads, 1);
+  });
 
   testWidgets(
     'category search starts closed and clearing empty results restores rows',

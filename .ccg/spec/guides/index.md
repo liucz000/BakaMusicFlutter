@@ -88,6 +88,10 @@ fences still retire in-flight results and preserve retained metadata and scroll
 position. A completed action must await the coalesced refresh before releasing
 its busy state.
 
+Local category sort changes reuse the current catalog snapshot only while the
+library, source, kind and revision remain unchanged. Manual refreshes and scope
+or revision changes must fetch a fresh index before applying the next sort.
+
 Keep caches bounded and key all layout/metadata inputs. Text metric caches must
 invalidate when system fonts change and release native paragraphs promptly.
 PCM optimizations require comparison with the original converter at sample-bit
