@@ -66,6 +66,14 @@ even after a failed assertion.
 
 ## Preserve behavior during performance work
 
+Download ledger refreshes must preserve existing order and prepend newly observed
+jobs in reverse native enumeration order. Reuse task-map membership rather than
+scanning the order list; do not remove native reload or revision fences to speed
+up bulk actions. Progress-only UI updates should keep static header/settings
+widgets while refreshing counts and action availability. Scoped statistics reads
+retain per-query SQLite variable bounds and bounded transport/result batches;
+use read-only batch application rather than introducing a write transaction.
+
 Keep caches bounded and key all layout/metadata inputs. Text metric caches must
 invalidate when system fonts change and release native paragraphs promptly.
 PCM optimizations require comparison with the original converter at sample-bit
