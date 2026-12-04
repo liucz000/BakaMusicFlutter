@@ -64,7 +64,7 @@ impl Library {
                     skipped += 1;
                     continue;
                 }
-                bytes += serde_json::to_vec(&item.entry)?.len();
+                bytes += encoded_size(&item.entry)?;
                 // Fail the whole request rather than silently truncating a queue.
                 if bytes > 8 * 1024 * 1024 {
                     return Err(Error::PlaylistTooLarge);

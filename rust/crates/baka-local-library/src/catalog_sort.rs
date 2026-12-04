@@ -82,7 +82,7 @@ pub(crate) fn browse_order(rows: &[Value], keys: &[BrowseKey], sort: &str) -> Va
 pub fn catalog_order(items: &Value, sort: &Value) -> Result<Value> {
     let items = items.as_array().ok_or(Error::InvalidInput)?;
     let sort = sort.as_str().ok_or(Error::InvalidInput)?;
-    if items.len() > 50_000 || serde_json::to_vec(items)?.len() > 8 * 1024 * 1024 {
+    if items.len() > 50_000 || crate::encoded_size(items)? > 8 * 1024 * 1024 {
         return Err(Error::InvalidInput);
     }
     for item in items {

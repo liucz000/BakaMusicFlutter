@@ -34,7 +34,7 @@ impl Library {
                     skipped += 1;
                     continue;
                 }
-                bytes += serde_json::to_vec(&entry)?.len();
+                bytes += encoded_size(&entry)?;
                 if bytes > 8 * 1024 * 1024 {
                     return Err(Error::ArtistTooLarge);
                 }

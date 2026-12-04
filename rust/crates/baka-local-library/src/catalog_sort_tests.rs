@@ -328,3 +328,27 @@ fn selected_text_keys_share_index_budget_without_charging_unrelated_tags() {
             .is_ok()
     );
 }
+
+#[test]
+fn category_budget_preserves_exact_encoding_boundary() {
+    const LIMIT: usize = 8 * 1024 * 1024;
+    // Extra fields are admitted but still charged to the encoded-byte budget.
+    // Include escaping and Unicode so byte counts cannot be replaced by text lengths.
+    let mut items = json!([{"title":"界\n\"","artist":"A","trackCount":1,"extra":""}]);
+    let overhead = serde_json::to_vec(items.as_array().unwrap()).unwrap().len();
+    for size in [LIMIT - 1, LIMIT, LIMIT + 1] {
+        items[0]["extra"] = json!("x".repeat(size - overhead));
+        assert_eq!(
+            serde_json::to_vec(items.as_array().unwrap()).unwrap().len(),
+            size
+        );
+        let actual = catalog_order(&items, &json!("countAsc"));
+        if size > LIMIT {
+            assert!(matches!(actual, Err(Error::InvalidInput)));
+        } else {
+            assert_eq!(actual.unwrap(), json!({"indices":[0],"sections":{}}));
+        }
+    }
+    items[0]["extra"] = json!("");
+    assert!(catalog_order(&items, &json!("countAsc")).is_ok());
+}

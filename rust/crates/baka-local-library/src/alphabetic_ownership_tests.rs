@@ -368,3 +368,187 @@ fn counted_browse_snapshot_preserves_results_order_skips_and_allocations() {
         baseline_playback(&library, &scope).unwrap()
     );
 }
+
+// Exercise the real collection paths against their independent paged projections.
+#[test]
+fn collection_snapshot_budgets_preserve_membership_order_and_skips() {
+    let (mut library, source) = fixture(300);
+    let playlist = library.create_playlist("Budget fixture").unwrap();
+    let mut entries = Vec::new();
+    let mut after = None;
+    loop {
+        let page = library
+            .metadata_page(&source, after.as_deref(), 256)
+            .unwrap();
+        if page.is_empty() {
+            break;
+        }
+        after = page.last().map(|e| e.asset.id.clone());
+        entries.extend(page);
+    }
+    // Deliberately reverse manual order; category pages retain asset-ID order.
+    for entry in entries.iter().rev() {
+        library
+            .set_playlist_track(&playlist.id, &entry.asset.track_id, &entry.asset.id, true)
+            .unwrap();
+    }
+    library.db.execute(
+        "INSERT INTO asset_directories(asset_id,source_id,directory_id,relative_directory) SELECT id,source_id,'fixture-folder','folder' FROM assets",
+        [],
+    ).unwrap();
+    library
+        .db
+        .execute(
+            "UPDATE assets SET available=0 WHERE id=?1",
+            [&entries[0].asset.id],
+        )
+        .unwrap();
+    let album = library
+        .album_groups_page(&source, None, 1)
+        .unwrap()
+        .remove(0)
+        .key;
+    let paths = |library: &Library| {
+        [
+            library.album_playback(&source, &album),
+            library.artist_playback(&source, "Artist 0"),
+            library.favorites_playback(None),
+            library.folder_playback(&source, "fixture-folder"),
+            library.playlist_playback(&playlist.id),
+        ]
+    };
+    let indices: Vec<Vec<usize>> = vec![
+        (0..300).collect(),
+        (0..300).step_by(3).collect(),
+        (0..300).step_by(3).collect(),
+        (0..300).collect(),
+        (0..300).rev().collect(),
+    ];
+    // No disc/track tags in this fixture, so album ties resolve by asset ID.
+    for (actual, indices) in paths(&library).into_iter().zip(&indices) {
+        let tracks: Vec<_> = indices
+            .iter()
+            .filter(|&&i| i != 0)
+            .map(|&i| serde_json::to_value(&entries[i]).unwrap())
+            .collect();
+        let expected = json!({"tracks":tracks,"skipped":1});
+        assert_eq!(
+            serde_json::to_vec(&actual.unwrap()).unwrap(),
+            serde_json::to_vec(&expected).unwrap()
+        );
+    }
+    assert!(matches!(
+        library.album_playback("missing", &album),
+        Err(Error::SourceMissing)
+    ));
+    assert!(matches!(
+        library.artist_playback("missing", "Artist 0"),
+        Err(Error::SourceMissing)
+    ));
+    assert!(matches!(
+        library.folder_playback("missing", "fixture-folder"),
+        Err(Error::SourceMissing)
+    ));
+    assert!(matches!(
+        library.playlist_playback("missing"),
+        Err(Error::PlaylistMissing)
+    ));
+    // The budget counts metadata fields beyond the displayed title as before.
+    library
+        .db
+        .execute(
+            "UPDATE track_metadata SET payload=json_set(payload,'$.budgetPadding',?1)",
+            ["x".repeat(100_000)],
+        )
+        .unwrap();
+    let expected_errors = [
+        Error::AlbumTooLarge,
+        Error::ArtistTooLarge,
+        Error::FavoritesTooLarge,
+        Error::FolderTooLarge,
+        Error::PlaylistTooLarge,
+    ];
+    for (actual, expected) in paths(&library).into_iter().zip(expected_errors) {
+        assert_eq!(actual.unwrap_err().to_string(), expected.to_string());
+    }
+    library
+        .db
+        .execute(
+            "UPDATE track_metadata SET payload=json_remove(payload,'$.budgetPadding')",
+            [],
+        )
+        .unwrap();
+    assert!(paths(&library).into_iter().all(|result| result.is_ok()));
+    let generation = library.source(&source).unwrap().generation.parse().unwrap();
+    library
+        .set_source_availability(&source, generation, "offline")
+        .unwrap();
+    for (actual, indices) in paths(&library).into_iter().zip(indices) {
+        assert_eq!(
+            actual.unwrap(),
+            json!({"tracks":[],"skipped":indices.len()})
+        );
+    }
+}
+
+#[test]
+fn collection_entry_budget_counting_reduces_requested_allocations() {
+    let (library, source) = fixture(300);
+    let entries = library.metadata_page(&source, None, 256).unwrap();
+    let original = || {
+        entries
+            .iter()
+            .map(|entry| serde_json::to_vec(entry).unwrap().len())
+            .sum::<usize>()
+    };
+    let counted = || {
+        entries
+            .iter()
+            .map(|entry| encoded_size(entry).unwrap())
+            .sum::<usize>()
+    };
+    // Warm serializers and the thread-local allocation counter in this process.
+    assert_eq!(original(), counted());
+    let (expected, original_bytes) = allocations::measured(original);
+    let (actual, counted_bytes) = allocations::measured(counted);
+    assert_eq!(actual, expected);
+    assert!(original_bytes > counted_bytes + expected);
+    assert_eq!(counted_bytes, 0);
+    eprintln!(
+        "256 real collection entries, budget only: requested bytes original={original_bytes}, counted={counted_bytes}, encoded={actual}"
+    );
+}
+
+#[test]
+#[ignore = "manual CPU measurement; no timing assertion"]
+fn collection_budget_cpu_measurement() {
+    use std::{hint::black_box, time::Instant};
+    let (library, source) = fixture(300);
+    let entries = library.metadata_page(&source, None, 256).unwrap();
+    let run = |counted: bool| {
+        for entry in black_box(&entries) {
+            black_box(if counted {
+                encoded_size(entry).unwrap()
+            } else {
+                serde_json::to_vec(entry).unwrap().len()
+            });
+        }
+    };
+    run(false);
+    run(true);
+    let mut samples = [Vec::new(), Vec::new()];
+    for round in 0..10 {
+        for mode in [round % 2, (round + 1) % 2] {
+            let start = Instant::now();
+            for _ in 0..20 {
+                run(mode == 1);
+            }
+            samples[mode].push(start.elapsed());
+        }
+    }
+    samples.iter_mut().for_each(|samples| samples.sort());
+    eprintln!(
+        "256 collection entries x20, median CPU elapsed: original={:?}, counted={:?}",
+        samples[0][5], samples[1][5]
+    );
+}
