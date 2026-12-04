@@ -1,0 +1,23 @@
+{
+  "domain": "playback",
+  "title": "Force native Rust AC-4 and AV3A decoding on iOS",
+  "createdAt": "2026-12-04T13:27:37.9194705Z",
+  "nextAction": "Rebuild Apple app and verify reported original tracks on device",
+  "status": "completed",
+  "risk": "medium",
+  "currentPhase": "completed",
+  "complexity": "L",
+  "id": "ios-force-rust-ac4-av3a",
+  "branch": "main",
+  "validation": {
+    "native_full": "155 passed, 11 explicit ignores",
+    "native_final_subset": "110 passed, 7 explicit ignores (overlap)",
+    "flutter": "33 passed",
+    "ios_host_build_package": "62 passed",
+    "android_arm64": "cargo check passed",
+    "ffi_inventory": "61 unchanged production symbols",
+    "clippy": "scoped success; 2 existing warnings",
+    "apple_device": "pending"
+  },
+  "scope": "Shared packet decoding for all existing native playback implementations; missing iOS AV3A integration and native-first iOS AC-4"
+}

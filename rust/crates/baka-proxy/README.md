@@ -7,9 +7,23 @@ is created.
 
 The shared AC-4 playback policy renders supported dynamic A-JOC objects to
 explicit twelve-channel 7.1.4 float PCM; channel-coded streams keep their native
-layout. Android JNI and the lazy WAV fallback use the same configuration.
+layout. Android packet playback and virtual WAV playback call the same packet decoder,
+including frame validation, history reset and PCM interleaving. On iOS, identified
+AC-4 uses the Rust WAV source directly; other platforms retain their existing
+selection policies.
 See [the decoder integration](../baka-ac4-core/README.md) for bounds, sample
 tests and separate device evidence; current HPX banks bypass 7.1.4 input.
+
+AV3A uses one shared packet decoder for Android and iOS, including model parsing,
+CRC checks, speaker ordering and float PCM conversion. Android forwards packets
+through JNI; iOS prepares a seekable virtual WAV from finite raw or supported MP4
+input. The same versioned model and codebook are available in the native binary;
+no device-side download is required. Supported channel beds retain their speaker
+layout. Object/HOA rendering and iOS MP4 edit-list presentation are not implemented.
+Unknown-length live sources remain outside the AV3A adapter. Each seek reconstructs
+decoder history from the beginning, so distant seeks cost more work. iOS admission
+rejects recognized unsupported AC-4/AV3A instead of returning it to system decoding.
+Host PCM tests do not establish Apple build or device playback acceptance.
 
 `resolve_apple()` accepts a provider-neutral `apple-hls` v1 descriptor and an
 owning-plugin key callback. It streams Temari-decrypted AAC as virtual MP4, or

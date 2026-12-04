@@ -266,6 +266,15 @@ async fn opaque_decoding_rejects_entity_change_after_discovery() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn opaque_discovery_does_not_wait_for_unused_body_tail() {
+    exercise_unused_body_tail(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ios_av3a_discovery_does_not_wait_for_unrelated_alac_body_tail() {
+    exercise_unused_body_tail(true).await;
+}
+
+async fn exercise_unused_body_tail(ios: bool) {
     let mut bytes = include_bytes!("fixtures/alac/tone16.m4a").to_vec();
     let split = bytes.len();
     bytes.extend_from_slice(&(512_u32 * 1024).to_be_bytes());
@@ -274,14 +283,24 @@ async fn opaque_discovery_does_not_wait_for_unused_body_tail() {
     let gate = Arc::new(Notify::new());
     let (url, origin, server) = origin(bytes, Some((split + 8, gate.clone())), false).await;
     let proxy = MediaProxy::start().await.unwrap();
-    let prepared = tokio::time::timeout(
-        std::time::Duration::from_secs(3),
-        proxy.prepare_playback(json!({"url":url})),
-    )
+    let prepared = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        if ios {
+            proxy.prepare_ios_playback(json!({"url":url})).await
+        } else {
+            proxy.prepare_playback(json!({"url":url})).await
+        }
+    })
     .await
     .unwrap()
     .unwrap();
-    assert_eq!(prepared["playbackDecoder"], "rust-alac-pcm");
+    if ios {
+        assert_eq!(
+            prepared["compatibilitySource"]["playbackDecoder"],
+            "rust-alac-pcm"
+        );
+    } else {
+        assert_eq!(prepared["playbackDecoder"], "rust-alac-pcm");
+    }
     assert_eq!(
         origin
             .requests

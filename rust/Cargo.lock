@@ -387,6 +387,8 @@ dependencies = [
  "async-stream",
  "axum",
  "baka-ac4-core",
+ "baka-av3a-container",
+ "baka-av3a-core",
  "baka-core",
  "baka-crypto",
  "baka-dtsx-container",

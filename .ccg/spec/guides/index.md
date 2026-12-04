@@ -417,10 +417,18 @@ without silently discarding it. Register bundled profile licenses in the app.
 ## System-first native audio fallbacks
 
 Keep supported encoded media as the primary source and attach optional native
-PCM through the existing compatibility source contract. Defer network probing
-and native profile validation until that fallback is requested. Container syntax
-validation at primary admission must not impose a software decoder's narrower
-profile limits. Preserve decryption parents, workspace guards and cancellation
+PCM through the existing compatibility source contract, except formats explicitly
+selected as native-only by the sink policy. On iOS, recognized AC-4 and AV3A use
+shared native PCM immediately; failed native admission must not return compressed
+media to the system. Generic quality labels must not override an identified codec.
+Unknown optional discovery must preserve unrelated formats until actual sample
+entries establish codec ownership; stop at complete metadata rather than reading
+unused media/tails. Android/iOS packet consumers must call the same application
+packet decoder for core setup, bounds, reset, finite checks, channel order and PCM
+serialization. Keep only buffer/mask/output adaptation at the platform boundary.
+For optional fallbacks, defer network probing and native profile validation until
+that fallback is requested. Container syntax validation at system-primary
+admission must not impose a software decoder's narrower profile limits. Preserve decryption parents, workspace guards and cancellation
 through lazy materialization. Retry explicit format failures only; network
 failures and stale requests do not authorize a second playback attempt.
 

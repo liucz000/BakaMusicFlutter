@@ -13,6 +13,8 @@ serde = { version = "1", features = ["derive"] }
 baka-original-io.workspace = true
 baka-logging.workspace = true
 baka-ac4-core.workspace = true
+baka-av3a-core.workspace = true
+baka-av3a-container.workspace = true
 baka-eac3.workspace = true
 baka-dtsx-container.workspace = true
 baka-dtsx-stream = { workspace = true, features = ["playback"] }

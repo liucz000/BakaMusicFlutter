@@ -16,9 +16,11 @@ and AudioSink. Compressed packets and PCM never cross Dart.
    downloading/copying the whole file. Non-AV3A tracks return to the original
    extractors; network and malformed-media failures retain their errors.
 3. The selected `audio/av3a` track feeds a bounded `SimpleDecoder` queue.
-   JNI passes direct compressed/float PCM buffers to the Rust decoder.
-4. PCM returns to the existing float AudioSink/PV observation path. The native
-   adapter permutes side/back surrounds into Android position-mask order and
+   JNI passes direct compressed/float PCM buffers to the shared Rust packet
+   decoder also used by iOS virtual-WAV playback. Frame validation, model parsing,
+   history reset, speaker ordering and PCM conversion have one implementation.
+4. PCM returns to the existing float AudioSink/PV observation path. The shared
+   decoder permutes side/back surrounds into speaker order; the Android adapter
    sets Media3's explicit channel mask. Height beds with the same channel count
    remain distinct; no downmix, padding or spatial effect is applied.
 

@@ -1,5 +1,6 @@
 //! Apple AC-4 fallback: bounded original-file reads and a virtual float PCM WAV.
-//! Discovery never invokes the decoder. Only a request for the fallback does.
+//! Compatibility discovery is lazy; forced primary playback validates its PCM layout.
+use super::ac4_packet::{MAX_PCM, PcmDecoder};
 use super::*;
 use baka_ac4_core::Ac4Decoder;
 use baka_ac4_core::ajoc::render::{RenderOptions, SpeakerLayout};
@@ -7,7 +8,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use tokio::sync::{OnceCell, mpsc};
 
 const MAX_PACKETS: usize = 1_000_000;
-const MAX_PACKET: u64 = 1024 * 1024;
+const MAX_PACKET: u64 = super::ac4_packet::MAX_PACKET as u64;
 
 /// Shared playback policy: channel-coded streams retain their layout; dynamic
 /// A-JOC objects are rendered to explicit 7.1.4 speaker feeds, never raw signals.
@@ -101,10 +102,76 @@ fn timeline(timing: Option<Timing>, samples: u64, rate: u32) -> Result<Timeline>
 }
 
 impl MediaProxy {
+    /// Promote only this proxy's AC-4 decoder, validating its layout before the
+    /// caller installs playback. Never retain encoded audio as a system retry.
+    pub(super) async fn prepare_ac4_primary(
+        &self,
+        source: Value,
+        initial: Option<(Vec<u8>, u64)>,
+        required: bool,
+    ) -> Result<Value> {
+        let owned = source["url"]
+            .as_str()
+            .and_then(|raw| Url::parse(raw).ok())
+            .and_then(|url| self.alac_parent(&url))
+            .is_some_and(|session| matches!(&session.decoder, Decoder::Ac4(_)));
+        let prepared = if owned {
+            source
+        } else {
+            self.prepare_ac4_discovery(source, initial, !required)
+                .await?
+        };
+        let fallback = if owned {
+            &prepared
+        } else {
+            &prepared["compatibilitySource"]
+        };
+        let session = fallback["url"]
+            .as_str()
+            .and_then(|raw| Url::parse(raw).ok())
+            .and_then(|url| self.alac_parent(&url))
+            .filter(|session| matches!(&session.decoder, Decoder::Ac4(_)));
+        let Some(session) = session else {
+            return if required {
+                Err("AC-4 source was not recognized by the native decoder".into())
+            } else {
+                Ok(prepared)
+            };
+        };
+        let session = materialize(self.shared.clone(), session).await?;
+        let Decoder::Ac4(pending) = &session.decoder else {
+            unreachable!("validated AC-4 session");
+        };
+        let layout = pending.layout.get().ok_or("Missing AC-4 PCM layout")?;
+        let mut primary = fallback.clone();
+        primary
+            .as_object_mut()
+            .ok_or("Invalid media source")?
+            .remove("compatibilitySource");
+        primary["playbackDecoder"] = serde_json::json!("baka-ac4-rust");
+        primary["audioInfo"] = serde_json::json!({
+            "codec":"ac4", "decoder":"baka-ac4-rust", "processing":"decode",
+            "pcmBits":32, "sampleRate":layout.rate, "sourceChannels":layout.channels,
+            "pcmChannels":layout.channels, "channelMask":layout.mask,
+            "outputVerified":false, "layoutEvidence":"decoder-channel-mask",
+            "spatialOutput":"unverified"
+        });
+        Ok(primary)
+    }
+
     pub(super) async fn prepare_ac4(
         &self,
         source: Value,
         initial: Option<(Vec<u8>, u64)>,
+    ) -> Result<Value> {
+        self.prepare_ac4_discovery(source, initial, false).await
+    }
+
+    async fn prepare_ac4_discovery(
+        &self,
+        source: Value,
+        initial: Option<(Vec<u8>, u64)>,
+        optional: bool,
     ) -> Result<Value> {
         if source["compatibilitySource"].is_object() {
             return Ok(source);
@@ -188,8 +255,21 @@ impl MediaProxy {
             }
             (packets, None)
         } else if head.get(4..8) == Some(b"ftyp") {
-            let moov = find_moov(&self.shared.client, &src, &headers, total).await?;
+            let moov = match find_moov(&self.shared.client, &src, &headers, total).await {
+                Ok(moov) => moov,
+                Err(_) if optional => return Ok(source),
+                Err(error) => return Err(error),
+            };
+            // Opaque MP4 sources still belong to the platform until an actual
+            // audio sample entry identifies AC-4. After that point unsupported
+            // tables/edits and decoder failures must remain visible to callers.
+            if optional && !has_ac4_track(&moov) {
+                return Ok(source);
+            }
             let Some(track) = track(&moov, total)? else {
+                if optional {
+                    return Err("Unsupported AC-4 sample description".into());
+                }
                 return Ok(source);
             };
             track
@@ -210,6 +290,7 @@ impl MediaProxy {
             timing,
             layout: Arc::new(OnceCell::new()),
         };
+        let parent = self.alac_parent(&src);
         let session = Arc::new(Session {
             src,
             headers,
@@ -227,7 +308,7 @@ impl MediaProxy {
         fallback["audioInfo"] = serde_json::json!({"codec":"ac4", "decoder":"baka-ac4-rust",
             "processing":"decode", "pcmBits":32, "outputVerified":false,
             "layoutEvidence":"decoder-channel-mask", "spatialOutput":"unverified"});
-        let fallback = self.register(fallback, session, "wav")?;
+        let fallback = register(&self.shared, fallback, session, "wav", parent)?;
         let mut source = source;
         source["compatibilitySource"] = fallback;
         Ok(source)
@@ -307,34 +388,90 @@ fn u32_at(data: &[u8], offset: usize) -> Result<u32> {
 }
 fn children(data: &[u8]) -> Result<Vec<(&[u8], &[u8])>> {
     let mut out = Vec::new();
-    let mut offset = 0;
-    while offset < data.len() {
+    let mut rest = data;
+    while let Some(node) = next_box(&mut rest)? {
         if out.len() >= MAX_PACKETS {
             return Err(invalid());
         }
-        let short = u32_at(data, offset)?;
-        let (size, header) = match short {
-            0 => (data.len() - offset, 8),
-            1 => {
-                let raw = data.get(offset + 8..offset + 16).ok_or_else(invalid)?;
-                (
-                    usize::try_from(u64::from_be_bytes(raw.try_into().unwrap()))
-                        .map_err(|_| invalid())?,
-                    16,
-                )
-            }
-            n => (n as usize, 8),
-        };
-        if size < header || size > data.len() - offset {
-            return Err(invalid());
-        }
-        out.push((
-            &data[offset + 4..offset + 8],
-            &data[offset + header..offset + size],
-        ));
-        offset += size;
+        out.push(node);
     }
     Ok(out)
+}
+
+fn next_box<'a>(rest: &mut &'a [u8]) -> Result<Option<(&'a [u8], &'a [u8])>> {
+    let data = *rest;
+    if data.is_empty() {
+        return Ok(None);
+    }
+    let short = u32_at(data, 0)?;
+    let (size, header) = match short {
+        0 => (data.len(), 8),
+        1 => {
+            let raw = data.get(8..16).ok_or_else(invalid)?;
+            (
+                usize::try_from(u64::from_be_bytes(raw.try_into().unwrap()))
+                    .map_err(|_| invalid())?,
+                16,
+            )
+        }
+        n => (n as usize, 8),
+    };
+    if size < header || size > data.len() {
+        return Err(invalid());
+    }
+    *rest = &data[size..];
+    Ok(Some((&data[4..8], &data[header..size])))
+}
+
+// Classification reads only bounded box structure, without requiring sample
+// tables to be valid. In particular, a corrupt later stsz must not hide AC-4.
+fn located_child<'a>(mut data: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
+    for _ in 0..MAX_PACKETS {
+        let (kind, bytes) = next_box(&mut data).ok()??;
+        if kind == name {
+            return Some(bytes);
+        }
+    }
+    None
+}
+
+fn has_ac4_track(moov: &[u8]) -> bool {
+    let Some(mut root) = located_child(moov, b"moov") else {
+        return false;
+    };
+    for _ in 0..MAX_PACKETS {
+        let Ok(Some((kind, trak))) = next_box(&mut root) else {
+            return false;
+        };
+        if kind != b"trak" {
+            continue;
+        }
+        let entry = || {
+            let mdia = located_child(trak, b"mdia")?;
+            if located_child(mdia, b"hdlr")?.get(8..12) != Some(b"soun") {
+                return None;
+            }
+            let minf = located_child(mdia, b"minf")?;
+            let stbl = located_child(minf, b"stbl")?;
+            let stsd = located_child(stbl, b"stsd")?;
+            let count = u32_at(stsd, 4).ok()? as usize;
+            if count == 0 || count > MAX_PACKETS {
+                return None;
+            }
+            let mut entries = stsd.get(8..)?;
+            for _ in 0..count {
+                let (kind, _) = next_box(&mut entries).ok()??;
+                if kind == b"ac-4" {
+                    return Some(());
+                }
+            }
+            None
+        };
+        if entry().is_some() {
+            return true;
+        }
+    }
+    false
 }
 fn child<'a>(data: &'a [u8], name: &[u8]) -> Result<&'a [u8]> {
     children(data)?
@@ -569,24 +706,22 @@ pub(super) async fn materialize(
                     .map_err(|_| "PCM workers busy".to_owned())?;
                 tokio::task::spawn_blocking(move || {
                     let _permit = permit;
-                    let mut decoder = new_playback_decoder().map_err(|e| e.to_string())?;
-                    let frame = decoder
-                        .decode_frame(&packet)
-                        .map_err(|e| e.to_string())?
-                        .ok_or("AC-4 requires an initial iframe")?;
-                    let channels = frame.channel_mask.count_ones() as usize;
-                    if channels == 0
-                        || channels > 12
-                        || frame.channel_mask > u64::from(u32::MAX)
-                        || frame.sample_rate == 0
-                        || frame.nb_samples == 0
-                    {
+                    let mut decoder = PcmDecoder::new()?;
+                    let size = decoder.decode(&packet, &mut vec![0; MAX_PCM], false)?;
+                    if size == 0 {
+                        return Err("AC-4 requires an initial iframe".into());
+                    }
+                    let channels = decoder.channels;
+                    let rate = decoder.rate;
+                    let mask = decoder.channel_mask;
+                    let frame_samples = size / (channels * 4);
+                    if mask > u64::from(u32::MAX) || frame_samples == 0 {
                         return Err("Unsupported AC-4 PCM layout".into());
                     }
                     let samples = count
-                        .checked_mul(frame.nb_samples as u64)
+                        .checked_mul(frame_samples as u64)
                         .ok_or("PCM length overflow")?;
-                    let timeline = timeline(timing, samples, frame.sample_rate)?;
+                    let timeline = timeline(timing, samples, rate)?;
                     let output_samples = timeline
                         .gap
                         .checked_add(timeline.length)
@@ -603,13 +738,13 @@ pub(super) async fn materialize(
                     h.extend_from_slice(&40u32.to_le_bytes());
                     h.extend_from_slice(&0xfffeu16.to_le_bytes());
                     h.extend_from_slice(&(channels as u16).to_le_bytes());
-                    h.extend_from_slice(&frame.sample_rate.to_le_bytes());
-                    h.extend_from_slice(&(frame.sample_rate * channels as u32 * 4).to_le_bytes());
+                    h.extend_from_slice(&rate.to_le_bytes());
+                    h.extend_from_slice(&(rate * channels as u32 * 4).to_le_bytes());
                     h.extend_from_slice(&(channels as u16 * 4).to_le_bytes());
                     h.extend_from_slice(&32u16.to_le_bytes());
                     h.extend_from_slice(&22u16.to_le_bytes());
                     h.extend_from_slice(&32u16.to_le_bytes());
-                    h.extend_from_slice(&(frame.channel_mask as u32).to_le_bytes());
+                    h.extend_from_slice(&(mask as u32).to_le_bytes());
                     h.extend_from_slice(&[
                         3, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71,
                     ]);
@@ -619,10 +754,10 @@ pub(super) async fn materialize(
                     h.extend_from_slice(b"data");
                     h.extend_from_slice(&(bytes as u32).to_le_bytes());
                     Ok(Layout {
-                        rate: frame.sample_rate,
-                        mask: frame.channel_mask,
+                        rate,
+                        mask,
                         channels,
-                        samples: frame.nb_samples,
+                        samples: frame_samples,
                         timeline,
                         total: h.len() as u64 + bytes,
                         header: h,
@@ -745,8 +880,8 @@ fn decode(
     if position > end {
         return Ok(());
     }
-    let mut decoder = new_playback_decoder().map_err(io::Error::other)?;
-    let mut pcm = Vec::new();
+    let mut decoder = PcmDecoder::new().map_err(io::Error::other)?;
+    let mut pcm = vec![0; MAX_PCM];
     let mut packet = Vec::new();
     let mut source_sample = 0;
     let media_end = layout.timeline.start + layout.timeline.length;
@@ -759,13 +894,15 @@ fn decode(
         reader.seek(SeekFrom::Start(offset))?;
         packet.resize(size as usize, 0);
         reader.read_exact(&mut packet)?;
-        let frame = decoder
-            .decode_frame_into(&packet, &mut pcm)
-            .map_err(io::Error::other)?
-            .ok_or_else(|| io::Error::other("Missing AC-4 iframe"))?;
-        if frame.sample_rate != layout.rate
-            || frame.channel_mask != layout.mask
-            || frame.nb_samples != layout.samples
+        let size = decoder
+            .decode(&packet, &mut pcm, false)
+            .map_err(io::Error::other)?;
+        if size == 0 {
+            return Err(io::Error::other("Missing AC-4 iframe"));
+        }
+        if decoder.rate != layout.rate
+            || decoder.channel_mask != layout.mask
+            || size / (decoder.channels * 4) != layout.samples
         {
             return Err(io::Error::other("AC-4 output layout changed"));
         }
@@ -776,16 +913,9 @@ fn decode(
             let output_start = silence_end + (first - layout.timeline.start) * align;
             let output_end = silence_end + (last - layout.timeline.start) * align;
             if output_end > start && output_start <= end {
-                let mut bytes = Vec::with_capacity((output_end - output_start) as usize);
-                for sample in (first - source_sample) as usize..(last - source_sample) as usize {
-                    for channel in &pcm {
-                        let value = channel[sample];
-                        if !value.is_finite() {
-                            return Err(io::Error::other("Non-finite AC-4 output"));
-                        }
-                        bytes.extend_from_slice(&value.to_le_bytes());
-                    }
-                }
+                let first_byte = ((first - source_sample) * align) as usize;
+                let last_byte = ((last - source_sample) * align) as usize;
+                let bytes = &pcm[first_byte..last_byte];
                 let a = start.saturating_sub(output_start) as usize;
                 let b = (end + 1).min(output_end).saturating_sub(output_start) as usize;
                 if b > a {
@@ -970,6 +1100,268 @@ mod tests {
     async fn exercise(proxy: &MediaProxy, source: Value) {
         let (_, _, expected) = reference();
         exercise_pcm(proxy, source, &expected, &[]).await;
+    }
+    async fn exercise_primary(proxy: &MediaProxy, source: Value, expected: &[u8]) -> Value {
+        let prepared = proxy.prepare_ac4_primary(source, None, true).await.unwrap();
+        assert_eq!(prepared["playbackDecoder"], "baka-ac4-rust");
+        assert!(prepared.get("compatibilitySource").is_none());
+        assert_eq!(prepared["audioInfo"]["pcmBits"], 32);
+        assert_eq!(
+            proxy
+                .prepare_ac4_primary(prepared.clone(), None, true)
+                .await
+                .unwrap(),
+            prepared
+        );
+        let mut stale_metadata = prepared.clone();
+        stale_metadata["audioInfo"] = json!("stale metadata");
+        stale_metadata["playbackDecoder"] = json!("platform");
+        assert_eq!(
+            proxy
+                .prepare_ac4_primary(stale_metadata, None, true)
+                .await
+                .unwrap(),
+            prepared
+        );
+        let url = prepared["url"].as_str().unwrap();
+        let client = client();
+        let response = client.head(url).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let total = response.headers()["content-length"]
+            .to_str()
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        let wave = client.get(url).send().await.unwrap().bytes().await.unwrap();
+        assert_eq!(wave.len(), total);
+        assert_eq!(&wave[80..], expected);
+        assert_eq!(
+            prepared["audioInfo"]["sampleRate"],
+            u32::from_le_bytes(wave[24..28].try_into().unwrap())
+        );
+        assert_eq!(
+            prepared["audioInfo"]["pcmChannels"],
+            u16::from_le_bytes(wave[22..24].try_into().unwrap())
+        );
+        for (start, end) in [
+            (0, 0),
+            (70, 90),
+            (81, 510),
+            (total - 17, total - 1),
+            (7, 19),
+        ] {
+            let response = client
+                .get(url)
+                .header("range", format!("bytes={start}-{end}"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+            assert_eq!(response.bytes().await.unwrap().as_ref(), &wave[start..=end]);
+        }
+        prepared
+    }
+
+    #[test]
+    fn forced_primary_local_raw_and_mp4_validate_layout_and_pcm_ranges() {
+        run(async {
+            let proxy = MediaProxy::start().await.unwrap();
+            let (_, _, expected) = reference();
+            for (bytes, ext) in [(RAW.to_vec(), "ac4"), (mp4(), "m4a")] {
+                let original = Original::new(&bytes, ext);
+                exercise_primary(&proxy, json!({"url": original.url()}), &expected).await;
+                assert_eq!(std::fs::read(&original.0).unwrap(), bytes);
+            }
+        });
+    }
+
+    #[test]
+    fn shared_packet_adapter_matches_original_core_and_proxy_pcm_ranges() {
+        run(async {
+            let mut decoder = PcmDecoder::new().unwrap();
+            let mut output = vec![0; MAX_PCM];
+            let mut expected = Vec::new();
+            let mut first = Vec::new();
+            for (index, packet) in packets().iter().enumerate() {
+                let size = decoder.decode(packet, &mut output, false).unwrap();
+                assert!(size > 0 && size <= MAX_PCM);
+                expected.extend_from_slice(&output[..size]);
+                if index == 0 {
+                    first.extend_from_slice(&output[..size]);
+                }
+            }
+            let (rate, _, original_core) = reference();
+            assert_eq!(expected, original_core);
+            assert_eq!(decoder.rate, rate);
+            assert_eq!(
+                decoder.android_channel_mask().unwrap(),
+                (decoder.channel_mask as u32) << 2
+            );
+            decoder.reset();
+            assert_eq!(
+                (decoder.rate, decoder.channels, decoder.channel_mask),
+                (0, 0, 0)
+            );
+            let size = decoder.decode(packets()[0], &mut output, false).unwrap();
+            assert_eq!(output[..size], first);
+            let proxy = MediaProxy::start().await.unwrap();
+            for (bytes, ext) in [(RAW.to_vec(), "ac4"), (mp4(), "m4a")] {
+                let original = Original::new(&bytes, ext);
+                exercise_pcm(&proxy, json!({"url":original.url()}), &expected, &[]).await;
+                exercise_primary(&proxy, json!({"url":original.url()}), &expected).await;
+            }
+        });
+    }
+
+    #[test]
+    fn forced_primary_rejects_unrecognized_and_undecodable_sources() {
+        run(async {
+            let proxy = MediaProxy::start().await.unwrap();
+            let file = Original::new(b"ordinary non-AC4 audio", "wav");
+            let source = json!({"url":file.url()});
+            assert_eq!(
+                proxy
+                    .prepare_ac4_primary(source.clone(), None, false)
+                    .await
+                    .unwrap(),
+                source
+            );
+            assert!(proxy.prepare_ac4_primary(source, None, true).await.is_err());
+            let file = Original::new(&[0xac, 0x40, 0, 4, 0, 0, 0, 0], "ac4");
+            for required in [false, true] {
+                assert!(
+                    proxy
+                        .prepare_ac4_primary(json!({"url":file.url()}), None, required)
+                        .await
+                        .is_err()
+                );
+            }
+            let file = Original::new(RAW, "ac4");
+            let spoofed = json!({"url":file.url(), "compatibilitySource": {
+                "url":"http://127.0.0.1:1/stream/fake.wav", "playbackDecoder":"baka-ac4-rust"
+            }});
+            assert!(
+                proxy
+                    .prepare_ac4_primary(spoofed, None, true)
+                    .await
+                    .is_err()
+            );
+        });
+    }
+
+    #[test]
+    fn optional_primary_preserves_unknown_mp4_but_rejects_identified_ac4_errors() {
+        run(async {
+            let proxy = MediaProxy::start().await.unwrap();
+            let mut unsupported = mp4();
+            let stsd = unsupported
+                .windows(4)
+                .position(|bytes| bytes == b"stsd")
+                .unwrap();
+            unsupported[stsd + 8..stsd + 12].copy_from_slice(&2u32.to_be_bytes());
+            let file = Original::new(&unsupported, "m4a");
+            assert!(
+                proxy
+                    .prepare_ac4_primary(json!({"url":file.url()}), None, false)
+                    .await
+                    .is_err()
+            );
+            for corrupt_bounds in [false, true] {
+                let mut recognized = mp4();
+                let stsz = recognized
+                    .windows(4)
+                    .position(|bytes| bytes == b"stsz")
+                    .unwrap();
+                let offset = if corrupt_bounds { stsz - 4 } else { stsz + 12 };
+                recognized[offset..offset + 4].copy_from_slice(&u32::MAX.to_be_bytes());
+                let file = Original::new(&recognized, "m4a");
+                let source = json!({"url":file.url()});
+                assert!(
+                    proxy
+                        .prepare_ac4_primary(source, None, false)
+                        .await
+                        .is_err()
+                );
+
+                let entry = recognized
+                    .windows(4)
+                    .position(|bytes| bytes == b"ac-4")
+                    .unwrap();
+                recognized[entry..entry + 4].copy_from_slice(b"mp4a");
+                let file = Original::new(&recognized, "m4a");
+                let source = json!({"url":file.url()});
+                assert_eq!(
+                    proxy
+                        .prepare_ac4_primary(source.clone(), None, false)
+                        .await
+                        .unwrap(),
+                    source
+                );
+            }
+
+            let ftyp = bx(b"ftyp", b"isom\0\0\0\0isom".to_vec());
+            let malformed = [
+                ftyp.clone(),
+                bx(b"moov", b"ac-4 malformed unrelated metadata".to_vec()),
+            ]
+            .concat();
+            let file = Original::new(&malformed, "m4a");
+            let source = json!({"url":file.url()});
+            assert_eq!(
+                proxy
+                    .prepare_ac4_primary(source.clone(), None, false)
+                    .await
+                    .unwrap(),
+                source
+            );
+
+            // The initial ftyp probe succeeded, but metadata became unavailable
+            // before discovery could identify any codec.
+            let file = Original::new(&ftyp, "m4a");
+            let source = json!({"url":file.url()});
+            std::fs::remove_file(&file.0).unwrap();
+            assert_eq!(
+                proxy
+                    .prepare_ac4_primary(source.clone(), Some((ftyp.clone(), 100)), false)
+                    .await
+                    .unwrap(),
+                source
+            );
+            assert!(
+                proxy
+                    .prepare_ac4_primary(source.clone(), Some((vec![0xac, 0x40], 100)), false)
+                    .await
+                    .is_err()
+            );
+            assert!(
+                proxy
+                    .prepare_ac4_primary(source, Some((ftyp.clone(), 100)), true)
+                    .await
+                    .is_err()
+            );
+
+            // An otherwise opaque MP4 may exceed the AC-4 metadata budget;
+            // platform playback must still receive the original source.
+            let moov_size = MAX_LAYOUT + 1;
+            let mut oversized = ftyp;
+            oversized.extend_from_slice(&(moov_size as u32).to_be_bytes());
+            oversized.extend_from_slice(b"moov");
+            let file = Original::new(&oversized, "m4a");
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&file.0)
+                .unwrap()
+                .set_len((oversized.len() - 8) as u64 + moov_size)
+                .unwrap();
+            let source = json!({"url":file.url()});
+            assert_eq!(
+                proxy
+                    .prepare_ac4_primary(source.clone(), None, false)
+                    .await
+                    .unwrap(),
+                source
+            );
+        });
     }
     async fn exercise_pcm(
         proxy: &MediaProxy,
@@ -1339,7 +1731,60 @@ mod tests {
                 .unwrap();
             });
             let proxy = MediaProxy::start().await.unwrap();
-            exercise_pcm(&proxy,json!({"url":format!("http://{addr}/track"),"headers":{"x-test-key":"native-only"}}), &expected, &[80 + gap * align]).await;
+            let source = json!({"url":format!("http://{addr}/track"),"headers":{"x-test-key":"native-only"}});
+            exercise_pcm(&proxy, source.clone(), &expected, &[80 + gap * align]).await;
+            exercise_primary(&proxy, source.clone(), &expected).await;
+            // A resolved/decrypted upstream is retained by the promoted source.
+            let parent = Arc::new(Session {
+                src: Url::parse(source["url"].as_str().unwrap()).unwrap(),
+                headers: source_headers(&source).unwrap(),
+                decoder: Decoder::Relay,
+                total: mp4_with_edits(
+                    Some(edit_list(
+                        1,
+                        &[
+                            (gap as u64, -1, 0x10000),
+                            (length as u64, start as i64, 0x10000),
+                        ],
+                    )),
+                    rate,
+                )
+                .len() as u64,
+                mime: "audio/mp4",
+                policy: Mutex::new(None),
+            });
+            let relayed = proxy.register(source, parent.clone(), "m4a").unwrap();
+            let gate = baka_plugin_host::workspace_transport::WorkspaceTransport::default();
+            let command = |command| {
+                gate.command(json!({"version":1,"command":command}))
+                    .unwrap()
+            };
+            command(json!({"op":"restore","preferences":null}));
+            let revision = command(json!({"op":"snapshot"}))["revision"].clone();
+            command(json!({"op":"commit","revision":revision,
+                "transition":{"type":"unlock","confirmed":true}}));
+            let revision = command(json!({"op":"snapshot"}))["revision"].clone();
+            command(json!({"op":"commit","revision":revision,
+                "transition":{"type":"switch","mode":"online"}}));
+            let guard = gate
+                .admit(baka_core::workspace::NetworkCapability::Stream)
+                .unwrap()
+                .guard();
+            proxy.bind_playback_policy(&relayed, &guard).unwrap();
+            let primary = exercise_primary(&proxy, relayed, &expected).await;
+            let owned = Url::parse(primary["url"].as_str().unwrap()).unwrap();
+            let token = owned
+                .path()
+                .strip_prefix("/stream/")
+                .unwrap()
+                .split('.')
+                .next()
+                .unwrap();
+            let sessions = proxy.shared.sessions.lock().unwrap();
+            assert!(Arc::ptr_eq(
+                sessions[token]._parent.as_ref().unwrap(),
+                &parent
+            ));
             task.abort();
         });
     }

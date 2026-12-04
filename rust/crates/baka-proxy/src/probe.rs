@@ -18,6 +18,7 @@ pub(super) enum Codec {
     Dtsx,
     Alac(super::alac::Layout),
     Eac3,
+    Av3a,
 }
 
 #[cfg(test)]
@@ -27,6 +28,7 @@ impl Codec {
             Self::Dtsx => "dtsx",
             Self::Alac(_) => "alac",
             Self::Eac3 => "eac3",
+            Self::Av3a => "av3a",
         }
     }
 }
@@ -65,6 +67,7 @@ pub(super) async fn mp4_codec(
     src: Url,
     mut headers: HeaderMap,
     total: u64,
+    discover_av3a: bool,
 ) -> Result<Option<Codec>> {
     let permit = shared
         .flac_workers
@@ -118,6 +121,15 @@ pub(super) async fn mp4_codec(
             inner: remote,
             remaining: MAX_LAYOUT,
         };
+        if discover_av3a {
+            if super::av3a::is_av3a(&mut reader, total).unwrap_or(false) {
+                return Ok(Some(Codec::Av3a));
+            }
+            if reader.seek(SeekFrom::Start(0)).is_err() {
+                return Ok(None);
+            }
+            reader.remaining = MAX_LAYOUT;
+        }
         if baka_dtsx_container::Mp4Index::read(&mut reader, Default::default()).is_ok() {
             return Ok(Some(Codec::Dtsx));
         }
@@ -312,7 +324,7 @@ mod tests {
             let before = origin.requests.swap(0, Ordering::SeqCst);
             let bytes_before = origin.bytes_requested.swap(0, Ordering::SeqCst);
             assert_eq!(
-                mp4_codec(proxy.shared.clone(), url, HeaderMap::new(), total)
+                mp4_codec(proxy.shared.clone(), url, HeaderMap::new(), total, false)
                     .await
                     .unwrap()
                     .map(|codec| codec.name()),

@@ -1,0 +1,5 @@
+Integrate missing iOS AV3A playback and select native Rust PCM for recognized iOS AC-4. AV3A is a missing integration, not a switch between supported decoders. Preserve Android and unrelated codec selection policies.
+
+All existing custom Rust playback decoding must share the actual packet/sample implementation across platforms, not merely a library version. Remove duplicate AC-4 and AV3A application decode/validation/reset/channel-order/PCM serialization from Android FFI and proxy workers. Android JNI and iOS AVPlayer remain output adapters. DTS, E-AC-3, ALAC, FLAC and Vorbis already use common native playback implementations. AAC/MP3/Opus system playback is not represented as native migration.
+
+Cover shared online/direct/local-original admission, seek/Range/cancellation, identity/authorization/parent lifetime, decoder metadata, bundled AV3A assets and unchanged ALAC startup. Unsupported recognized inputs fail explicitly; optional discovery must not reject unrelated media. No user setting, release build/push or device claim is requested. Apple verification remains pending on Windows. Preserve pre-existing staged changes.

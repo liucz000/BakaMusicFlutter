@@ -62,7 +62,7 @@ impl MediaProxy {
         file: File,
         software_flac: bool,
     ) -> Result<Value> {
-        self.prepare_original_playback(source, file, software_flac, false)
+        self.prepare_original_playback(source, file, software_flac, None)
             .await
     }
 
@@ -71,7 +71,7 @@ impl MediaProxy {
         source: Value,
         file: File,
         software_flac: bool,
-        apple: bool,
+        policy: Option<flac::PlaybackPolicy>,
     ) -> Result<Value> {
         let src = Url::parse(source["url"].as_str().ok_or("Missing original audio URL")?)
             .map_err(|_| "Invalid original audio URL")?;
@@ -92,7 +92,7 @@ impl MediaProxy {
             .map_err(|_| "Original directory unavailable")?;
         let mut layout = Layout::inspect(&file).map_err(|_| "Original audio unavailable")?;
         let file = Arc::new(file);
-        let coordinated = apple || cfg!(target_os = "ios");
+        let coordinated = policy.is_some() || cfg!(target_os = "ios");
         layout.ticket = ticket;
         layout.file = if coordinated { None } else { Some(file) };
         let mime = match src
@@ -127,8 +127,8 @@ impl MediaProxy {
             .as_str()
             .ok_or("Missing original stream")?
             .to_owned();
-        let prepared = if apple {
-            self.prepare_apple_playback(encoded).await
+        let prepared = if let Some(policy) = policy {
+            self.prepare_playback_for_policy(encoded, policy).await
         } else {
             self.prepare_playback_with_policy(encoded, software_flac)
                 .await
@@ -216,6 +216,25 @@ impl MediaProxy {
 
     /// Compatibility wrapper over the same original admission and codec policy.
     pub async fn prepare_apple_local_playback(&self, source: Value) -> Result<Value> {
+        let policy = if cfg!(target_os = "ios") {
+            flac::PlaybackPolicy::Ios
+        } else {
+            flac::PlaybackPolicy::Darwin
+        };
+        self.prepare_local_file_for_policy(source, policy).await
+    }
+
+    pub async fn prepare_ios_local_playback(&self, source: Value) -> Result<Value> {
+        // File admission changes the URL to an owned HTTP original before the
+        // policy runs again, so this bounded recursion cannot reopen the file.
+        Box::pin(self.prepare_local_file_for_policy(source, flac::PlaybackPolicy::Ios)).await
+    }
+
+    async fn prepare_local_file_for_policy(
+        &self,
+        source: Value,
+        policy: flac::PlaybackPolicy,
+    ) -> Result<Value> {
         let src = Url::parse(source["url"].as_str().ok_or("Missing original audio URL")?)
             .map_err(|_| "Invalid original audio URL")?;
         if src.scheme() != "file" {
@@ -233,7 +252,7 @@ impl MediaProxy {
         .map_err(|_| "Original audio worker failed")?
         .map_err(|_| "Original audio unavailable")?;
         let mut prepared = self
-            .prepare_original_playback(source, file, true, true)
+            .prepare_original_playback(source, file, true, Some(policy))
             .await?;
         drop(scope);
         prepared["_applePlaybackLease"] = prepared["_playbackLease"].clone();

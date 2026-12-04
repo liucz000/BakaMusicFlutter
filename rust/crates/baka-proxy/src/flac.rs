@@ -115,9 +115,10 @@ impl Layout {
 }
 
 #[derive(Clone, Copy)]
-enum PlaybackPolicy {
+pub(super) enum PlaybackPolicy {
     Platform { software_flac: bool },
     Darwin,
+    Ios,
 }
 
 impl MediaProxy {
@@ -133,7 +134,9 @@ impl MediaProxy {
         source: Value,
         software_flac: bool,
     ) -> Result<Value> {
-        let policy = if cfg!(any(target_os = "ios", target_os = "macos")) {
+        let policy = if cfg!(target_os = "ios") {
+            PlaybackPolicy::Ios
+        } else if cfg!(target_os = "macos") {
             PlaybackPolicy::Darwin
         } else {
             PlaybackPolicy::Platform { software_flac }
@@ -147,7 +150,13 @@ impl MediaProxy {
             .await
     }
 
-    async fn prepare_playback_for_policy(
+    /// Explicit iOS policy is also exercised by host codec/Range regressions.
+    pub async fn prepare_ios_playback(&self, source: Value) -> Result<Value> {
+        self.prepare_playback_for_policy(source, PlaybackPolicy::Ios)
+            .await
+    }
+
+    pub(super) async fn prepare_playback_for_policy(
         &self,
         source: Value,
         policy: PlaybackPolicy,
@@ -193,16 +202,27 @@ impl MediaProxy {
     }
 
     async fn prepare_playback_inner(&self, source: Value, policy: PlaybackPolicy) -> Result<Value> {
-        let apple = matches!(policy, PlaybackPolicy::Darwin);
+        let ios = matches!(policy, PlaybackPolicy::Ios);
+        let apple = matches!(policy, PlaybackPolicy::Darwin | PlaybackPolicy::Ios);
         let software_flac = match policy {
-            PlaybackPolicy::Darwin => true,
+            PlaybackPolicy::Darwin | PlaybackPolicy::Ios => true,
             PlaybackPolicy::Platform { software_flac } => software_flac,
         };
         // Established system-first candidates retain lazy native discovery.
         // Only sources without useful codec/container metadata need sniffing.
-        let source = self.prepare_eac3_playback(source).await?;
-        if source["compatibilitySource"]["playbackDecoder"] == "rust-eac3-pcm" {
-            return Ok(source);
+        // Already prepared PCM must never be rediscovered using encoded codec
+        // metadata. This also keeps restored/retained sources idempotent.
+        if ios
+            && let Some(session) = source["url"]
+                .as_str()
+                .and_then(|s| Url::parse(s).ok())
+                .and_then(|url| self.alac_parent(&url))
+        {
+            match session.decoder {
+                Decoder::Ac4(_) => return self.prepare_ac4_primary(source, None, true).await,
+                Decoder::Av3a(_) => return Ok(source),
+                _ => {}
+            }
         }
         let codec = [
             &source["codec"],
@@ -215,6 +235,35 @@ impl MediaProxy {
         .unwrap_or("")
         .to_ascii_lowercase()
         .replace(['-', '_', ' ', '.'], "");
+        let raw = source["url"].as_str().ok_or("Missing media URL")?;
+        let src = Url::parse(raw).map_err(|_| "Invalid media URL")?;
+        let path = src.path().to_ascii_lowercase();
+        let av3a_hint = codec == "av3a"
+            || (codec.is_empty()
+                && (path.ends_with(".av3a")
+                    || source["quality"]
+                        .as_str()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("av3a"))));
+        if ios && av3a_hint {
+            return self.prepare_av3a_playback(source).await;
+        }
+        let ac4_hint = matches!(codec.as_str(), "ac4" | "ajoc" | "ac4ajoc")
+            || (codec.is_empty() && path.ends_with(".ac4"));
+        if ios && ac4_hint {
+            return self.prepare_ac4_primary(source, None, true).await;
+        }
+        // A generic Dolby quality hint cannot override an identified codec's
+        // native-only policy. E-AC-3 retains its system-first compatibility path.
+        let source = if ios && codec.is_empty() {
+            // Resolve unknown input magic before interpreting a broad Dolby
+            // quality hint; it may actually contain AC-4 or AV3A.
+            source
+        } else {
+            self.prepare_eac3_playback(source).await?
+        };
+        if source["compatibilitySource"]["playbackDecoder"] == "rust-eac3-pcm" {
+            return Ok(source);
+        }
         if matches!(codec.as_str(), "dts" | "dtsx") || source["quality"] == "dts" {
             if source["playbackDecoder"] == "baka-dtsx-rust" {
                 return Ok(source);
@@ -237,11 +286,12 @@ impl MediaProxy {
         if matches!(codec.as_str(), "aac" | "mp4a" | "mp3" | "av3a") {
             return Ok(source);
         }
-        let raw = source["url"].as_str().ok_or("Missing media URL")?;
-        let src = Url::parse(raw).map_err(|_| "Invalid media URL")?;
         // Legacy direct Apple-file callers retain their encoded file primary.
         // Original playback admission uses the shared loopback path below.
         if apple && src.scheme() == "file" {
+            if ios {
+                return self.prepare_ios_local_playback(source).await;
+            }
             return Ok(self
                 .prepare_ac4(source.clone(), None)
                 .await
@@ -250,16 +300,16 @@ impl MediaProxy {
         if !matches!(src.scheme(), "http" | "https") || src.host_str().is_none() {
             return Ok(source);
         }
-        let path = src.path().to_ascii_lowercase();
         // Known non-FLAC containers need no extra request. For opaque URLs,
         // inspect actual magic rather than trusting quality labels or CDN MIME.
         if [".mp3", ".m3u8", ".mpd", ".wav", ".aac"]
             .iter()
             .any(|ext| path.ends_with(ext))
         {
-            return Ok(source);
+            return self.prepare_eac3_playback(source).await;
         }
-        if [".m4a", ".mp4"].iter().any(|ext| path.ends_with(ext))
+        if !ios
+            && [".m4a", ".mp4"].iter().any(|ext| path.ends_with(ext))
             && source["quality"]
                 .as_str()
                 .is_some_and(|quality| matches!(quality, "96k" | "128k" | "192k" | "320k"))
@@ -274,14 +324,19 @@ impl MediaProxy {
         .await;
         let (probe, total) = match probe {
             Ok(Ok(value)) => value,
-            _ if !path.ends_with(".flac") => return Ok(source),
+            _ if !path.ends_with(".flac") => return self.prepare_eac3_playback(source).await,
             _ => return Err("FLAC header request failed or timed out".into()),
         };
         if probe.get(4..8) == Some(b"ftyp") {
             let parent = self.alac_parent(&src);
-            let codec =
-                super::probe::mp4_codec(self.shared.clone(), src.clone(), headers.clone(), total)
-                    .await?;
+            let codec = super::probe::mp4_codec(
+                self.shared.clone(),
+                src.clone(),
+                headers.clone(),
+                total,
+                ios,
+            )
+            .await?;
             if let Some(codec) = codec {
                 let mut source = source;
                 match codec {
@@ -299,8 +354,15 @@ impl MediaProxy {
                         source["audioInfo"]["codec"] = serde_json::json!("eac3");
                         return self.prepare_eac3_playback(source).await;
                     }
+                    super::probe::Codec::Av3a if ios => {
+                        return self.prepare_av3a_playback(source).await;
+                    }
+                    super::probe::Codec::Av3a => return Ok(source),
                 }
             }
+        }
+        if ios && probe.get(..2) == Some(&[0xff, 0xf2]) {
+            return self.prepare_av3a_playback(source).await;
         }
         // Reuse the existing opaque-source probe; do not add an extra startup
         // round trip to FLAC/Vorbis sources that are already supported here.
@@ -310,6 +372,16 @@ impl MediaProxy {
                     .get(..2)
                     .is_some_and(|h| h == [0xac, 0x40] || h == [0xac, 0x41]))
         {
+            if ios {
+                let prepared = self
+                    .prepare_ac4_primary(source, Some((probe, total)), false)
+                    .await?;
+                return if prepared["playbackDecoder"] == "baka-ac4-rust" {
+                    Ok(prepared)
+                } else {
+                    self.prepare_eac3_playback(prepared).await
+                };
+            }
             return Ok(self
                 .prepare_ac4(source.clone(), Some((probe, total)))
                 .await
@@ -331,7 +403,7 @@ impl MediaProxy {
             });
         }
         let Some(layout) = Layout::parse(&probe, total)? else {
-            return Ok(source);
+            return self.prepare_eac3_playback(source).await;
         };
         let mut decoded = source.clone();
         decoded

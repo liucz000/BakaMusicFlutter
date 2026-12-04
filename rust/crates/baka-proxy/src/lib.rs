@@ -2,7 +2,10 @@
 //! Decoders and upstream credentials stay in Rust; consumers use ordinary HTTP Range.
 
 mod ac4;
+pub mod ac4_packet;
 mod alac;
+mod av3a;
+pub mod av3a_packet;
 pub use ac4::new_playback_decoder as new_ac4_playback_decoder;
 pub mod apple;
 mod dtsx;
@@ -51,6 +54,7 @@ enum Decoder {
     Original(original::Layout),
     Relay,
     Ac4(ac4::Pending),
+    Av3a(av3a::Layout),
     Alac(alac::Layout),
     Dtsx(dtsx::Layout),
     Eac3(eac3_source::Layout),
@@ -827,6 +831,8 @@ async fn serve(
             flac::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else if let Decoder::Ac4(pending) = &session.decoder {
             ac4::stream(shared.clone(), session.clone(), pending.clone(), start, end).await
+        } else if let Decoder::Av3a(layout) = &session.decoder {
+            av3a::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else if let Decoder::Dtsx(layout) = &session.decoder {
             dtsx::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else if let Decoder::Eac3(layout) = &session.decoder {
@@ -922,6 +928,7 @@ async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u6
         | Decoder::Alac(_)
         | Decoder::Vorbis(_)
         | Decoder::Ac4(_)
+        | Decoder::Av3a(_)
         | Decoder::Eac3(_)
         | Decoder::Dtsx(_) => {
             return Err("Decoded audio uses the PCM worker".into());
@@ -971,7 +978,7 @@ async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u6
             let mut bytes = chunk[discard..discard + n].to_vec();
             match &session.decoder {
                 Decoder::Relay => unreachable!("Relay audio uses its original HTTP response"),
-                Decoder::Apple(_) | Decoder::Original(_) | Decoder::Alac(_) | Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) | Decoder::Dtsx(_) | Decoder::Eac3(_) => unreachable!("Local audio uses its native worker"),
+                Decoder::Apple(_) | Decoder::Original(_) | Decoder::Alac(_) | Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) | Decoder::Av3a(_) | Decoder::Dtsx(_) | Decoder::Eac3(_) => unreachable!("Local audio uses its native worker"),
                 Decoder::Qmc(decoder) => decoder.decrypt(offset as usize, &mut bytes),
                 Decoder::Cenc { decoder, .. } => decoder.decrypt(offset, &mut bytes),
             }
