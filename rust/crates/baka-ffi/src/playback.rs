@@ -45,7 +45,16 @@ fn resolution_error_code(error: &str) -> &'static str {
         }
         "AV3A object/HOA playback requires an explicit output mapping"
         | "Unsupported AV3A speaker layout" => "av3a_layout_unsupported",
-        "AV3A MP4 edit lists unsupported" => "av3a_edits_unsupported",
+        "AV3A MP4 edit lists unsupported"
+        | "AV3A MP4 edit rate unsupported"
+        | "Unsupported AV3A MP4 edit version" => "av3a_edits_unsupported",
+        "Invalid AV3A MP4 edit list"
+        | "Invalid AV3A MP4 edit count"
+        | "Invalid AV3A MP4 edit media time"
+        | "Invalid AV3A MP4 edit duration"
+        | "Invalid AV3A MP4 edit timescale"
+        | "AV3A MP4 edit exceeds coded samples"
+        | "Empty AV3A MP4 edit presentation" => "av3a_edits_invalid",
         "no AV3A audio track" => "av3a_track_missing",
         "invalid AV3A packet/CRC" => "av3a_packet_invalid",
         "container/frame format mismatch" => "av3a_format_mismatch",
@@ -804,6 +813,9 @@ mod tests {
                 "range_etag_required",
             ),
             ("invalid AV3A packet/CRC", "av3a_packet_invalid"),
+            ("AV3A MP4 edit rate unsupported", "av3a_edits_unsupported"),
+            ("Invalid AV3A MP4 edit timescale", "av3a_edits_invalid"),
+            ("AV3A MP4 edit exceeds coded samples", "av3a_edits_invalid"),
         ] {
             let timing = resolution_timing(
                 "prepareSource",

@@ -19,7 +19,11 @@ CRC checks, speaker ordering and float PCM conversion. Android forwards packets
 through JNI; iOS prepares a seekable virtual WAV from finite raw or supported MP4
 input. The same versioned model and codebook are available in the native binary;
 no device-side download is required. Supported channel beds retain their speaker
-layout. Object/HOA rendering and iOS MP4 edit-list presentation are not implemented.
+layout. Rate-1 MP4 edit lists apply start/end trimming, empty presentation gaps
+and repeated media segments to the virtual WAV timeline. Movie/media timestamps
+are converted independently to PCM frames; final movie-clock rounding is bounded
+by half a tick. Unsupported rates, malformed edits and nonzero fragmented decode
+origins are rejected. Object/HOA rendering is not implemented.
 Unknown-length live sources remain outside the AV3A adapter. Each seek reconstructs
 decoder history from the beginning, so distant seeks cost more work. iOS admission
 rejects recognized unsupported AC-4/AV3A instead of returning it to system decoding.

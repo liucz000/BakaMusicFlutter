@@ -57,8 +57,12 @@ This integration handles finite regular/fragmented MP4 and supported channel
 beds, including multichannel float PCM. It does not reinterpret object/HOA
 transport components as physical speakers. Those profiles need explicit
 mapping and are rejected here. The current asset adapter does not supply an
-MCR codebook. Raw elementary streams, unknown-length live input and MP4 edit
-list presentation mapping are outside this adapter's supported input path.
+MCR codebook. The Android packet adapter does not accept raw elementary streams,
+unknown-length live input or MP4 edit-list presentation mapping. The iOS virtual
+WAV sink accepts finite raw streams and applies rate-1 MP4 edits, including trim,
+empty gaps and repeated media spans. It converts movie and media clocks to PCM
+frames and reconstructs coded history before emitting edited samples. Nonzero
+fragmented decode origins and unsupported edit rates remain rejected.
 No room acoustics, binaural processing or head tracking is enabled.
 
 ## Validation

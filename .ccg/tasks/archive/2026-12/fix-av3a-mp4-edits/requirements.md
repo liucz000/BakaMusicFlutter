@@ -1,0 +1,1 @@
+New iOS6022 diagnostics conclusively report av3a_edits_unsupported for eight Pro preparation attempts. Support MP4 rate-1 edit-list presentation without dropping codec history or changing other decoders. Preserve bounds, authorization, cancellation, exact PCM ranges and unsupported edit rejection. External Claude disabled.

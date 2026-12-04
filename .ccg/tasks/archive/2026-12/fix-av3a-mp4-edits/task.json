@@ -1,0 +1,12 @@
+{
+  "id": "fix-av3a-mp4-edits",
+  "title": "Apply AV3A MP4 edit-list presentation timeline",
+  "status": "completed",
+  "complexity": "L",
+  "risk": "medium",
+  "domain": "mobile",
+  "currentPhase": "completed",
+  "nextAction": "Push repaired source and dispatch dedicated iOS6032 build for device verification",
+  "createdAt": "2026-12-04T16:00:00Z",
+  "branch": "main"
+}

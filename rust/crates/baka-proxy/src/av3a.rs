@@ -6,6 +6,10 @@ use baka_av3a_core::{FrameHeader, Profile};
 use std::io::{self, Read, Seek, SeekFrom};
 use tokio::sync::mpsc;
 
+#[path = "av3a/timeline.rs"]
+mod timeline;
+use timeline::{Segment, Timeline};
+
 const MAX_PACKETS: usize = 1_000_000;
 type Chunk = io::Result<Bytes>;
 
@@ -119,6 +123,7 @@ pub(super) struct Layout {
     order: &'static [usize],
     header: Vec<u8>,
     total: u64,
+    segments: Vec<Segment>,
 }
 
 async fn read_source(
@@ -258,46 +263,6 @@ fn wave_header(rate: u32, mask: u32, samples: u64) -> Result<Vec<u8>> {
     Ok(h)
 }
 
-// The container library validates sample timing but does not apply edit lists.
-// Probe requests begin on top-level box boundaries; an incomplete moov is
-// requested again in full before the parser consumes it.
-fn reject_edits(bytes: &[u8]) -> Result<()> {
-    fn walk(mut bytes: &[u8], complete: bool, depth: u8) -> Result<()> {
-        if depth > 8 {
-            return Err("AV3A MP4 metadata nesting exceeds limit".into());
-        }
-        while bytes.len() >= 8 {
-            let short = u32::from_be_bytes(bytes[..4].try_into().unwrap());
-            let (size, head) = match short {
-                0 => (bytes.len() as u64, 8),
-                1 if bytes.len() >= 16 => {
-                    (u64::from_be_bytes(bytes[8..16].try_into().unwrap()), 16)
-                }
-                1 => break,
-                n => (u64::from(n), 8),
-            };
-            if size < head as u64 {
-                return Err("Invalid AV3A MP4 box".into());
-            }
-            if size > bytes.len() as u64 {
-                if complete {
-                    return Err("Truncated AV3A MP4 metadata".into());
-                }
-                break;
-            }
-            let size = size as usize;
-            match &bytes[4..8] {
-                b"edts" => return Err("AV3A MP4 edit lists unsupported".into()),
-                b"moov" | b"trak" => walk(&bytes[head..size], true, depth + 1)?,
-                _ => {}
-            }
-            bytes = &bytes[size..];
-        }
-        Ok(())
-    }
-    walk(bytes, false, 0)
-}
-
 impl MediaProxy {
     pub(super) async fn prepare_av3a_playback(&self, mut source: Value) -> Result<Value> {
         let src = Url::parse(source["url"].as_str().ok_or("Missing AV3A URL")?)
@@ -322,6 +287,7 @@ impl MediaProxy {
             headers.insert("if-range", etag.clone());
         }
         let mut packets = Vec::new();
+        let mut presentation = None;
         let track = if head.starts_with(&[0xff, 0xf2]) {
             let mut offset = 0;
             let mut window = head;
@@ -366,10 +332,16 @@ impl MediaProxy {
                 if length != total {
                     return Err("AV3A source changed length".into());
                 }
-                reject_edits(&bytes)?;
+                if let Some(value) = Timeline::inspect(&bytes, total - request.bytes.start as u64)?
+                {
+                    presentation = Some(value);
+                }
                 probe.accept(&request, &bytes).map_err(|e| e.to_string())?;
             }
             let index = probe.into_track().map_err(|e| e.to_string())?;
+            if presentation.is_none() {
+                return Err("AV3A MP4 presentation metadata missing".into());
+            }
             if index.packet_count() > MAX_PACKETS {
                 return Err("AV3A packet index exceeds limit".into());
             }
@@ -395,9 +367,12 @@ impl MediaProxy {
             return Err("AV3A source changed length".into());
         }
         if let Some(track) = &track {
-            track
+            let first = track
                 .validate_packet(0, &packet)
                 .map_err(|e| e.to_string())?;
+            if first.dts != 0 {
+                return Err("AV3A nonzero media origin unsupported".into());
+            }
         }
         let ticket = src
             .to_file_path()
@@ -420,6 +395,26 @@ impl MediaProxy {
             let samples = (packets.len() as u64)
                 .checked_mul(u64::from(FrameHeader::SAMPLES))
                 .ok_or("AV3A duration overflow")?;
+            if let Some(track) = &track
+                && u128::from(track.duration_ticks()) * u128::from(h.sample_rate)
+                    != u128::from(samples) * u128::from(track.info().timescale)
+            {
+                return Err("AV3A coded timeline duration mismatch".into());
+            }
+            let segments = match presentation {
+                Some(timeline) => timeline.segments(h.sample_rate, samples)?,
+                None => vec![Segment {
+                    frames: samples,
+                    media_start: Some(0),
+                }],
+            };
+            let samples = segments
+                .iter()
+                .try_fold(0u64, |sum, segment| sum.checked_add(segment.frames))
+                .ok_or("AV3A presentation length overflow")?;
+            if samples == 0 {
+                return Err("Empty AV3A presentation".into());
+            }
             let header = wave_header(h.sample_rate, mask, samples)?;
             let total_pcm = header.len() as u64 + samples * order.len() as u64 * 4;
             Ok(Layout {
@@ -434,6 +429,7 @@ impl MediaProxy {
                 order,
                 header,
                 total: total_pcm,
+                segments,
             })
         })
         .await
@@ -544,11 +540,63 @@ fn decode(
     if start < h {
         send(layout.header[start as usize..(end + 1).min(h) as usize].to_vec())?;
     }
+    let align = layout.order.len() as u64 * 4;
+    let mut output_position = h;
+    for segment in &layout.segments {
+        let segment_bytes = segment
+            .frames
+            .checked_mul(align)
+            .ok_or_else(|| io::Error::other("AV3A segment overflow"))?;
+        let segment_end = output_position
+            .checked_add(segment_bytes)
+            .ok_or_else(|| io::Error::other("AV3A timeline overflow"))?;
+        if segment_end <= start {
+            output_position = segment_end;
+            continue;
+        }
+        if output_position > end {
+            return Ok(());
+        }
+        let first = start.max(output_position);
+        let last = (end + 1).min(segment_end);
+        if let Some(media_start) = segment.media_start {
+            let source_start = media_start
+                .checked_mul(align)
+                .and_then(|v| v.checked_add(first - output_position))
+                .ok_or_else(|| io::Error::other("AV3A media offset overflow"))?;
+            let source_end = source_start
+                .checked_add(last - first)
+                .ok_or_else(|| io::Error::other("AV3A media end overflow"))?;
+            decode_media(reader, layout, source_start, source_end, sender)?;
+        } else {
+            let mut position = first;
+            while position < last {
+                let count = (last - position).min(64 * 1024);
+                send(vec![0; count as usize])?;
+                position += count;
+            }
+        }
+        output_position = segment_end;
+        if output_position > end {
+            return Ok(());
+        }
+    }
+    Err(io::Error::other("Truncated AV3A presentation"))
+}
+
+// Each discontinuous media edit owns fresh state and replays from packet zero,
+// including priming removed from the presentation. Byte bounds are half-open.
+fn decode_media(
+    reader: &mut dyn ReadSeek,
+    layout: &Layout,
+    start: u64,
+    end: u64,
+    sender: &mpsc::Sender<Chunk>,
+) -> io::Result<()> {
     let mut decoder = PcmDecoder::new(&layout.assets);
     let mut pcm = vec![0; MAX_PCM];
     let mut packet = Vec::new();
     let frame_bytes = u64::from(FrameHeader::SAMPLES) * layout.order.len() as u64 * 4;
-    // Always reconstruct overlap/noise history; each concurrent Range owns a decoder.
     for (index, &(offset, size)) in layout.packets.iter().enumerate() {
         if sender.is_closed() {
             return Err(io::Error::other("AV3A request cancelled"));
@@ -571,18 +619,18 @@ fn decode(
         if decoder.rate != layout.rate || decoder.channels != layout.order.len() {
             return Err(io::Error::other("AV3A PCM layout changed"));
         }
-        let position = h + index as u64 * frame_bytes;
-        if position + frame_bytes > start {
-            let bytes = &pcm[..count];
+        let position = index as u64 * frame_bytes;
+        let packet_end = position + count as u64;
+        if packet_end > start && position < end {
             let first = start.saturating_sub(position) as usize;
-            let last = (end + 1)
-                .min(position + frame_bytes)
-                .saturating_sub(position) as usize;
+            let last = end.min(packet_end).saturating_sub(position) as usize;
             if last > first {
-                send(bytes[first..last].to_vec())?;
+                sender
+                    .blocking_send(Ok(Bytes::copy_from_slice(&pcm[first..last])))
+                    .map_err(|_| io::Error::other("AV3A request cancelled"))?;
             }
         }
-        if position + frame_bytes > end {
+        if packet_end >= end {
             return Ok(());
         }
     }

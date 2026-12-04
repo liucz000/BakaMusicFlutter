@@ -436,6 +436,12 @@ admission must not impose a software decoder's narrower profile limits. Preserve
 through lazy materialization. Retry explicit format failures only; network
 failures and stale requests do not authorize a second playback attempt.
 
+AV3A MP4 edits belong to the selected sound track. Convert movie durations and
+media positions using their respective clocks; never treat media ticks as samples.
+Replay coded history before trimming presentation PCM, map byte ranges after edits,
+and emit gap-only ranges without original media reads. Bound edit count and EOF
+rounding, and verify actual edited containers rather than only stripped fragments.
+
 Separate causal codec delay from additional renderer presentation delay. Validate
 container EOF length and unaligned replayed ranges against the core PCM rather
 than trimming the entire reported processing latency.

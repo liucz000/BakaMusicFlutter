@@ -3,10 +3,11 @@ use serde_json::json;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires BAKA_AV3A_VALIDATION_ROOT containing accepted private corpus fixtures"]
-async fn accepted_real_corpus_admits_raw_fragmented_and_hybrid_av3a() {
+async fn accepted_real_corpus_admits_edited_fragmented_and_hybrid_av3a() {
     let root = std::path::PathBuf::from(std::env::var_os("BAKA_AV3A_VALIDATION_ROOT").unwrap());
     let proxy = MediaProxy::start().await.unwrap();
     let client = baka_plugin_host::http_client_builder()
+        .timeout(Duration::from_secs(20))
         .no_proxy()
         .build()
         .unwrap();
@@ -19,18 +20,50 @@ async fn accepted_real_corpus_admits_raw_fragmented_and_hybrid_av3a() {
         }
     }
     for fixture in [
-        "3440171245.av3a",
+        "range-tail.mp4",
         "fragment-pcm/3440171245-fragments.mp4",
         "fragment-pcm/3440171245-hybrid.mp4",
     ] {
+        eprintln!("AV3A corpus {fixture}: prepare");
         let path = root.join(fixture);
-        let prepared = proxy
-            .prepare_ios_local_playback(
+        let prepared = tokio::time::timeout(
+            Duration::from_secs(30),
+            proxy.prepare_ios_local_playback(
                 json!({"url":Url::from_file_path(&path).unwrap().as_str(),"quality":"av3a"}),
-            )
-            .await
-            .unwrap_or_else(|e| panic!("{fixture}: {e}"));
+            ),
+        )
+        .await
+        .expect("corpus preparation deadline")
+        .unwrap_or_else(|e| panic!("{fixture}: {e}"));
         assert_eq!(prepared["playbackDecoder"], "baka-av3a-rust", "{fixture}");
+        let url = prepared["url"].as_str().unwrap();
+        eprintln!("AV3A corpus {fixture}: HEAD");
+        let head = client.head(url).send().await.unwrap();
+        assert_eq!(head.status(), StatusCode::OK, "{fixture}");
+        let total = head.headers()["content-length"]
+            .to_str()
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        if fixture == "range-tail.mp4" {
+            let coded_frames = std::fs::metadata(root.join("3440171245.av3a"))
+                .unwrap()
+                .len()
+                / 2415
+                * 1024;
+            assert_eq!(total as u64, 80 + coded_frames * 12 * 4);
+            assert_eq!(
+                client
+                    .get(url)
+                    .header("range", format!("bytes={total}-"))
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::RANGE_NOT_SATISFIABLE
+            );
+        }
+        eprintln!("AV3A corpus {fixture}: prefix Range");
         let response = client
             .get(prepared["url"].as_str().unwrap())
             .header("range", format!("bytes=80-{}", 80 + 1024 * 12 * 4 - 1))
@@ -131,6 +164,14 @@ fn words(v: &[u32]) -> Vec<u8> {
     v.iter().flat_map(|v| v.to_be_bytes()).collect()
 }
 fn mp4(raw: &[u8], edited: bool) -> Vec<u8> {
+    let edits = if edited {
+        Some((0, vec![(1024, 100, 0x10000)]))
+    } else {
+        None
+    };
+    mp4_edits(raw, 44100, edits)
+}
+fn mp4_edits(raw: &[u8], movie_scale: u32, edits: Option<(u8, Vec<(u64, i64, u32)>)>) -> Vec<u8> {
     let ftyp = atom(b"ftyp", b"isom\0\0\0\0isom".to_vec());
     let count = raw.len() / packet().len();
     let mut entry = vec![0; 28];
@@ -154,18 +195,24 @@ fn mp4(raw: &[u8], edited: bool) -> Vec<u8> {
     ));
     mdia.extend(atom(b"minf", atom(b"stbl", stbl)));
     let mut trak = atom(b"mdia", mdia);
-    if edited {
-        trak.extend(atom(
-            b"edts",
-            atom(b"elst", words(&[0, 1, 1024, 100, 0x10000])),
-        ));
+    if let Some((version, entries)) = edits {
+        let mut elst = vec![version, 0, 0, 0];
+        elst.extend_from_slice(&(entries.len() as u32).to_be_bytes());
+        for (duration, start, rate) in entries {
+            if version == 0 {
+                elst.extend_from_slice(&(duration as u32).to_be_bytes());
+                elst.extend_from_slice(&(start as i32).to_be_bytes());
+            } else {
+                elst.extend_from_slice(&duration.to_be_bytes());
+                elst.extend_from_slice(&start.to_be_bytes());
+            }
+            elst.extend_from_slice(&rate.to_be_bytes());
+        }
+        trak.extend(atom(b"edts", atom(b"elst", elst)));
     }
-    [
-        ftyp,
-        atom(b"mdat", raw.to_vec()),
-        atom(b"moov", atom(b"trak", trak)),
-    ]
-    .concat()
+    let mut moov = atom(b"mvhd", words(&[0, 0, 0, movie_scale, 0, 0]));
+    moov.extend(atom(b"trak", trak));
+    [ftyp, atom(b"mdat", raw.to_vec()), atom(b"moov", moov)].concat()
 }
 
 #[test]
@@ -205,6 +252,137 @@ fn windows_masks_and_finite_float_contract() {
             .chunks_exact(4)
             .all(|v| f32::from_le_bytes(v.try_into().unwrap()).is_finite())
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn edited_mp4_presentation_preserves_trim_gaps_multiple_edits_and_ranges() {
+    let raw = packet().repeat(6);
+    let assets = Assets::embedded().unwrap();
+    let mut decoder = PcmDecoder::new(&assets);
+    let mut coded = Vec::new();
+    let mut output = vec![0; MAX_PCM];
+    for p in raw.chunks_exact(packet().len()) {
+        let n = decoder.decode(p, &mut output, false).unwrap();
+        coded.extend_from_slice(&output[..n]);
+    }
+    let align = 12 * 4;
+    let proxy = MediaProxy::start().await.unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
+    for version in [0, 1] {
+        for edits in [
+            vec![(1801, 103, 0x10000)],
+            vec![(37, -1, 0x10000), (2087, 1007, 0x10000)],
+            vec![
+                (503, 2001, 0x10000),
+                (19, -1, 0x10000),
+                (2111, 37, 0x10000),
+                (23, -1, 0x10000),
+            ],
+            vec![(31, -1, 0x10000)],
+        ] {
+            let mut expected = Vec::new();
+            let mut boundaries = vec![80];
+            for &(frames, start, _) in &edits {
+                if start == -1 {
+                    expected.resize(expected.len() + frames as usize * align, 0);
+                } else {
+                    expected.extend_from_slice(
+                        &coded[start as usize * align..(start as usize + frames as usize) * align],
+                    );
+                }
+                boundaries.push(80 + expected.len());
+            }
+            let file = tempfile::NamedTempFile::new().unwrap();
+            std::fs::write(file.path(), mp4_edits(&raw, 44100, Some((version, edits)))).unwrap();
+            let prepared=proxy.prepare_ios_local_playback(json!({"url":Url::from_file_path(file.path()).unwrap().as_str(),"quality":"atmos_pro"})).await.unwrap();
+            let url = prepared["url"].as_str().unwrap();
+            let wave = client.get(url).send().await.unwrap().bytes().await.unwrap();
+            assert_eq!(&wave[80..], expected);
+            assert_eq!(
+                u32::from_le_bytes(wave[68..72].try_into().unwrap()) as usize,
+                expected.len() / align
+            );
+            for (start, end) in [
+                (0, 3),
+                (71, 91),
+                (81, 107),
+                (wave.len() - 13, wave.len() - 1),
+            ]
+            .into_iter()
+            .chain(
+                boundaries
+                    .iter()
+                    .map(|&at| (at.saturating_sub(5), (at + 7).min(wave.len() - 1))),
+            ) {
+                let response = client
+                    .get(url)
+                    .header("range", format!("bytes={start}-{end}"))
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+                assert_eq!(response.bytes().await.unwrap(), &wave[start..=end]);
+            }
+            assert_eq!(
+                client
+                    .get(url)
+                    .header("range", format!("bytes={}-", wave.len()))
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::RANGE_NOT_SATISFIABLE
+            );
+            proxy.release_playback(prepared["_playbackLease"].as_str().unwrap());
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gap_only_range_never_reads_original_media() {
+    struct Unavailable;
+    impl Read for Unavailable {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            panic!("gap range read original");
+        }
+    }
+    impl Seek for Unavailable {
+        fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
+            panic!("gap range sought original");
+        }
+    }
+    let proxy = MediaProxy::start().await.unwrap();
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(
+        file.path(),
+        mp4_edits(
+            &packet().repeat(2),
+            44100,
+            Some((0, vec![(4096, -1, 0x10000), (1024, 0, 0x10000)])),
+        ),
+    )
+    .unwrap();
+    let prepared = proxy
+        .prepare_av3a_playback(json!({"url":Url::from_file_path(file.path()).unwrap().as_str()}))
+        .await
+        .unwrap();
+    let url = Url::parse(prepared["url"].as_str().unwrap()).unwrap();
+    let session = proxy.alac_parent(&url).unwrap();
+    let Decoder::Av3a(layout) = &session.decoder else {
+        panic!("expected AV3A layout");
+    };
+    let (sender, mut receiver) = mpsc::channel(2);
+    let layout = layout.clone();
+    tokio::task::spawn_blocking(move || {
+        decode(&mut Unavailable, &layout, 83, 1000, &sender).unwrap();
+    })
+    .await
+    .unwrap();
+    assert_eq!(receiver.recv().await.unwrap().unwrap(), vec![0; 918]);
+    assert!(receiver.recv().await.is_none());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -286,15 +464,11 @@ async fn raw_mp4_ranges_replay_history_and_reject_invalid_inputs() {
             StatusCode::NOT_FOUND
         );
     }
-    for bytes in [
-        vec![0xff, 0xf2, 0],
-        {
-            let mut p = packet();
-            p[100] ^= 1;
-            p
-        },
-        mp4(&raw, true),
-    ] {
+    for bytes in [vec![0xff, 0xf2, 0], {
+        let mut p = packet();
+        p[100] ^= 1;
+        p
+    }] {
         let file = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(file.path(), bytes).unwrap();
         let url = Url::from_file_path(file.path()).unwrap();
@@ -375,10 +549,6 @@ fn malformed_nested_metadata_has_bounded_walk_depth() {
         metadata = atom(b"moov", metadata);
     }
     assert!(!av3a_entry(&metadata, false, 0));
-    assert_eq!(
-        reject_edits(&metadata).unwrap_err(),
-        "AV3A MP4 metadata nesting exceeds limit"
-    );
 }
 
 #[test]
