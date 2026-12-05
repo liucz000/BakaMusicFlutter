@@ -2115,7 +2115,11 @@ lyrics:{get:async({entity:track})=>({rawLrc:track.lyric??Array.from({length:60},
     await tester.pumpWidget(const SizedBox());
   });
 
-  for (final size in [const Size(1280, 853), const Size(1920, 1280)]) {
+  for (final size in [
+    const Size(1280, 720),
+    const Size(1280, 853),
+    const Size(1920, 1280),
+  ]) {
     for (final scale in [1.0, 1.6]) {
       testWidgets('tablet artwork and controls stay balanced: $size/$scale', (
         tester,
@@ -2172,6 +2176,7 @@ lyrics:{get:async({entity:track})=>({rawLrc:track.lyric??Array.from({length:60},
     const Size(667, 375),
     const Size(844, 390),
     const Size(1280, 600),
+    const Size(1280, 720),
     const Size(1600, 800),
   ]) {
     testWidgets(

@@ -602,6 +602,37 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ],
     ),
   );
+
+  /// A 1280x720 landscape row fits two chart columns, halving the feed
+  /// height needed for the list while keeping the portrait stack unchanged.
+  Widget _chartGrid(bool compact, double width) {
+    final charts = _charts.take(6).toList();
+    Widget tile(int index) => DiscoveryChartTile(
+      entity: charts[index],
+      index: index,
+      compact: compact,
+      onTap: () => _open(charts[index]),
+    );
+    if (compact || width < 720) {
+      return Column(
+        children: [for (var i = 0; i < charts.length; i++) tile(i)],
+      );
+    }
+    final left = <Widget>[];
+    final right = <Widget>[];
+    for (var i = 0; i < charts.length; i++) {
+      (i.isEven ? left : right).add(tile(i));
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: Column(children: left)),
+        const SizedBox(width: 12),
+        Expanded(child: Column(children: right)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
@@ -622,9 +653,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }) {
     final colors = MiuixTheme.of(context).colors;
     final width = availableWidth - widget.padding.horizontal - 44;
-    final artworkSize = compact ? 112.0 : ((width - 28) / 3).clamp(72.0, 164.0);
+    // Wide landscape shares the shelf row instead of keeping the portrait
+    // three-column cap: a 1280x720 window fits five or six ~190 dp cards.
+    const shelfGap = 14.0;
+    final shelfColumns = compact ? 3 : (width / 210).ceil().clamp(3, 6);
+    final artworkSize = compact
+        ? 112.0
+        : ((width - shelfGap * (shelfColumns - 1)) / shelfColumns).clamp(
+            72.0,
+            200.0,
+          );
     final titleGap = compact ? 8.0 : 10.0;
-    _resizeCarousel(artworkSize + 14);
+    _resizeCarousel(artworkSize + shelfGap);
     return BakaPullToRefresh(
       isRefreshing: _loading,
       onRefresh: () => _load(cachePolicy: CachePolicy.refresh),
@@ -753,15 +793,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             if (_charts.isEmpty)
               _empty(_chartError, 'discovery.charts')
             else
-              ...List.generate(_charts.length.clamp(0, 6), (i) {
-                final item = _charts[i];
-                return DiscoveryChartTile(
-                  entity: item,
-                  index: i,
-                  compact: compact,
-                  onTap: () => _open(item),
-                );
-              }),
+              _chartGrid(compact, width),
           ],
         ],
       ),
