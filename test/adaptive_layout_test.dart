@@ -21,6 +21,7 @@ void main() {
     const Size(1199, 800): AppNavigationLayout.rail,
     const Size(1200, 599): AppNavigationLayout.rail,
     const Size(1200, 600): AppNavigationLayout.expandedRail,
+    const Size(1280, 720): AppNavigationLayout.expandedRail,
   }.entries) {
     test('window ${entry.key} selects ${entry.value}', () {
       final layout = AdaptiveLayout.from(MediaQueryData(size: entry.key));

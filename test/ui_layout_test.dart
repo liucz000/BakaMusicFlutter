@@ -72,6 +72,7 @@ void main() {
     const Size(667, 375),
     const Size(844, 390),
     const Size(900, 600),
+    const Size(1280, 720),
     const Size(600, 1000),
     const Size(800, 1280),
     const Size(1200, 2000),

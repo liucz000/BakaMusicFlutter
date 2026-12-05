@@ -1,3 +1,4 @@
+import 'package:baka_music/features/home/discovery_widgets.dart';
 import 'package:baka_music/features/home/home_page.dart';
 import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/rust/bridge.dart';
@@ -138,6 +139,43 @@ charts:()=>{charts++;return {items:Array.from({length:30},(_,i)=>({id:i,title:'C
       });
     }
   }
+
+  testWidgets('1280x720 landscape widens the shelf and pairs chart columns', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await mount(tester, const Size(1280, 720));
+    final art = find.descendant(
+      of: carousel,
+      matching: find.byType(TrackArtwork),
+    );
+    expect(tester.widget<TrackArtwork>(art.first).size, greaterThan(164));
+    final cards = find.byType(DiscoverySheetCard);
+    expect(cards.evaluate().length, greaterThanOrEqualTo(5));
+    final first = tester.getRect(cards.at(0));
+    final fifth = tester.getRect(cards.at(4));
+    expect(fifth.top, closeTo(first.top, .01));
+    await tester.scrollUntilVisible(
+      find.text('Chart 5'),
+      220,
+      scrollable: mainScroll(),
+    );
+    await tester.pumpAndSettle();
+    Rect chart(String title) => tester.getRect(
+      find.ancestor(
+        of: find.text(title),
+        matching: find.byType(DiscoveryChartTile),
+      ),
+    );
+    final topLeft = chart('Chart 0');
+    final topRight = chart('Chart 1');
+    final nextLeft = chart('Chart 2');
+    expect(topRight.top, closeTo(topLeft.top, .01));
+    expect(topRight.left, greaterThan(topLeft.right));
+    expect(nextLeft.left, closeTo(topLeft.left, .01));
+    expect(nextLeft.top, greaterThanOrEqualTo(topLeft.bottom));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'rotation keeps discovery requests, platform and horizontal card anchor',

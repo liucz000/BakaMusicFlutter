@@ -242,6 +242,7 @@ module.exports={manifest:{apiVersion:2,kind:'provider',id:'test.header',name:'He
   for (final size in [
     const Size(568, 320),
     const Size(844, 390),
+    const Size(1280, 720),
     const Size(1280, 800),
   ]) {
     testWidgets('landscape tabs remove the whole top bar and inset at $size', (
